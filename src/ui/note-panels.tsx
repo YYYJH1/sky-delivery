@@ -1,11 +1,13 @@
 // 片区纸条、便签、结局的提示、地图上的开通价签。
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
+import { Fragment } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
+import { STR, fmt } from '../content/strings.zh.ts';
 import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, districtAnchors, endingOpen, windowView } from './state.ts';
+import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, windowView } from './state.ts';
 import type { WindowView } from './state.ts';
 import { openDistrictLabel } from './tags.ts';
 import { placeTip, tipSpot, tipTarget, tipTilt, tipWidth } from './tip-anchor.ts';
@@ -20,6 +22,7 @@ import type { UiData } from './view-model.ts';
 export function DistrictNote({ d }: { d: UiData }) {
   const n = d.note;
   const canSwitch = d.noteChoices.length > 1;
+  const showingPadRoofs = buildMode.value && buildKind.value === 'buildLandingPad';
   return (
     <Sheet kind="strip" seed={24} class="block paper note" part="district-note">
       <div data-part="note-line">
@@ -32,9 +35,33 @@ export function DistrictNote({ d }: { d: UiData }) {
         </span>
         <span data-part="note-text">{n.rest}</span>
       </div>
-      {n.extra === null ? null : (
-        <div class="note-extra" data-part="note-extra">
-          {n.extra}
+      {n.extra === null && !n.padRoofs ? null : (
+        <div class="note-extra">
+          {n.extra === null ? null : <span data-part="note-extra">{n.extra}</span>}
+          {n.padRoofs ? (
+            <button type="button" class="note-pad-roofs" data-part="note-pad-roofs"
+              aria-pressed={showingPadRoofs && buildDistrict.value === null}
+              onClick={() => actions.clickBuild('buildLandingPad')}>
+              {STR.hud.districtNote.padRoofs}
+            </button>
+          ) : null}
+        </div>
+      )}
+      {n.opening === null ? null : <div class="note-extra" data-part="note-opening">{n.opening}</div>}
+      {n.campusFleet === null ? null : (
+        <div class="note-extra">
+          <span data-part="note-campus-fleet">{n.campusFleet.text}</span>
+          {n.campusFleet.action?.kind === 'roof' ? (
+            <button type="button" class="note-pad-roofs" data-part="note-campus-pad-roofs"
+              aria-pressed={showingPadRoofs && buildDistrict.value === n.district}
+              onClick={() => actions.clickBuild('buildLandingPad', n.district)}>
+              {STR.hud.districtNote.padRoofs}
+            </button>
+          ) : n.campusFleet.action?.kind === 'station' ? (
+            <button type="button" class="note-pad-roofs" data-part="note-campus-station" onClick={() => actions.clickCampusStation()}>
+              {STR.hud.districtNote.campusStation}
+            </button>
+          ) : null}
         </div>
       )}
     </Sheet>
@@ -142,12 +169,30 @@ function TipSticky({ id, text }: { id: string; text: string; d: UiData }) {
 // ---- 屏幕中间偏上：结局 ----
 export function EndingNote({ d }: { d: UiData }) {
   if (!endingOpen.value || d.ending === null) return null;
+  const isOriginal = cityTravel.value.current === 'original';
   return (
     <div class="corner mc">
       <Sheet kind="strip" seed={22} class="block paper ending" part="ending" onClick={() => actions.clickEnding()}>
         {endingLines(d.ending).map((line) => (
           <div key={line}>{line}</div>
         ))}
+        {d.endingBreakfastTrial === null ? null : (
+          <>
+            <div>{fmt(STR.system.endingBreakfastNote, { count: d.endingBreakfastTrial })}</div>
+            <button type="button" class="business-action" data-part="ending-breakfast-trial" onClick={(event) => {
+              event.stopPropagation();
+              actions.clickEndingBreakfast();
+            }}>{STR.business.startBreakfastTrial}</button>{' '}
+          </>
+        )}
+        {isOriginal ? (
+          <button type="button" class="business-action" data-part="ending-switch-city" onClick={(event) => {
+            event.stopPropagation();
+            actions.switchCity('waterTown');
+          }}>
+            {STR.city.travelWater}
+          </button>
+        ) : null}
       </Sheet>
     </div>
   );
@@ -158,7 +203,7 @@ function OpenTag({ district, price, dim, style }: { district: number; price: num
   return (
     <Sheet kind="tag" seed={25 + district} class={dim ? 'tag open-tag dim' : 'tag open-tag'} part={`open-tag-${district}`} style={style} onClick={() => actions.clickOpenDistrict(district)}>
       <span class="tag-text">
-        <TagText text={openDistrictLabel(district, price)} />
+        <TagText text={openDistrictLabel(district, price, cityTravel.value.current)} />
       </span>
     </Sheet>
   );
@@ -173,7 +218,16 @@ export function OpenTags({ d }: { d: UiData }) {
         const at = anchors.find((a) => a.district === tag.district);
         if (at === undefined) return null;
         const style = { left: `${at.x + at.w / 2}px`, top: `${at.y + at.h / 2}px`, transform: `translate(-50%,-50%) scale(${view.scale})` };
-        return <OpenTag key={tag.district} district={tag.district} price={tag.price} dim={tag.dim} style={style} />;
+        return (
+          <Fragment key={tag.district}>
+            <OpenTag district={tag.district} price={tag.price} dim={tag.dim} style={style} />
+            {tag.startupBudget === undefined ? null : (
+              <Sheet kind="strip" seed={52} class="block paper campus-startup-budget" part="campus-startup-budget" style={style}>
+                {fmt(STR.hud.price.campusStartupBudget, { price: tag.startupBudget })}
+              </Sheet>
+            )}
+          </Fragment>
+        );
       })}
     </>
   );

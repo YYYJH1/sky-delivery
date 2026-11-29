@@ -2,9 +2,10 @@
 // （站的小卡、开通价签贴着它们摆）。纯函数，只读状态，不碰 DOM。
 // 世界里的矩形是正的，转了角的画板和镜头的缩放平移在 src/render/camera.ts 里换算。
 import { MAP_V1 } from '../content/map_v1.ts';
+import type { CityId } from '../content/cities_v1.ts';
 import { districtName } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { bayCap } from '../core/index.ts';
+import { stationBayCap, mapForCity } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import { MAX_ZOOM, fitCamera, snapToDevice, worldRectToScreen } from '../render/camera.ts';
 import type { Camera, Insets } from '../render/camera.ts';
@@ -102,12 +103,12 @@ export function roofIndexOfStation(state: SimState, station: number): number | n
  * 片区名在世界里占的矩形：字距拉开，字的中心在城市里记的位置上，宽度是字数乘字号加字距，高度大约一个字号加上下的描边。
  * 只算已经显示的片区。选屋顶时文字躲着它，不盖在片区名上。
  */
-export function districtLabelRects(labels: readonly Label[], modes: readonly DistrictMode[]): Rect[] {
+export function districtLabelRects(labels: readonly Label[], modes: readonly DistrictMode[], city?: CityId): Rect[] {
   const { font, spacing } = LABEL_METRICS;
   const out: Rect[] = [];
   for (const label of labels) {
     if ((modes[label.district] ?? 'hidden') === 'hidden') continue;
-    const chars = [...districtName(label.district as DistrictIndex)].length;
+    const chars = [...districtName(label.district as DistrictIndex, city)].length;
     const w = chars * font + (chars - 1) * spacing + 8;
     out.push({ x: label.x - w / 2, y: label.y - 16, w, h: 36 });
   }
@@ -117,8 +118,8 @@ export function districtLabelRects(labels: readonly Label[], modes: readonly Dis
 /** 站所在的屋顶最多放几个停机位，取自屋顶的大小（核心的 bayCap）。没有经营模式的记录、屋顶不在地图里时为 null。 */
 export function bayLimitOf(state: SimState, station: number): number | null {
   const roof = roofIndexOfStation(state, station);
-  const info = roof === null ? undefined : MAP_V1.roofs[roof];
-  return info === undefined ? null : bayCap(info.size);
+  const info = roof === null ? undefined : mapForCity(state.config.city).roofs[roof];
+  return info === undefined ? null : stationBayCap(state, station);
 }
 
 /** 店有没有开张。沙盒模式的店一直开着。 */
@@ -138,6 +139,9 @@ export function stationBoxes(state: SimState, roofs: ReadonlyMap<number, Station
   for (const s of state.stations) {
     if (s.removed) continue;
     out.push({ id: s.id, rect: stationRoofRect(roofs, state, s.id, roofIndexOfStation(state, s.id)).rect });
+    const extension = state.campaign?.stations[s.id]?.extension;
+    const annex = extension === undefined ? undefined : roofs.get(extension.roof);
+    if (annex !== undefined) out.push({ id: s.id, rect: annex.rect });
   }
   return out;
 }

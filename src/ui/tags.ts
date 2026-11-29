@@ -1,12 +1,13 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
-import { gatePrice, isUnlocked, quoteCommand, showKeyOf, stationBasePrice, stationCount } from '../core/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
+import { FLEET_UPGRADES_V1, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, quoteCommand, regularStationCount, showKeyOf, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import type { UiHint } from './reasons.ts';
-import type { CandidateRoof } from './roofs.ts';
+import type { BuildKind, CandidateRoof } from './roofs.ts';
 
 /**
  * 点击之后做什么：执行一个命令，只显示一条提示，或者什么也不做。
@@ -54,15 +55,17 @@ export function stationTags(state: SimState, station: number): StationTags {
  * 「建新站」价签：价格取候选屋顶里最便宜的一块，各块屋顶自己的价格在地图上标出。
  * 站数到了上限，或者没有空着的候选屋顶时不能建，价格按下一座站的基准价写。
  */
-export function buildTag(state: SimState, candidates: readonly CandidateRoof[]): TagState {
+export function buildTag(state: SimState, candidates: readonly CandidateRoof[], kind: BuildKind = 'buildStation'): TagState {
   const money = state.campaign?.money ?? 0;
-  if (stationCount(state) >= ECONOMY_V1.maxStations) {
-    const price = stationBasePrice(stationCount(state));
-    return { price, ok: false, dim: money < price, reason: 'stationLimit' };
+  const pad = kind === 'buildLandingPad';
+  const count = pad ? landingPadCount(state) : regularStationCount(state);
+  const limit = pad ? landingPadLimit(state) : ECONOMY_V1.maxStations;
+  const price = pad ? landingPadBasePrice(count) : stationBasePrice(count);
+  if (count >= limit) {
+    return { price, ok: false, dim: money < price, reason: pad ? 'landingPadLimit' : 'stationLimit' };
   }
   const cheapest = candidates.reduce<CandidateRoof | null>((best, c) => (best === null || c.price < best.price ? c : best), null);
   if (cheapest === null) {
-    const price = stationBasePrice(stationCount(state));
     return { price, ok: false, dim: money < price, reason: 'roofTaken' };
   }
   return { price: cheapest.price, ok: cheapest.ok, dim: money < cheapest.price, reason: cheapest.reason };
@@ -70,8 +73,8 @@ export function buildTag(state: SimState, candidates: readonly CandidateRoof[]):
 
 // ---- 改装 ----
 
-/** 改装单的四个节点，键就是词表 STR.upgrades 里的键。起降口 2 级和 3 级各占一行。 */
-export type UpgradeKey = 'doubleBox' | 'gate2' | 'gate3' | 'nearbyLanding';
+/** 改装单的节点，键与词表一致。 */
+export type UpgradeKey = keyof typeof STR.upgrades;
 
 /**
  * 第二行写什么：
@@ -88,8 +91,54 @@ export interface UpgradeItem {
   /** 余额不够，文字变淡。 */
   readonly dim: boolean;
   readonly click: ClickAction;
+  readonly lockText?: string;
   /** 只有 note 是 toggle 时有：就近降落现在开着。 */
   readonly on?: boolean;
+}
+
+export interface MechanicOffer {
+  readonly hired: boolean;
+  readonly price: number;
+  readonly dim: boolean;
+}
+
+export function mechanicOffer(state: SimState): MechanicOffer | null {
+  const hired = state.equipment.mechanicHired;
+  if (!hired && !mechanicAvailable(state)) return null;
+  const quote = quoteCommand(state, { type: 'hireMechanic' });
+  return { hired, price: quote.price, dim: !hired && (state.campaign?.money ?? 0) < quote.price };
+}
+
+export function fleetUpgradeRows(state: SimState): readonly UpgradeItem[] {
+  const money = state.campaign?.money ?? 0;
+  const row = (key: UpgradeKey, command: Extract<Command, { type: 'upgradeFlightSpeed' | 'upgradeHandling' }>): UpgradeItem => {
+    const quote = quoteCommand(state, command);
+    const status = quote.reason;
+    if (status === 'mechanicRequired' || status === 'upgradeLevelLocked') {
+      const reason = command.type === 'upgradeFlightSpeed' ? STR.reasons.needPreviousFlightSpeed : STR.reasons.needPreviousQuickHandover;
+      return {
+        key,
+        price: quote.price,
+        note: 'locked',
+        dim: false,
+        click: { kind: 'none' },
+        lockText: status === 'mechanicRequired'
+          ? mechanicAvailable(state) ? STR.reasons.mechanicRequired : STR.reasons.mechanicUnavailable
+          : fmt(reason, { level: command.level - 1 }),
+      };
+    }
+    return quoted(key, quote, command, money);
+  };
+  return [
+    ...FLEET_UPGRADES_V1.speed.prices.map((_, i) => {
+      const level = i + 1;
+      return row(`flightSpeed${level}` as UpgradeKey, { type: 'upgradeFlightSpeed', level });
+    }),
+    ...FLEET_UPGRADES_V1.handling.prices.map((_, i) => {
+      const level = i + 1;
+      return row(`quickHandover${level}` as UpgradeKey, { type: 'upgradeHandling', level });
+    }),
+  ];
 }
 
 function quoted(key: UpgradeKey, quote: CommandQuote, command: Command, money: number): UpgradeItem {
@@ -101,6 +150,17 @@ function quoted(key: UpgradeKey, quote: CommandQuote, command: Command, money: n
 export function doubleBoxItem(state: SimState): UpgradeItem {
   const command: Command = { type: 'buyDoubleBox' };
   return quoted('doubleBox', quoteCommand(state, command), command, state.campaign?.money ?? 0);
+}
+
+export function tripleBoxItem(state: SimState): UpgradeItem | null {
+  const campaign = state.campaign;
+  if (campaign === null || campaign.ending === null) return null;
+  const command = { type: 'buyTripleBox' } as const;
+  const quote = quoteCommand(state, command);
+  if (quote.reason === 'needDoubleBox') {
+    return { key: 'tripleBox', price: quote.price, note: 'locked', lockText: STR.reasons.needDoubleBox, dim: false, click: { kind: 'none' } };
+  }
+  return quoted('tripleBox', quote, command, campaign.money);
 }
 
 /**
@@ -143,7 +203,7 @@ export function gateItem(state: SimState, station: number | null): UpgradeItem {
   const command: Command = { type: 'upgradeGate', station };
   const quote = quoteCommand(state, command);
   const next = level + 1;
-  return quoted(next === 2 ? 'gate2' : 'gate3', { ...quote, price: gatePrice(next) }, command, money);
+  return quoted(next === 2 ? 'gate2' : 'gate3', quote, command, money);
 }
 
 /**
@@ -182,6 +242,20 @@ export interface OpenDistrictTag {
   readonly dim: boolean;
   readonly reason: CommandFailure | null;
   readonly command: Command;
+  readonly startupBudget?: number;
+}
+
+function campusStartupBudget(state: SimState, district: number, openingPrice: number): number | undefined {
+  const campaign = state.campaign;
+  if (campaign === null || state.config.city === 'waterTown' || !isUnlocked(state, 'priceTags')) return undefined;
+  const pads = landingPadCount(state);
+  if (pads >= landingPadLimit(state)) return undefined;
+  let cheapest = Infinity;
+  for (const [index, roof] of mapForCity(state.config.city).roofs.entries()) {
+    if (roof.district !== district || campaign.roofStation[index] !== -1) continue;
+    cheapest = Math.min(cheapest, landingPadPrice(pads, index, state.config.city));
+  }
+  return Number.isFinite(cheapest) ? openingPrice + cheapest + landingPadFleetPrice() : undefined;
 }
 
 /**
@@ -198,12 +272,14 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
     if (d.open || key === null || !isUnlocked(state, key)) return;
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
-    out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command });
+    const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
+    out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
+      ...(startupBudget === undefined ? {} : { startupBudget }) });
   });
   return out;
 }
 
 /** 开通价签上的字，词表 hud.price.openDistrict 的「开通{片区} ¥{价格}」。 */
-export function openDistrictLabel(district: number, price: number): string {
-  return fmt(STR.hud.price.openDistrict, { district: districtName(district as DistrictIndex), price });
+export function openDistrictLabel(district: number, price: number, city?: CityId): string {
+  return fmt(STR.hud.price.openDistrict, { district: districtName(district as DistrictIndex, city), price });
 }

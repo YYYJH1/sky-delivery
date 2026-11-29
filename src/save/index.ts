@@ -32,7 +32,7 @@ export type { StorageLike } from './local-storage.ts';
 export { MIGRATIONS, migrateSave } from './migrate.ts';
 export type { MigrateResult, Migration, MigrationTable, SaveData } from './migrate.ts';
 export { NON_FINITE_ALLOWED, SIM_STATE_SHAPE, STATE_CHECK } from './schema.ts';
-export { DEFAULT_NAMESPACE, SLOTS, listQuarantine, loadGame, quarantinePrefix, saveGame, slotKey } from './slots.ts';
+export { DEFAULT_NAMESPACE, SLOTS, citySlotOptions, listQuarantine, loadGame, quarantinePrefix, saveGame, slotKey } from './slots.ts';
 export type {
   LoadOutcome,
   LoadStatus,

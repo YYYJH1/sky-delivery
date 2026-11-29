@@ -50,6 +50,7 @@ export function autoPoolAfterDoubleBox(state: SimState): void {
   const sets: RuleSet[] = [state.rules];
   const campaign = state.campaign;
   if (campaign !== null && campaign.ruleSets !== null) sets.push(campaign.ruleSets.noon, campaign.ruleSets.evening);
+  if (campaign?.dispatcher !== undefined) sets.push(...campaign.dispatcher.periods.map((period) => period.rules));
   for (const set of sets) {
     if (set.pool === 'single') set.pool = 'any';
   }

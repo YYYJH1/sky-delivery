@@ -5,7 +5,7 @@
 // 选项：每个局面里能推演的选项，包括每座站起降口的下一级，双层货箱（没买过时），就近降落（没买过且已开放时买，买过时切换开关），
 // 每座站买一架无人机（有空位时），每个已开放的策略栏里的每张别的卡（午晚分成两套之后，每套各算一个选项）。余额不够的也算。
 // 真值：每个选项用 64 套订单序列（盐 1，序列与推演的不同）算出准时单数差的平均值和样本标准差。
-// 推演：用 app/forecast.ts 的函数，盐 0。这里跑 32 套，前 16 套就是推演的结果，取前 8 套和前 32 套看序列数的影响。
+// 推演：用 app/forecast.ts 的函数，盐 0，跑内容表里一次推演用的套数（FORECAST_V1.sequences），统计以它为准，另取前 8 套和前 16 套看序列数的影响。
 // 统计范围：真值平均值的绝对值不小于半个标准差的选项（平均值为 0 的不算）。统计推演的平均值与真值方向相同的比例，以及推演的结论的分布。
 //
 // 一个局面是一个子进程，同时最多 --jobs 个（默认 7，加上本进程不超过 8 个）。结果写进 --out 目录：direction.txt 和 direction.json。
@@ -19,7 +19,7 @@ import { forecastBatch, signTestThreshold, summarizeForecast } from '../src/app/
 import type { ForecastDone } from '../src/app/forecast.ts';
 import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
-import { RULE_NAMES, quoteCommand, ruleOpen } from '../src/core/index.ts';
+import { FORECAST_V1, RULE_NAMES, quoteCommand, ruleOpen } from '../src/core/index.ts';
 import type { Command, RuleColumn, SimState } from '../src/core/index.ts';
 import { playGame } from './autoplay-lib.ts';
 
@@ -31,9 +31,11 @@ const DEFAULT_DAYS = [6, 10, 16, 22, 30];
 /** 真值用的盐：序列与推演的（盐 0）不同。 */
 const TRUTH_SALT = 1;
 const TRUTH_SEQUENCES = 64;
-/** 推演跑的序列数，前 16 套是推演本身，8 和 32 是对照。 */
-const FORECAST_SEQUENCES = 32;
-const PRIMARY = 16;
+/** 推演跑的序列数：内容表里一次推演用的套数，统计以它为准。 */
+const FORECAST_SEQUENCES = FORECAST_V1.sequences;
+const PRIMARY = FORECAST_SEQUENCES;
+/** 序列数的对照：取推演的前几套，从小到大。 */
+const LEVELS = [...new Set([8, 16, PRIMARY])].sort((a, b) => a - b);
 /** 统计范围：真值平均值不小于半个标准差。 */
 const SCOPE_SD = 0.5;
 const TARGET_RATE = 0.9;
@@ -100,7 +102,7 @@ interface OptionRow {
   /** 真值：64 套序列上的准时单数差 */
   truth: number[];
   truthRevenue: number;
-  /** 推演：32 套序列上的准时单数差和收入差，前 16 套是推演 */
+  /** 推演：FORECAST_SEQUENCES 套序列上的准时单数差和收入差 */
   fc: number[];
   fcRevenue: number[];
 }
@@ -187,7 +189,7 @@ interface Analysed {
   mu: number;
   sigma: number;
   inScope: boolean;
-  /** 序列数 8、16、32 时的推演 */
+  /** 各个序列数（LEVELS）时的推演 */
   at: Record<number, ForecastDone>;
   /** 推演的平均值与真值方向相同 */
   agree: Record<number, boolean>;
@@ -199,7 +201,7 @@ function analyse(state: StateRow, row: OptionRow): Analysed {
   const inScope = mu !== 0 && Math.abs(mu) >= SCOPE_SD * sigma;
   const at: Record<number, ForecastDone> = {};
   const agree: Record<number, boolean> = {};
-  for (const n of [8, PRIMARY, 32]) {
+  for (const n of LEVELS) {
     const r = summarizeForecast(row.fc.slice(0, n), row.fcRevenue.slice(0, n), { startStep: state.step, endStep: 0, price: row.price });
     at[n] = r;
     agree[n] = sign(r.meanOnTime) === sign(mu) && mu !== 0;
@@ -237,13 +239,13 @@ function report(states: readonly StateRow[]): string {
 
   lines.push('## 总览');
   lines.push(`局面 ${states.length} 个，选项 ${all.length} 个，平均每个局面 ${f1(all.length / states.length)} 个。`);
-  lines.push(`真值 ${TRUTH_SEQUENCES} 套序列（盐 ${TRUTH_SALT}），推演 ${FORECAST_SEQUENCES} 套序列的前 ${PRIMARY} 套（盐 0）。`);
+  lines.push(`真值 ${TRUTH_SEQUENCES} 套序列（盐 ${TRUTH_SALT}），推演 ${PRIMARY} 套序列（盐 0），序列数的对照取推演的前 ${LEVELS.filter((n) => n < PRIMARY).join('、')} 套。`);
   lines.push(`统计范围：真值平均值的绝对值不小于 ${SCOPE_SD} 个标准差，并且平均值不为 0。范围内 ${scope.length} 个，占 ${pct(scope.length, all.length)}。范围外 ${outside.length} 个，其中真值平均值恰为 0 的 ${degenerate} 个。`);
   lines.push('');
 
   lines.push('## 方向（范围内的选项，推演的平均值与真值的平均值同号）');
   lines.push('序列数  方向一致  比例     目标 ≥ 90%  平均值恰为 0');
-  for (const n of [8, PRIMARY, 32]) {
+  for (const n of LEVELS) {
     const ok = scope.filter((a) => a.agree[n]).length;
     const zero = scope.filter((a) => (a.at[n] as ForecastDone).meanOnTime === 0).length;
     lines.push(`${String(n).padStart(4)}    ${String(ok).padStart(4)} / ${scope.length}   ${pct(ok, scope.length).padStart(6)}   ${ok >= TARGET_RATE * scope.length ? '达到' : '未达到'}      ${zero}`);
@@ -264,15 +266,15 @@ function report(states: readonly StateRow[]): string {
   printCounts('全部', all);
   lines.push('');
 
-  lines.push('## 序列数 8、16、32 的结论分布（范围内）');
+  lines.push(`## 序列数 ${LEVELS.join('、')} 的结论分布（范围内）`);
   lines.push('序列数  门槛  更好   更差   差别不明显   与真值方向相反的明确结论');
-  for (const n of [8, PRIMARY, 32]) {
+  for (const n of LEVELS) {
     const c = verdictCounts(scope, n);
     lines.push(`${String(n).padStart(4)}    ${String(signTestThreshold(n)).padStart(4)}  ${String(c.better).padStart(5)} ${String(c.worse).padStart(6)} ${String(c.unclear).padStart(10)}     ${wrongVerdicts(scope, n)}`);
   }
   lines.push('');
 
-  lines.push('## 分类（16 套，范围内）');
+  lines.push(`## 分类（${PRIMARY} 套，范围内）`);
   lines.push('类型          范围内 / 全部   方向一致   更好 更差 差别不明显');
   const kinds: [OptionKind, string][] = [['gate', '起降口升级'], ['box', '双层货箱'], ['nearest', '就近降落'], ['drone', '买无人机'], ['card', '策略卡']];
   for (const [kind, name] of kinds) {
@@ -283,7 +285,7 @@ function report(states: readonly StateRow[]): string {
   }
   lines.push('');
 
-  lines.push('## 按效果大小分（16 套，范围内，效果大小是真值平均值的绝对值除以标准差）');
+  lines.push(`## 按效果大小分（${PRIMARY} 套，范围内，效果大小是真值平均值的绝对值除以标准差）`);
   lines.push('效果大小        选项数  方向一致   更好 更差 差别不明显');
   const bins: [string, number, number][] = [['0.5 到 1', 0.5, 1], ['1 到 2', 1, 2], ['2 以上', 2, Infinity]];
   for (const [name, lo, hi] of bins) {
@@ -296,7 +298,7 @@ function report(states: readonly StateRow[]): string {
   }
   lines.push('');
 
-  lines.push('## 分局面（16 套，范围内）');
+  lines.push(`## 分局面（${PRIMARY} 套，范围内）`);
   lines.push('第几天  选项数  范围内  方向一致');
   for (const day of [...new Set(states.map((s) => s.day))].sort((a, b) => a - b)) {
     const items = all.filter((a) => a.state.day === day);
@@ -305,7 +307,7 @@ function report(states: readonly StateRow[]): string {
   }
   lines.push('');
 
-  lines.push('## 方向不一致的选项（16 套，范围内）');
+  lines.push(`## 方向不一致的选项（${PRIMARY} 套，范围内）`);
   const wrong = scope.filter((a) => !a.agree[PRIMARY]);
   if (wrong.length === 0) lines.push('无');
   for (const a of wrong) {
@@ -314,7 +316,7 @@ function report(states: readonly StateRow[]): string {
   }
   lines.push('');
 
-  lines.push('## 明确结论与真值方向相反的选项（16 套，全部选项）');
+  lines.push(`## 明确结论与真值方向相反的选项（${PRIMARY} 套，全部选项）`);
   const contradicted = all.filter((a) => {
     const v = (a.at[PRIMARY] as ForecastDone).verdict;
     return (v === 'better' && a.mu < 0) || (v === 'worse' && a.mu > 0);

@@ -3,21 +3,23 @@
 // 把部件的点击变成核心的命令。
 // 高峰小结和日结小票的出现、暂停和收起也在这里：核心生成记录，这里发现多了一条，就让界面送出小票。
 // 游戏状态只在这里被读写。部件通过 state.ts 里的 signals 和 actions 与这里通信。
-import { attachBrowser, browserEnv, createPlay, createSession, requestForecast } from '../app/index.ts';
+import { CHALLENGES, attachBrowser, browserEnv, createChallenge, createPlay, createSession, requestForecast, requestRoofForecast } from '../app/index.ts';
 import { createBrowserAudio } from '../audio/index.ts';
-import type { Attached, BrowserEnv, SaveReport } from '../app/index.ts';
-import { STR, districtName, fmt } from '../content/strings.zh.ts';
+import type { Attached, BrowserEnv, RoofForecastHandle, SaveReport } from '../app/index.ts';
+import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { UNLOCK_KEYS, previewDispatch, quoteCommand, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
 import { districtModes, ticketState } from '../render/scene.ts';
-import { encodeSaveCode, encodeSaveText, openGameStore, saveGame, unpackSaveText } from '../save/index.ts';
-import type { IdbFactoryLike, KeyValueStore, SlotOptions, StorageLike } from '../save/index.ts';
-import { ruleCommand } from './board.ts';
-import { boot, formatSavedAt, randomSeed, readImport } from './boot.ts';
-import type { BootNotice } from './boot.ts';
+import { citySlotOptions, encodeSaveCode, encodeSaveText, openGameStore, saveGame, unpackSaveText } from '../save/index.ts';
+import type { IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
+import { computeBoard, ruleCommand } from './board.ts';
+import { bootCity, bootNotes, randomSeed, readImport } from './boot.ts';
+import { endingBreakfastTrial } from './business.ts';
+import { canEnterChallenge, challengeUnlocked, challengeUrl, readChallengeRecords, saveChallengeRecord } from './challenge-mode.ts';
+import { cityFromSearch, cityUrl } from './cities.ts';
 import { DEBUG_NAMESPACE, applyDebug, forceHolding, padDrones, parseGameParams } from './debug-params.ts';
 import { createForecastFlow } from './forecast-flow.ts';
 import { acquireRunLock } from './lock.ts';
@@ -28,12 +30,17 @@ import { hitTest, pickDistrict, ticketReach } from './map-hit.ts';
 import type { Hit, MapTargets } from './map-hit.ts';
 import { districtAnchor, districtBoxes, districtLabelRects, roofBoxes, stationAnchor, stationBoxes } from './map-state.ts';
 import { createMapView } from './map-view.ts';
+import { openMiniWindow, supportsMiniWindow } from './mini-window.ts';
+import type { MiniWindow } from './mini-window.ts';
 import type { MapView } from './map-view.ts';
+import { wholeMoney } from './money.ts';
 import { orderHoverText } from './names.ts';
 import { nextNoteDistrict, noteDistrictFor } from './note.ts';
 import { freshSince, seenOf } from './notices.ts';
 import { failureContext, failureText, hintText } from './reasons.ts';
-import { roofLabelLines } from './roofs.ts';
+import { affordablePadFleet, roofLabelLines } from './roofs.ts';
+import { activePeak, clockText, dayFraction } from './schedule.ts';
+import { buildTag } from './tags.ts';
 import { orderSpot, sameSpot, tipSpot, tipTarget } from './tip-anchor.ts';
 import type { TipSpot } from './tip-anchor.ts';
 import {
@@ -42,9 +49,18 @@ import {
   blocked,
   boardOpen,
   boardTab,
+  buildDistrict,
+  buildKind,
   buildMode,
+  businessOpen,
+  businessTab,
   cardHeight,
+  challengeAvailable,
+  challengePanel,
+  challengeRecords,
+  cityTravel,
   dayEndOpen,
+  dispatcherOpen,
   districtAnchors,
   endingOpen,
   exportCode,
@@ -52,8 +68,12 @@ import {
   importOpen,
   mapFailed,
   menuOpen,
+  miniWindowAvailable,
   noteDistrict,
   pickingDistrict,
+  procurementOpen,
+  roofForecast,
+  serviceOpen,
   roofLabels,
   run,
   selected,
@@ -151,10 +171,6 @@ function pickStorage(): StorageLike | undefined {
   }
 }
 
-function noticeText(notice: BootNotice): string {
-  return notice.kind === 'restored' ? fmt(STR.system.saveCorrupt, { savedAt: formatSavedAt(notice.savedAt) }) : STR.system.saveAllBad;
-}
-
 let toastSerial = 0;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -234,23 +250,43 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // 存档放在 IndexedDB 里，打不开时退回 localStorage。第一次用 IndexedDB 时，localStorage 里已有的存档会被复制过去
   const opened = await openGameStore({ indexedDb: pickIndexedDb(), storage: pickStorage(), nowMs: Date.now() });
   const store: KeyValueStore = opened.store;
-  const save: SlotOptions | undefined = params.debug ? { namespace: DEBUG_NAMESPACE } : undefined;
-  const booted = await boot(store, Date.now(), { seed: params.seed ?? randomSeed(Math.random), save });
-  const game: SimState = booted.state;
+  const namespace = params.debug ? DEBUG_NAMESPACE : undefined;
+  const requested = cityFromSearch(search);
+  const challengeId = new URLSearchParams(search).get('challenge');
+  const requestedStage = CHALLENGES.find((stage) => stage.id === challengeId);
+  const records = await readChallengeRecords(store, namespace);
+  const challenge = requestedStage !== undefined && challengeUnlocked(records, requestedStage.id) && await canEnterChallenge(store, namespace)
+    ? createChallenge(requestedStage.id)
+    : null;
+  const stage = challenge?.definition;
+  const nextStage = stage === undefined ? undefined : CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1];
+  const career = challenge === null ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace) : null;
+  const city = stage?.city ?? career?.city ?? 'original';
+  const booted = career?.booted;
+  const waterTownReached = career?.waterTownReached ?? false;
+  cityTravel.value = { current: city, waterTownReached };
+  if (challengeId !== null) {
+    const url = challengeUrl(window.location.href, stage?.id ?? null);
+    if (challenge === null && city !== 'original') url.searchParams.set('city', city);
+    history.replaceState(history.state, '', url);
+  } else if (requested !== city) history.replaceState(history.state, '', cityUrl(window.location.href, city));
+  const initial = challenge?.state ?? booted?.state;
+  if (initial === undefined) return;
+  const game: SimState = initial;
   state = game;
-  if (booted.savedStep === null) applyDebug(game, params);
+  if (booted?.savedStep === null) applyDebug(game, params);
+  if (stage !== undefined) boardTab.value = ruleSetAt(stage.previewStep % DAY_STEPS);
+  challengeRecords.value = records;
   fit();
   // 地图：等字体载入完，生成城市，起 PixiJS，烘焙静态层。这一段要一两秒，界面在地图准备好之后才出现
-  const mapView: MapView = await createMapView({ canvas, look: params.look ?? 'day', step: game.step, view: { width, height, dpr, uiScale: windowView.peek().scale }, modes: districtModes(game) });
+  const mapView: MapView = await createMapView({ canvas, city, look: params.look ?? 'day', step: stage?.previewStep ?? game.step, view: { width, height, dpr, uiScale: windowView.peek().scale }, modes: districtModes(game) });
   map = mapView;
   if (!mapView.drawn) mapFailed.value = true;
   // 载入期间窗口大小可能变过
   fit();
-  // 读到备份的提示和离开期间的进账，各是一句话，同时有时接在一起显示
-  const bootNotes: string[] = [];
-  if (booted.notice !== null) bootNotes.push(noticeText(booted.notice));
-  if (booted.away !== null) bootNotes.push(fmt(STR.system.awayIncome, { amount: booted.away.amount }));
-  if (bootNotes.length > 0) showToast(bootNotes.join(''));
+  // 读到备份的提示、离开期间的进账和删掉效果跟踪的提示，各是一句话，同时有时接在一起显示
+  const notes = booted === undefined ? [] : bootNotes(booted);
+  if (notes.length > 0) showToast(notes.join(''));
 
   // ---- 运行循环和自动保存 ----
   let prevX: number[] = game.drones.map((d) => d.x);
@@ -276,9 +312,22 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
 
   // 推进状态和执行命令都经过 play：高峰里它另外持有一份按开局的卡运行的副本，小结里写与开局策略的对照
-  const play = createPlay(game);
+  const play = challenge ?? createPlay(game, { onProcurement: () => session.noteChange() });
+  let pendingScore: Promise<boolean> | null = null;
+
+  async function recordChallenge(): Promise<boolean> {
+    if (challenge === null) return false;
+    try {
+      await saveChallengeRecord(store, challenge.view(), namespace);
+      return true;
+    } catch {
+      showToast(STR.system.saveFailed);
+      return false;
+    }
+  }
   /** 推进几步：每一步都经过 play，最后一步的前后两个位置记下来给画面插值。帧循环和调试入口都用它。 */
   function advanceSteps(steps: number): void {
+    if (challenge !== null && challenge.phase() !== 'running') return;
     for (let i = 0; i < steps; i++) {
       // 只有最后一步的前后两个位置用来插值，前面的步不用记
       if (i === steps - 1) {
@@ -287,15 +336,24 @@ export async function startGame(els: GameElements, search: string): Promise<void
       }
       play.step();
       mapView.recordStep(game);
+      if (challenge?.phase() === 'complete') {
+        loop.setPaused(true);
+        prevX = game.drones.map((d) => d.x);
+        prevY = game.drones.map((d) => d.y);
+        pendingScore = recordChallenge();
+        refreshUi();
+        break;
+      }
     }
     refreshRanks();
-    checkNotices();
+    if (challenge === null) checkNotices();
   }
   const session = createSession({
     store,
-    savedStep: booted.savedStep,
-    save,
-    loop: { paused: params.pause },
+    savedStep: booted?.savedStep,
+    save: career?.save,
+    autosave: challenge === null,
+    loop: { paused: challenge !== null || params.pause, catchUpWhenVisible: challenge === null },
     host: {
       state: () => game,
       advance: advanceSteps,
@@ -316,11 +374,13 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.toggleSound = () => {
     soundOn.value = audio.setSettings({ enabled: !audio.settings().enabled }).enabled;
   };
-  // 读档时结算过离开期间的进账，状态比存档里的多了这一笔，让会话记一次改变，过一小会儿就存
-  if (booted.away !== null) session.noteChange();
+  // 读档时结算过离开期间的进账、删掉过效果跟踪，状态和存档里的不一样了，让会话记一次改变，过一小会儿就存
+  if (booted !== undefined && (booted.away !== null || booted.effectsDropped > 0)) session.noteChange();
 
   // 浏览器事件和帧循环的接线，导入存档时要摘掉，见 actions.importSave
   let attached: Attached | null = null;
+  let mini: MiniWindow | null = null;
+  let openingMini = false;
 
   // ---- 暂停的几个来源：菜单、展开的高峰小结 ----
   // 玩家自己按的暂停不算在里面。第一个来源出现时记下游戏是不是本来就停着的，最后一个来源放开时按它恢复。
@@ -338,7 +398,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   /** stayPaused 为真时，来源都放开之后游戏仍然停着，由玩家自己继续。 */
   function release(reason: HoldReason, stayPaused = false): void {
     holds.delete(reason);
-    if (holds.size === 0 && !pausedBeforeHolds && !stayPaused) loop.setPaused(false);
+    if (holds.size === 0 && !pausedBeforeHolds && !stayPaused && (challenge === null || challenge.phase() === 'running')) loop.setPaused(false);
     syncRun();
   }
 
@@ -369,6 +429,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (fresh.days > 0) {
       // 日结出现之后，前面的小结并入日结，不再从小票的位置打开
       clearPeekTimer();
+      clearRoofForecast();
       summaryPhase.value = 'closed';
       dayEndOpen.value = true;
     } else if (fresh.peaks > 0 && summaryPhase.peek() !== 'open') {
@@ -378,35 +439,67 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // ---- 命令 ----
   function execute(command: Command): { ok: true; id: number } | { ok: false } {
+    if (challenge !== null && !challenge.commandAllowed(command)) {
+      const purchase = challenge.phase() !== 'setup' && (command.type === 'buyBay' || command.type === 'buyDrone'
+        || command.type === 'upgradeGate' || command.type === 'hireDispatcher' || command.type === 'buildLandingPad'
+        || command.type === 'buyNearestLanding');
+      showToast(purchase ? STR.challenge.purchaseClosed : STR.challenge.actionUnavailable);
+      return { ok: false };
+    }
     const result = play.command(command);
     if (!result.ok) {
       showToast(failureText(result.reason, failureContext(game, command, result.reason)));
       return { ok: false };
     }
+    if (buildMode.peek() && buildKind.peek() === 'buildLandingPad' && command.type !== 'readTip') clearRoofForecast();
     session.noteChange();
     refreshRanks();
     return result;
   }
 
+  let roofRequest: RoofForecastHandle | null = null;
+
+  function clearRoofForecast(): void {
+    const pending = roofRequest;
+    roofRequest = null;
+    pending?.cancel();
+    roofForecast.value = null;
+  }
+
   function cancelBuild(): void {
     buildMode.value = false;
+    buildDistrict.value = null;
+    clearRoofForecast();
     updateRoofLabels();
   }
 
-  actions.clickBuild = () => {
-    if (buildMode.peek()) {
+  actions.clickBuild = (kind = 'buildStation', district = null) => {
+    if (buildMode.peek() && buildKind.peek() === kind && buildDistrict.peek() === district) {
       cancelBuild();
       return;
     }
     const d = uiData.peek();
     if (d === null) return;
-    if (!d.build.canEnter) {
-      const code = d.build.tag.reason ?? 'roofTaken';
-      showToast(failureText(code, failureContext(game, { type: 'buildStation', roof: 0 }, code)));
-      return;
+    if (district !== null && (kind !== 'buildLandingPad' || d.note.district !== district || d.note.campusFleet?.action?.kind !== 'roof')) return;
+    if (kind === 'extendStation') {
+      if (!d.stations.find((station) => station.id === selected.peek())?.extensionCandidates?.length) return;
+    } else {
+      const build = kind === 'buildLandingPad' ? d.padBuild : d.build;
+      if (build === null || !build.canEnter) {
+        const code = build?.tag.reason ?? (kind === 'buildLandingPad' ? 'landingPadLimit' : 'roofTaken');
+        showToast(failureText(code, failureContext(game, { type: kind, roof: 0 }, code)));
+        return;
+      }
     }
+    clearRoofForecast();
+    actions.closeForecast();
+    buildKind.value = kind;
+    buildDistrict.value = district;
     buildMode.value = true;
+    serviceOpen.value = false;
     upgradesOpen.value = false;
+    businessOpen.value = false;
+    procurementOpen.value = false;
     updateRoofLabels();
   };
 
@@ -423,7 +516,111 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   actions.clickUpgrades = () => {
     upgradesOpen.value = !upgradesOpen.peek();
-    if (upgradesOpen.peek()) cancelBuild();
+    if (upgradesOpen.peek()) {
+      serviceOpen.value = false;
+      businessOpen.value = false;
+      procurementOpen.value = false;
+      cancelBuild();
+    }
+  };
+
+  function openBusinessPanel(tab: number | null): void {
+    businessTab.value = tab;
+    businessOpen.value = true;
+    serviceOpen.value = false;
+    upgradesOpen.value = false;
+    procurementOpen.value = false;
+    cancelBuild();
+  }
+
+  actions.clickBusiness = () => {
+    if (businessOpen.peek()) businessOpen.value = false;
+    else openBusinessPanel(uiData.peek()?.businessPanel?.initialTab ?? null);
+  };
+
+  actions.clickProcurement = () => {
+    procurementOpen.value = !procurementOpen.peek();
+    if (procurementOpen.peek()) {
+      serviceOpen.value = false;
+      upgradesOpen.value = false;
+      businessOpen.value = false;
+      cancelBuild();
+    }
+  };
+
+  actions.runProcurement = (command) => {
+    if (!execute(command).ok) return;
+    showToast(command.type === 'hireProcurement' ? STR.system.procurementHired : STR.system.procurementSaved);
+    refreshUi();
+  };
+
+  actions.runBusiness = (command) => {
+    if (execute(command).ok) refreshUi();
+  };
+
+  actions.clickService = () => {
+    serviceOpen.value = !serviceOpen.peek();
+    if (serviceOpen.peek()) {
+      upgradesOpen.value = false;
+      businessOpen.value = false;
+      procurementOpen.value = false;
+      cancelBuild();
+    }
+    refreshUi();
+  };
+
+  actions.clickDispatcher = () => {
+    dispatcherOpen.value = !dispatcherOpen.peek();
+    if (dispatcherOpen.peek()) {
+      serviceOpen.value = false;
+      upgradesOpen.value = false;
+      businessOpen.value = false;
+      procurementOpen.value = false;
+      cancelBuild();
+    }
+  };
+
+  actions.runDispatcher = (command) => {
+    if (execute(command).ok) refreshUi();
+  };
+
+  actions.runNeighborhood = (command) => {
+    if (execute(command).ok) refreshUi();
+  };
+
+  actions.openMiniWindow = () => {
+    if (openingMini || !miniWindowAvailable.peek()) return;
+    if (mini !== null) {
+      mini.window.focus();
+      actions.closeMenu();
+      return;
+    }
+    openingMini = true;
+    void openMiniWindow(document.title, () => {
+      mini = null;
+      if (attached === null) return;
+      attached.detach();
+      if (document.visibilityState === 'hidden') session.hide(Date.now());
+      attached = attachBrowser(frameEnv(), session);
+    }).then((view) => {
+      mini = view;
+      actions.closeMenu();
+      if (attached === null) return;
+      attached.detach();
+      session.show(Date.now());
+      attached = attachBrowser(frameEnv(), session);
+    }).catch(() => showToast(STR.cityLife.miniUnavailable)).finally(() => { openingMini = false; });
+  };
+
+  actions.claimService = (command) => {
+    if (execute(command).ok) refreshUi();
+  };
+
+  actions.hireMechanic = () => {
+    if (execute({ type: 'hireMechanic' }).ok) {
+      showToast(STR.system.mechanicHired);
+      refreshUi();
+    }
   };
 
   actions.clickUpgrade = (item) => {
@@ -436,6 +633,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     // 命令带着成功之后的提示时（切换就近降落的开关）才显示，买东西不另外提示
     const result = execute(click.command);
     if (result.ok && click.done !== undefined) showToast(click.done);
+    if (result.ok && (click.command.type === 'upgradeFlightSpeed' || click.command.type === 'upgradeHandling')) refreshUi();
   };
 
   actions.clickRefund = () => {
@@ -454,28 +652,74 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // 点「推演」时用应用层的 requestForecast 在后台线程里算，出了结果才执行 useForecast 命令扣一次次数（forecast-flow.ts）。
   // 命令经过 play，和别的命令一样记一次改变。不用 execute：扣次数失败的原因写在推演单上，不另外弹提示
   const useForecast: Command = { type: 'useForecast' };
+  function refuseForecast(): string | null {
+    const quote = quoteCommand(game, useForecast);
+    if (quote.ok) return null;
+    const reason = quote.reason ?? 'unknownCommand';
+    return failureText(reason, failureContext(game, useForecast, reason));
+  }
+
+  function chargeForecast(): string | null {
+    if (challenge !== null) return STR.challenge.actionUnavailable;
+    const result = play.command(useForecast);
+    if (!result.ok) return failureText(result.reason, failureContext(game, useForecast, result.reason));
+    session.noteChange();
+    return null;
+  }
+
   const forecast = createForecastFlow({
     state: () => game,
     request: requestForecast,
-    refuse: () => {
-      const quote = quoteCommand(game, useForecast);
-      if (quote.ok) return null;
-      const reason = quote.reason ?? 'unknownCommand';
-      return failureText(reason, failureContext(game, useForecast, reason));
-    },
-    charge: () => {
-      const result = play.command(useForecast);
-      if (!result.ok) return failureText(result.reason, failureContext(game, useForecast, result.reason));
-      session.noteChange();
-      return null;
-    },
+    refuse: refuseForecast,
+    charge: chargeForecast,
+    apply: (command) => execute(command).ok,
     show: (sheet) => {
       forecastSheet.value = sheet;
     },
     toast: showToast,
   });
-  actions.clickForecast = (option, host) => forecast.click(option, host);
+  actions.clickForecast = (option, host) => {
+    if (challenge !== null) return;
+    if (roofRequest === null) forecast.click(option, host);
+  };
+  actions.applyForecast = (id) => {
+    if (challenge !== null) return;
+    if (forecast.apply(id)) pickingDistrict.value = false;
+  };
   actions.closeForecast = () => forecast.close();
+
+  actions.clickRoofForecast = () => {
+    if (!buildMode.peek() || buildKind.peek() !== 'buildLandingPad' || roofRequest !== null || forecast.busy()) return;
+    const refused = refuseForecast();
+    if (refused !== null) {
+      showToast(refused);
+      return;
+    }
+    const roofs = activeBuildCandidates().flatMap((candidate) => candidate.reason === null || candidate.reason === 'notEnoughMoney' ? [candidate.roof] : []);
+    if (roofs.length === 0) return;
+    let request: RoofForecastHandle;
+    try {
+      request = requestRoofForecast({ state: game, roofs });
+    } catch {
+      showToast(reasonText('generic'));
+      return;
+    }
+    roofRequest = request;
+    roofForecast.value = 'running';
+    void request.promise.then((result) => {
+      if (roofRequest !== request) return;
+      roofRequest = null;
+      const problem = result.length === 0 ? reasonText('generic') : chargeForecast();
+      roofForecast.value = problem === null ? result : null;
+      if (problem !== null) showToast(problem);
+      refreshUi();
+    }, () => {
+      if (roofRequest !== request) return;
+      roofRequest = null;
+      roofForecast.value = null;
+      showToast(reasonText('generic'));
+    });
+  };
 
   // ---- 运行状态：暂停、速度、菜单 ----
   function syncRun(): void {
@@ -486,12 +730,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // 菜单和展开的小结开着的时候游戏是停着的，点「继续」才能接着走，所以暂停和速度不响应
   actions.togglePause = () => {
-    if (holds.size > 0) return;
+    if (holds.size > 0 || (challenge !== null && challenge.phase() !== 'running')) return;
     loop.togglePause();
     syncRun();
   };
   actions.setSpeed = (speed: Speed) => {
-    if (holds.size > 0) return;
+    if (holds.size > 0 || (challenge !== null && challenge.phase() !== 'running')) return;
     loop.setSpeed(speed);
     loop.setPaused(false);
     syncRun();
@@ -508,6 +752,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     release('menu');
   };
   actions.exportSave = () => {
+    if (challenge !== null) return;
     void (async () => {
       const result = await encodeSaveCode(game, Date.now());
       if (!result.ok) {
@@ -523,7 +768,88 @@ export async function startGame(els: GameElements, search: string): Promise<void
     })();
   };
   actions.toggleImport = () => {
+    if (challenge !== null) return;
     importOpen.value = !importOpen.peek();
+  };
+  let changingCityOrSave = false;
+  async function prepareSaveChange(saveCurrent: boolean): Promise<boolean> {
+    attached?.detach();
+    attached = null;
+    if (saveCurrent) session.close(Date.now());
+    await session.flush();
+    if (!saveCurrent || lastSaveOk !== false) return true;
+    attached = attachBrowser(frameEnv(), session);
+    return false;
+  }
+  actions.openChallenge = (id) => {
+    if (changingCityOrSave || !challengeAvailable.peek() || !challengeUnlocked(records, id)) return;
+    changingCityOrSave = true;
+    void (async () => {
+      if (await prepareSaveChange(true)) {
+        window.location.assign(challengeUrl(window.location.href, id));
+      } else {
+        changingCityOrSave = false;
+      }
+    })();
+  };
+  actions.startChallenge = () => {
+    if (challenge?.phase() !== 'setup' || holds.size > 0) return;
+    cancelBuild();
+    challenge.start();
+    prevX = game.drones.map((d) => d.x);
+    prevY = game.drones.map((d) => d.y);
+    mapView.recordStep(game);
+    refreshRanks();
+    upgradesOpen.value = false;
+    dispatcherOpen.value = false;
+    loop.setPaused(false);
+    refreshUi();
+  };
+  actions.planChallenge = (peak) => {
+    if (stage?.id !== 'double-peak' || challenge?.phase() === 'complete') return;
+    actions.clickBoardTab(peak);
+    boardOpen.value = true;
+    refreshUi();
+  };
+  actions.prioritizeChallengeMeal = (batchNumber) => {
+    if (challenge === null || !challenge.prioritizeMealBatch(batchNumber)) {
+      showToast(STR.challenge.mealPriorityUnavailable);
+      return;
+    }
+    refreshRanks();
+    refreshUi();
+  };
+  function leaveChallenge(action: 'retry' | 'next' | 'return'): void {
+    if (challenge === null || changingCityOrSave) return;
+    if (action === 'next' && (nextStage === undefined || !challenge.view().passed)) return;
+    changingCityOrSave = true;
+    loop.setPaused(true);
+    void (async () => {
+      const saved = await pendingScore;
+      if (action === 'retry') window.location.reload();
+      else if (action === 'next' && nextStage !== undefined) {
+        if (saved === true || await recordChallenge()) {
+          window.location.replace(challengeUrl(window.location.href, nextStage.id));
+        } else {
+          changingCityOrSave = false;
+        }
+      } else window.location.replace(challengeUrl(window.location.href, null));
+    })();
+  }
+  actions.retryChallenge = () => leaveChallenge('retry');
+  actions.nextChallenge = () => leaveChallenge('next');
+  actions.returnFromChallenge = () => leaveChallenge('return');
+  actions.switchCity = (target) => {
+    if (challenge !== null || changingCityOrSave || target === city) return;
+    if (target === 'waterTown' && !waterTownReached && game.campaign?.ending == null) return;
+    changingCityOrSave = true;
+    void (async () => {
+      if (await prepareSaveChange(true)) {
+        window.location.assign(cityUrl(window.location.href, target));
+      } else {
+        changingCityOrSave = false;
+      }
+    })();
   };
   /**
    * 导入存档。导出码读得进来，才换掉现在的存档：读进来的状态成为主存档，原来的主存档挪进备份一，
@@ -531,27 +857,34 @@ export async function startGame(els: GameElements, search: string): Promise<void
    * 存档里的保存时间取现在，所以导入一份很早以前导出的存档不会得到离开期间的进账。
    */
   actions.importSave = (code) => {
+    if (challenge !== null || changingCityOrSave) return;
+    changingCityOrSave = true;
     void (async () => {
       const parsed = await readImport(code);
       if (!parsed.ok) {
         // 导入的文字不是导出码，或者里面是别的模式的状态
         showToast(STR.system.importBad);
+        changingCityOrSave = false;
         return;
       }
-      // 先把运行循环和浏览器事件摘掉：否则页面重新载入时会把现在的游戏存回去，盖掉导入的存档
-      attached?.detach();
-      attached = null;
-      await session.flush();
-      const saved = await saveGame(store, parsed.state, Date.now(), save);
+      const target = parsed.state.config.city ?? 'original';
+      if (!(await prepareSaveChange(target !== city))) {
+        changingCityOrSave = false;
+        return;
+      }
+      const saved = await saveGame(store, parsed.state, Date.now(), citySlotOptions(target, namespace));
       if (!saved.ok) {
-        attached = attachBrowser(withDraw, session);
+        attached = attachBrowser(frameEnv(), session);
         showToast(STR.system.saveFailed);
+        changingCityOrSave = false;
         return;
       }
-      window.location.reload();
+      if (target === city) window.location.reload();
+      else window.location.assign(cityUrl(window.location.href, target));
     })();
   };
   actions.quit = () => {
+    if (challenge !== null || changingCityOrSave) return;
     void (async () => {
       session.close(Date.now());
       await session.flush();
@@ -587,9 +920,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
     execute(ruleCommand(card.column, card.rule, shownPeak()));
   };
 
-  actions.clickPickDistrict = (rule) => {
+  actions.clickPickDistrict = (rule, peak) => {
+    if (!boardOpen.peek() || !pickingDistrict.peek()) return;
+    const current = computeBoard(game, boardTab.peek());
+    if (current === null || current.shownPeak !== peak) return;
+    const choice = current.picker.find((candidate) => candidate.rule === rule);
+    if (choice === undefined) return;
     pickingDistrict.value = false;
-    execute(ruleCommand('select', rule, shownPeak()));
+    if (!choice.selected) execute(ruleCommand('select', rule, peak));
   };
 
   actions.clickBoardTab = (peak) => {
@@ -601,15 +939,28 @@ export async function startGame(els: GameElements, search: string): Promise<void
     noteDistrict.value = nextNoteDistrict(game, noteDistrictFor(game, noteDistrict.peek()));
   };
 
+  function selectStation(id: number | null): void {
+    selected.value = id;
+    updateAnchor();
+  }
+
+  actions.clickCampusStation = () => {
+    const target = uiData.peek()?.note.campusFleet?.action;
+    if (target?.kind !== 'station') return;
+    if (buildMode.peek()) cancelBuild();
+    selectStation(target.station);
+  };
+
   actions.clickOpenDistrict = (district) => {
     const result = execute({ type: 'openDistrict', district });
-    if (result.ok) showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex) }));
+    if (result.ok) showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
   };
 
   actions.clickTip = () => {
     const tip = uiData.peek()?.tip;
     if (tip === null || tip === undefined) return;
-    execute({ type: 'readTip', tip: tip.id });
+    const result = execute({ type: 'readTip', tip: tip.id, ...(tip.step === undefined ? {} : { step: tip.step }) });
+    if (result.ok) refreshUi();
   };
 
   // ---- 高峰小结和日结小票 ----
@@ -635,8 +986,20 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (!dayEndOpen.peek()) return;
     dayEndOpen.value = false;
   };
+  actions.clickDayEndInspectOffice = () => {
+    const office = uiData.peek()?.dayEnd?.officeReview;
+    if (!dayEndOpen.peek() || office === null || office === undefined) return;
+    noteDistrict.value = office.district;
+    actions.clickDayEndContinue();
+    refreshUi();
+  };
   actions.clickEnding = () => {
     endingOpen.value = false;
+  };
+  actions.clickEndingBreakfast = () => {
+    if (!endingOpen.peek() || endingBreakfastTrial(game) === null) return;
+    endingOpen.value = false;
+    openBusinessPanel(BREAKFAST_LINE);
   };
 
   // ---- 界面数据：每秒最多算十次 ----
@@ -688,7 +1051,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const z = boardToScreen(camera, b.x + b.w, b.y + b.h);
       out.push({ x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y });
     }
-    for (const r of districtLabelRects(mapView.city.labels, districtModes(game))) out.push(worldRectToScreen(board, camera, r));
+    for (const r of districtLabelRects(mapView.city.labels, districtModes(game), city)) out.push(worldRectToScreen(board, camera, r));
     return out;
   }
 
@@ -702,20 +1065,20 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const camera = mapView.camera();
       const stations = targets.stations.map((b) => worldRectToScreen(board, camera, b.rect));
       const isUrgent = (order: number): boolean => {
-        const o = game.orders[order];
-        return o !== undefined && ticketState(Math.max(0, nowSteps - o.tOrder)) !== 'ok';
+        const o = orderById(game, order);
+        return o !== undefined && ticketState(Math.max(0, nowSteps - o.tOrder), orderPromiseSteps(o)) !== 'ok';
       };
       next = orderSpot(mapView.ticketPoints(), camera, target.urgent, isUrgent, stations, mapTextObstacles());
     }
     if (!sameSpot(tipSpot.peek(), next)) tipSpot.value = next;
   }
 
-  /** 调度台现在在窗口里占的地方，候选屋顶的文字不摆在它下面。调度台还没开放时没有。 */
+  /** 候选屋顶的标注避开调度台和选址说明。 */
   function boardObstacles(): Rect[] {
-    const element = hud.querySelector('[data-part="board"]');
-    if (element === null) return [];
-    const r = element.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, w: r.width, h: r.height }] : [];
+    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"]')].flatMap((element) => {
+      const r = element.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, w: r.width, h: r.height }] : [];
+    });
   }
 
   function sameLeader(a: PlacedRoofLabel['leader'], b: PlacedRoofLabel['leader']): boolean {
@@ -734,8 +1097,19 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
 
   /** 选屋顶时，每块候选屋顶旁边的几行字：摆在不压住别的屋顶和站的地方，离开屋顶的用细线连回去。屋顶的价格随余额变，所以每次界面数据更新时重排。 */
+  function activeBuildCandidates() {
+    if (!buildMode.peek()) return [];
+    const d = uiData.peek();
+    const kind = buildKind.peek();
+    if (kind === 'extendStation') return d?.stations.find((station) => station.id === selected.peek())?.extensionCandidates ?? [];
+    const candidates = (kind === 'buildLandingPad' ? d?.padBuild?.candidates : d?.build.candidates) ?? [];
+    const district = buildDistrict.peek();
+    return district === null ? candidates : candidates.filter((roof) => roof.district === district);
+  }
+
   function updateRoofLabels(): void {
-    const candidates = buildMode.peek() ? (uiData.peek()?.build.candidates ?? []) : [];
+    const candidates = activeBuildCandidates();
+    const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
       const board = mapView.board;
@@ -743,7 +1117,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const boxes = roofBoxes(candidates, mapView.roofs);
       const inputs = boxes.flatMap((b) => {
         const c = candidates.find((x) => x.roof === b.roof);
-        return c === undefined ? [] : [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines: roofLabelLines(c), ok: c.ok }];
+        if (c === undefined) return [];
+        const lines = roofLabelLines(c);
+        if (stage?.id === 'water-market') {
+          lines.splice(1, 0, fmt(STR.challenge.padFleet, { count: affordablePadFleet(c, game.campaign?.money ?? 0) }));
+        }
+        const quality = assessment !== null && assessment !== 'running' ? assessment.find((item) => item.roof === c.roof)?.quality : undefined;
+        if (quality === 'better' || quality === 'middle' || quality === 'worse') lines.push(STR.hud.pad.quality[quality]);
+        return [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines, ok: c.ok }];
       });
       const stations = stationBoxes(game, mapView.roofs).map((b) => worldRectToScreen(board, camera, b.rect));
       next = layoutRoofLabels(inputs, [...stations, ...boardObstacles()], labelBounds(), roofLabelFontPx(windowView.peek().scale), mapTextObstacles());
@@ -759,12 +1140,46 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
 
   function currentView(): UiView {
-    return { noteDistrict: noteDistrict.peek(), boardPeak: boardTab.peek(), dayEndOpen: dayEndOpen.peek() };
+    return {
+      noteDistrict: noteDistrict.peek(),
+      boardPeak: boardTab.peek(),
+      boardActivePeak: stage !== undefined && game.step === stage.startStep ? ruleSetAt(stage.previewStep % DAY_STEPS) : undefined,
+      dayEndOpen: dayEndOpen.peek(),
+      reportOpen: serviceOpen.peek(),
+    };
   }
 
   function refreshUi(): void {
     const data = computeUiData(game, currentView());
-    uiData.value = data;
+    if (data === null || challenge === null) uiData.value = data;
+    else {
+      const view = challenge.view();
+      const step = challenge.phase() === 'setup' ? challenge.definition.previewStep : game.step;
+      const dayEnd = challenge.phase() === 'complete' && step % DAY_STEPS === 0;
+      const pad = data.padBuild;
+      const roofs = pad?.candidates.filter(({ roof }) => challenge.commandAllowed({ type: 'buildLandingPad', roof })) ?? [];
+      uiData.value = {
+        ...data,
+        day: 1,
+        clock: clockText(step, dayEnd),
+        dayFraction: dayEnd ? 1 : dayFraction(step),
+        peak: dayEnd ? null : activePeak(step),
+        earned: wholeMoney(view.earned),
+        forecast: null,
+        padBuild: pad !== null && roofs.length > 0
+          ? { ...pad, candidates: roofs, tag: buildTag(game, roofs, 'buildLandingPad') }
+          : null,
+      };
+      challengePanel.value = {
+        ...view,
+        stations: game.stations.length,
+        drones: game.drones.length,
+        mealOrdinaryPending: view.id === 'meal-rush'
+          ? game.pending.filter((id) => orderById(game, id)?.line === -1).length
+          : null,
+      };
+    }
+    challengeAvailable.value = challenge === null && city === 'original' && game.campaign?.ending != null;
     const id = selected.peek();
     if (id !== null && data !== null && !data.stations.some((s) => s.id === id)) selected.value = null; // 选中的站退回了
     syncRun();
@@ -789,9 +1204,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
     // 镜头先挪到这一帧的位置：点选、悬停和界面物件的位置都按这一帧的镜头算，挪动期间也不停在旧位置
     if (mapView.moveCamera(modes)) syncAnchors();
     const alpha = loop.alpha();
-    const nowSteps = Math.max(0, game.step - 1) + alpha;
+    const nowSteps = challenge?.phase() === 'setup' ? challenge.definition.previewStep : Math.max(0, game.step - 1) + alpha;
     const building = buildMode.peek();
-    const candidates = building ? (uiData.peek()?.build.candidates ?? []) : [];
+    const candidates = activeBuildCandidates();
     targets = { stations: stationBoxes(game, mapView.roofs), roofs: roofBoxes(candidates, mapView.roofs), tickets: mapView.ticketPoints() };
     const surface = mapView.surface();
     // 选中站的小卡盖着的地方：等降落的字不摆在那里
@@ -800,7 +1215,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (selected.peek() !== null && at !== null && !building) {
       const view = windowView.peek();
       const height = cardHeight.peek();
-      const place = cardPlacement(at, view.width, view.height, view.scale, height);
+      const place = cardPlacement(at, view.width, view.height, view.scale, height, upgradesOpen.peek());
       const w = CARD_WIDTH * view.scale;
       reserved.push({ x: place.flip ? place.left - w : place.left, y: place.top, w, h: height * view.scale });
     }
@@ -819,20 +1234,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
       roofs: candidates.map((c) => ({ roof: c.roof, hovered: hover !== null && hover.kind === 'roof' && hover.roof === c.roof, ok: c.ok })),
       reserved,
     });
-    syncTipSpot(nowSteps);
+    mini?.draw(canvas);
+    if (challenge === null) syncTipSpot(nowSteps);
     // 鼠标停在小票上：旁边显示「楼名，菜名，等了几秒」
     let tip: TooltipInfo | null = null;
     if (hover !== null && hover.kind === 'ticket' && pointer !== null) {
-      const order = game.orders[hover.orderId];
+      const order = orderById(game, hover.orderId);
       if (order !== undefined) {
-        const text = orderHoverText(order, nowSteps);
+        const text = orderHoverText(order, nowSteps, city);
         const px = Math.max(12, Math.min(16, 16 * windowView.peek().scale));
         const at = tooltipPlacement(pointer, width, height, estimateWidth(text, px) + 16, px * 1.4 + 10);
         tip = { left: at.left, top: at.top, text, px };
       }
     }
     if (!sameTooltip(tooltip.peek(), tip)) tooltip.value = tip;
-    const wanted = hover === null ? 'default' : 'pointer';
+    const wanted = hover === null || (challenge !== null && hover.kind === 'ticket') ? 'default' : 'pointer';
     if (wanted !== cursor) {
       cursor = wanted;
       canvas.style.cursor = wanted;
@@ -876,15 +1292,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
       return;
     }
     if (hit.kind === 'roof') {
-      const result = execute({ type: 'buildStation', roof: hit.roof });
+      const type = buildKind.peek();
+      const station = selected.peek();
+      const command: Command | null = type === 'extendStation'
+        ? station === null ? null : { type, station, roof: hit.roof }
+        : { type, roof: hit.roof };
+      if (command === null) return;
+      const result = execute(command);
       if (result.ok) {
         cancelBuild();
         selected.value = result.id; // 小卡在下一次算界面数据时出现，不为这一次点击多算一次
       }
     } else if (hit.kind === 'station') {
-      selected.value = selected.peek() === hit.id ? null : hit.id;
-      updateAnchor();
+      selectStation(selected.peek() === hit.id ? null : hit.id);
     } else {
+      if (challenge !== null) return;
       const result = execute({ type: 'prioritizeOrder', order: hit.orderId });
       // 玩家照着便签点了订单，便签说的事已经做了：标成已读，免得它一直挡在后面几张便签前面
       const tip = uiData.peek()?.tip;
@@ -903,6 +1325,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
     else if (pickingDistrict.peek()) pickingDistrict.value = false;
     else if (buildMode.peek()) cancelBuild();
     else if (upgradesOpen.peek()) upgradesOpen.value = false;
+    else if (businessOpen.peek()) businessOpen.value = false;
+    else if (procurementOpen.peek()) procurementOpen.value = false;
+    else if (serviceOpen.peek()) serviceOpen.value = false;
+    else if (dispatcherOpen.peek()) dispatcherOpen.value = false;
     else if (boardOpen.peek()) actions.clickBoard();
     else if (selected.peek() !== null) selected.value = null;
   }
@@ -917,6 +1343,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const target = event.target;
     if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
     if (event.key === ' ') {
+      if (target instanceof HTMLButtonElement) return;
       event.preventDefault();
       if (!event.repeat) actions.togglePause();
     } else if (event.key === '1' || event.key === '2' || event.key === '3') {
@@ -928,21 +1355,32 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // ---- 接上浏览器的帧循环：每帧先推进，再画 ----
   const env = browserEnv();
-  const withDraw: BrowserEnv = {
-    ...env,
-    requestAnimationFrame: (callback) =>
-      env.requestAnimationFrame((timestampMs) => {
+  function frameEnv(): BrowserEnv {
+    const popup = mini?.window;
+    const clock = popup === undefined ? env.requestAnimationFrame
+      : (callback: (timestampMs: number) => void) => popup.requestAnimationFrame(() => callback(performance.now()));
+    return {
+      ...env,
+      document: popup === undefined ? env.document : {
+        get visibilityState() { return 'visible'; },
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+      cancelAnimationFrame: popup === undefined ? env.cancelAnimationFrame : (handle) => popup.cancelAnimationFrame(handle),
+      requestAnimationFrame: (callback) => clock((timestampMs) => {
         try {
           callback(timestampMs);
         } finally {
           onFrame(timestampMs);
         }
       }),
-  };
+    };
+  }
   syncRun();
   refreshUi();
   renderFrame();
-  attached = attachBrowser(withDraw, session);
+  miniWindowAvailable.value = challenge === null && supportsMiniWindow() && mapView.drawn;
+  attached = attachBrowser(frameEnv(), session);
 
   if (params.debug) {
     /** 世界里的矩形在窗口里的外接框，中心加宽高。 */
@@ -957,7 +1395,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         money: game.campaign?.money ?? 0,
         stations: game.stations.filter((s) => !s.removed).length,
         drones: game.drones.filter((d) => !d.removed).length,
-        orders: game.orders.length,
+        orders: game.orderBase + game.orders.length,
         paused: loop.paused(),
         speed: loop.speed(),
       }),
@@ -987,6 +1425,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       },
       stats: () => ({ ...mapView.stats(), width, height, dpr, scale: mapView.camera().scale, moving: mapView.moving() ? 1 : 0, drawn: mapView.drawn ? 1 : 0, cityMs: mapView.boot.cityMs, createMs: mapView.boot.createMs }),
       pad: (total) => {
+        if (!('drop' in play)) return 0;
         play.drop(); // 副本里没有这些飞机，这一场不再对照
         const added = padDrones(game, total);
         session.noteChange();
@@ -999,6 +1438,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         return game.step;
       },
       hold: (n) => {
+        if (!('drop' in play)) return 0;
         play.drop();
         const done = forceHolding(game, n);
         session.noteChange();
@@ -1014,6 +1454,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       },
       pack: (json) => encodeSaveText(json),
       away: (seconds) => {
+        if (challenge !== null) return 0;
         const record = settleAway(game, seconds);
         if (record === null) return 0;
         showToast(fmt(STR.system.awayIncome, { amount: record.amount }));
@@ -1021,6 +1462,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         return record.amount;
       },
       unlock: (key) => {
+        if (challenge !== null) return false;
         if (!(UNLOCK_KEYS as readonly string[]).includes(key)) return false;
         const opened = unlock(game, key as UnlockKey);
         if (opened) session.noteChange();

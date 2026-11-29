@@ -474,7 +474,7 @@ describe('一局：均衡', () => {
   });
 
   it('购买的账目对得上：花的钱等于购买记录的价格之和，余额等于进账减花费，间隔和攒钱的时间合乎定义', () => {
-    const { record, state } = playGame('balanced', 43, { days: 5 });
+    const { record, state } = playGame('balanced', 43, { days: 5, keepHistory: true });
     const campaign = campaignOf(state);
     const spent = record.purchases.reduce((s, p) => s + p.price, 0);
     expect(campaign.spent).toBeCloseTo(spent, 6);
@@ -511,6 +511,21 @@ describe('一局：均衡', () => {
 });
 
 describe('一局：均衡玩到大学城', () => {
+  it('启用分阶段改装后，开通大学城之前只购买两条线的一级', () => {
+    const { record } = playGame('balanced', 42, { days: 40, maintenance: 'staged' });
+    const opened = record.nodes.campusOpened;
+    if (opened === null) throw new Error('campus should open in this game');
+    const equipment = record.purchases.filter((purchase) => purchase.type === 'upgradeFlightSpeed' || purchase.type === 'upgradeHandling');
+    expect(equipment.map(({ type, target }) => [type, target])).toEqual([
+      ['upgradeFlightSpeed', 1],
+      ['upgradeHandling', 1],
+      ['upgradeFlightSpeed', 2],
+      ['upgradeHandling', 2],
+      ['upgradeFlightSpeed', 3],
+    ]);
+    expect(equipment.filter((purchase) => purchase.step < opened).map((purchase) => purchase.target)).toEqual([1, 1]);
+  });
+
   it('写字楼区四星之后显示并开通大学城，在那里建站，之后「协同策略」是全站协同', () => {
     const { record, state } = playGame('balanced', 42, { days: 30 });
     const n = record.nodes;
@@ -643,7 +658,7 @@ describe('节点：从日结记录、解锁和购买记录里提取', () => {
 
 describe('高峰里各片区的订单：按下单时间落在午高峰或晚高峰的时段，按送往的片区数', () => {
   it('每天两行三列，包括退单的订单，时段之外的订单不算，没开通的片区是 0', () => {
-    const { record, state } = playGame('balanced', 42, { days: 4 });
+    const { record, state } = playGame('balanced', 42, { days: 4, keepHistory: true });
     const peaks = record.peakOrders;
     expect(peaks.noon.length).toBe(4);
     expect(peaks.evening.length).toBe(4);

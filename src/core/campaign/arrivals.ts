@@ -1,6 +1,10 @@
 // 经营模式的订单：开局的五张固定订单，以及开局结束之后每个开通的片区各自产生的随机订单。
+import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
+import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
+import type { CityId } from '../../content/cities_v1.ts';
 import { DISTRICT_RATES_V1, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
 import { OPENING_ORDERS_V1 } from '../../content/opening_v1.ts';
+import { activeBusinessEvent } from '../business-conditions.ts';
 import {
   BIG_ORDER_SHARE,
   DAY_STEPS,
@@ -12,20 +16,23 @@ import {
 } from '../constants.ts';
 import { nextFloat, nextRange, poisson } from '../rng.ts';
 import { curveSteps } from '../systems/curve.ts';
-import { addOrder, searchCumulative } from '../systems/orders.ts';
-import type { CampaignState, Order, SimState } from '../types.ts';
+import { addOrder, orderById, searchCumulative } from '../systems/orders.ts';
+import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
+import { DISTRICT_OFFICE } from '../world.ts';
 import { currentOpeningMultiplier } from './opening.ts';
 
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
 const DISTRICT_CURVES: readonly (readonly number[])[] = DISTRICT_RATES_V1.map((d) => curveSteps(d.curveSeconds, d.curveRate));
+const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARKET_RATE.curveRate);
 
 /**
  * 一个片区在某一步的来单率（每步的期望来单数）：基础来单率 / 60 × 曲线 × 星级倍数 × 开业期倍数 × 每步秒数。
  * 开业期倍数见 opening.ts，不在开业期里是 1，缺省也是 1。
  */
-export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1): number {
-  const rate = (DISTRICT_RATES_V1[district] as { baseRate: number }).baseRate;
-  const curve = (DISTRICT_CURVES[district] as readonly number[])[tickOfDay] as number;
+export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId): number {
+  const market = city === 'waterTown' && district === DISTRICT_OFFICE;
+  const rate = market ? WATER_MARKET_RATE.baseRate : (DISTRICT_RATES_V1[district] as { baseRate: number }).baseRate;
+  const curve = (market ? WATER_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
   const multiplier = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1] as number;
   return ((rate / 60) * curve * multiplier * opening) * DT;
 }
@@ -35,13 +42,14 @@ function openingResolved(state: SimState, campaign: CampaignState): boolean {
   const { orders } = campaign.opening;
   if (orders.length < OPENING_ORDERS_V1.length) return false;
   return orders.every((id) => {
-    const status = (state.orders[id] as Order).status;
+    if (id < state.orderBase) return true;
+    const status = orderById(state, id)?.status;
     return status === OrderStatus.Delivered || status === OrderStatus.Cancelled;
   });
 }
 
 /** 在开通的片区里抽一张随机订单：楼在片区里等概率，店在全部已开张的店里按权重抽。 */
-function generateOrder(state: SimState, campaign: CampaignState, district: number): void {
+function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null): void {
   const rng = state.rng.orders;
   const uBuilding = nextFloat(rng);
   const uMerchant = nextFloat(rng);
@@ -51,12 +59,20 @@ function generateOrder(state: SimState, campaign: CampaignState, district: numbe
   const building = candidates[Math.min(Math.floor(uBuilding * candidates.length), candidates.length - 1)] as number;
   const cum = campaign.cumWeights[building] as number[];
   const merchant = searchCumulative(cum, uMerchant * (cum[cum.length - 1] as number));
-  addOrder(state, {
+  const spec = {
     merchant,
     building,
-    portion: uPortion < BIG_ORDER_SHARE ? 2 : 1,
+    portion: uPortion < BIG_ORDER_SHARE ? 2 as const : 1 as const,
     prepSteps: Math.round(prepSeconds * STEPS_PER_SECOND),
-  });
+    amountMultiplier: event?.kind === 'rain' ? BUSINESS_EXPANSION_V1.rainPrice : 1,
+  };
+  addOrder(state, spec);
+  if (event?.kind === 'festival' && event.shop === merchant) {
+    for (let i = 0; i < BUSINESS_EXPANSION_V1.festivalExtraOrders; i++) {
+      const prep = nextRange(state.rng.business, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
+      addOrder(state, { ...spec, prepSteps: Math.round(prep * STEPS_PER_SECOND) });
+    }
+  }
 }
 
 /**
@@ -85,9 +101,11 @@ export function campaignArrivals(state: SimState): void {
   }
 
   const tickOfDay = step % DAY_STEPS;
+  const event = activeBusinessEvent(state);
+  const weather = event?.kind === 'rain' ? BUSINESS_EXPANSION_V1.rainOrders : 1;
   campaign.districts.forEach((district, k) => {
     if (!district.open) return;
-    const n = poisson(state.rng.orders, districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k)));
-    for (let i = 0; i < n; i++) generateOrder(state, campaign, k);
+    const n = poisson(state.rng.orders, weather * districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city));
+    for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event);
   });
 }

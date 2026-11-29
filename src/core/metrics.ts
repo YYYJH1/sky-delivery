@@ -1,9 +1,11 @@
 // 统计：按下单时刻归属的订单结果，以及高峰小结用的指标。
 // 订单类指标统计「这个时段里下的单」自己的结局，所以模拟结束后要多跑一段不再来单的时间。
-import { DAY_STEPS, DT, PROMISE_STEPS, STEPS_PER_SECOND } from './constants.ts';
+import { isBusinessPeakOrder } from './campaign/business.ts';
+import { DAY_STEPS, DT, STEPS_PER_SECOND } from './constants.ts';
+import { orderPromiseSteps } from './business-conditions.ts';
 import { peakId, peakWindow, summaryStep } from './systems/schedule.ts';
 import type { PeakName } from './systems/schedule.ts';
-import type { SimState } from './types.ts';
+import type { Order, SimState } from './types.ts';
 
 export type ScopeName = 'day' | 'noon' | 'evening';
 
@@ -71,6 +73,10 @@ function ratio(a: number, b: number): number {
 
 /** 一个时段 [start, end) 内下的订单的结局。cutoff 给出时，只算在这一步之前发生的送达和退单。 */
 export function windowStats(state: SimState, start: number, end: number, cutoff: number | null = null): WindowStats {
+  return summarizeWindow(state, start, end, cutoff);
+}
+
+function summarizeWindow(state: SimState, start: number, end: number, cutoff: number | null, includes?: (order: Order) => boolean): WindowStats {
   const cut = cutoff ?? Infinity;
   const nDistricts = state.world.districts.length;
   const dn = new Array<number>(nDistricts).fill(0);
@@ -97,7 +103,7 @@ export function windowStats(state: SimState, start: number, end: number, cutoff:
 
   for (const o of state.orders) {
     if (o.tDeliver >= start && o.tDeliver < end && o.tDeliver < cut) nDeliveredInWindow++;
-    if (o.tOrder < start || o.tOrder >= end) continue;
+    if ((o.tOrder < start || o.tOrder >= end) && includes?.(o) !== true) continue;
     inWindow.add(o.id);
     nOrders++;
     dn[o.district] = (dn[o.district] as number) + 1;
@@ -112,7 +118,7 @@ export function windowStats(state: SimState, start: number, end: number, cutoff:
       waitDrone += o.tAssign - o.tOrder;
       waitGate += o.gateWait;
       waitPrep += o.tPick - o.tArrive;
-      if (dur <= PROMISE_STEPS) {
+      if (dur <= orderPromiseSteps(o)) {
         nOnTime++;
         dOnTime[o.district] = (dOnTime[o.district] as number) + 1;
       } else {
@@ -174,8 +180,8 @@ export function stationStats(state: SimState, start: number, end: number): Stati
   if (start % STEPS_PER_SECOND !== 0 || end % STEPS_PER_SECOND !== 0) {
     throw new RangeError('station statistics are kept per second; period edges must be whole seconds');
   }
-  const s0 = start / STEPS_PER_SECOND;
-  const s1 = end / STEPS_PER_SECOND;
+  const s0 = Math.max(0, start / STEPS_PER_SECOND - state.secondBase);
+  const s1 = end / STEPS_PER_SECOND - state.secondBase;
   return state.stations.map((s) => {
     const sum = (rows: number[][]): number => {
       const row = rows[s.id] as number[];
@@ -293,7 +299,7 @@ export interface PeakSummary {
 export function peakSummary(state: SimState, day: number, peak: PeakName): PeakSummary {
   const period = peakWindow(day, peak);
   const generatedAt = summaryStep(day, peak);
-  const w = windowStats(state, period.start, period.end, generatedAt);
+  const w = summarizeWindow(state, period.start, period.end, generatedAt, (order) => isBusinessPeakOrder(order, day, peak));
   const id = peakId(peak);
   const events = state.stats.early.filter((e) => e.day === day && e.peak === id && e.step < generatedAt);
   const changed = state.stats.ruleChanges.some(

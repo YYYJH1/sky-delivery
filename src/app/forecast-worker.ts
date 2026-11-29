@@ -10,16 +10,16 @@
 //   线程回复 { type: 'error', id, message }：推演抛了错。
 // 这个文件同时导出 createForecastHost，测试里用假的 post 和 pause 在线程之外驱动它。
 // 线程的全局环境经过 browser.ts 的 workerEnv 取，不在线程里（界面线程，Node）导入这个文件没有副作用。
-import type { Command, SimState } from '../core/index.ts';
+import type { SimState } from '../core/index.ts';
 import { workerEnv } from './browser.ts';
 import { forecastPartRuns } from './forecast.ts';
-import type { ForecastPart, ForecastUnavailable } from './forecast.ts';
+import type { ForecastAction, ForecastPart, ForecastUnavailable } from './forecast.ts';
 
 export interface ForecastRunRequest {
   type: 'run';
   id: number;
   state: SimState;
-  option: Command;
+  option: ForecastAction;
   /** 总序列数。序列的种子和结论的门槛都按它算 */
   sequences: number;
   salt: number;

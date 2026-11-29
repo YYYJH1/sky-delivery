@@ -1,7 +1,5 @@
-// 存档的大小：订单在状态里只增不减（首版不清理已结束的订单），存档随游戏天数一路变大。
-// 写进存储的存档先压缩，网页版放在容量大得多的 IndexedDB 里。这个测试运行 10、20、30 个游戏日，
-// 报告压缩前后的字节数和四份存档合计的大小，并检查存读往返之后状态的哈希相同。
-// 不断言增长的快慢：以后清理订单、数字变小是预期的变化，不应该让这个测试失败。
+// 比较压缩前后的存档、四份存档的合计大小，以及经营模式保留完整历史时的大小。
+// 同时检查存读往返后状态哈希相同。沙盒模式按完整历史保存。
 import { describe, expect, it } from 'vitest';
 import { DAY_STEPS, advance, createState, hashState } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
@@ -90,6 +88,7 @@ describe('存档的大小', () => {
     for (const days of [10, 20, 30]) {
       const { state } = playGame('balanced', 42, { days });
       expect(Math.floor(state.step / DAY_STEPS)).toBe(days);
+      expect(state.orderBase).toBeGreaterThan(0);
       rows.push(await measure(state, days));
     }
     for (const row of rows) {
@@ -100,8 +99,9 @@ describe('存档的大小', () => {
       // 压缩之后，四份存档合计放得进 localStorage 的容量，到 30 天都是
       expect(row.fourSlotChars).toBeLessThan(LOCAL_STORAGE_CHARS);
     }
-    // 不压缩时，20 天以后四份合计就超过了 localStorage 的容量：这是改用 IndexedDB 的原因
-    expect((rows[1] as Row).fourSlotRawChars).toBeGreaterThan(LOCAL_STORAGE_CHARS);
+    const full = await measure(playGame('balanced', 42, { days: 30, keepHistory: true }).state, 30);
+    expect(full.fourSlotRawChars).toBeGreaterThan(LOCAL_STORAGE_CHARS);
+    expect((rows[2] as Row).jsonChars).toBeLessThan(full.jsonChars / 2);
     console.log(`\n经营模式存档的大小（均衡玩法，订单种子 42）\n${rows.map(format).join('\n')}\n`);
   });
 

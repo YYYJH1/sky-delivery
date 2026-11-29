@@ -15,7 +15,7 @@ function ensureCells(rows: number[][], stationCount: number, second: number): vo
 /** 统计阶段：在这一步结束时记录。已退回的站不再产生统计。 */
 export function recordStats(state: SimState): void {
   const { stats, stations } = state;
-  const second = Math.floor(state.step / STEPS_PER_SECOND);
+  const second = Math.floor(state.step / STEPS_PER_SECOND) - state.secondBase;
   ensureCells(stats.landWait, stations.length, second);
   ensureCells(stats.bayEmpty, stations.length, second);
   ensureCells(stats.bayTotal, stations.length, second);

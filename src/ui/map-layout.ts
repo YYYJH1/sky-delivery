@@ -152,11 +152,18 @@ export function cardPlacement(
   windowHeight: number,
   scale: number,
   height: number = CARD_HEIGHT,
+  upgradesOpen = false,
 ): { left: number; top: number; flip: boolean } {
   const right = at.x + at.w / 2 + CARD_GAP * scale;
   const flip = right + CARD_WIDTH * scale > windowWidth - 8;
   const left = flip ? at.x - at.w / 2 - CARD_GAP * scale : right;
   const top = Math.min(Math.max(8, at.y - at.h / 2), Math.max(8, windowHeight - (CARD_BOTTOM_RESERVE + height) * scale));
+  // 改装单在左侧，留出左侧内边距、改装单宽度和两张纸之间的距离。
+  const upgradesRight = (24 + 600 + CARD_GAP) * scale;
+  if (upgradesOpen && upgradesRight + CARD_WIDTH * scale <= windowWidth - 8 &&
+      (flip ? left - CARD_WIDTH * scale : left) < upgradesRight) {
+    return { left: upgradesRight, top, flip: false };
+  }
   return { left, top, flip };
 }
 

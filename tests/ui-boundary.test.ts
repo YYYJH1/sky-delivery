@@ -186,7 +186,7 @@ describe('部件不碰游戏状态', () => {
     'refreshShops',
     'saveGame',
     'loadGame',
-    // 开放、便签、日结、小结、两套策略、离开结算，改的也是游戏状态
+    // 开放、便签、日结、小结、两套策略、离开结算、读档时删效果跟踪，改的也是游戏状态
     'unlock',
     'refreshUnlocks',
     'markTipRead',
@@ -197,6 +197,7 @@ describe('部件不碰游戏状态', () => {
     'switchRuleSet',
     'autoPoolAfterDoubleBox',
     'settleAway',
+    'dropEffectWatches',
   ];
 
   it('改状态的函数只有 game.ts、boot.ts 和 debug-params.ts 引用：部件、地图场景、界面数据都只读', () => {
@@ -212,15 +213,15 @@ describe('部件不碰游戏状态', () => {
   /** 界面的部件：components.tsx 和另外几个 .tsx（入口 main.tsx 除外）。 */
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
-  it('部件（components.tsx、board-panel.tsx、ticket-panels.tsx、note-panels.tsx、forecast-panel.tsx、sheets.tsx）不引用核心，也不引用存档和运行循环：它们只读 state.ts 里的界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'components.tsx', 'forecast-panel.tsx', 'note-panels.tsx', 'sheets.tsx', 'ticket-panels.tsx']);
+  it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'forecast-panel.tsx', 'note-panels.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'ticket-panels.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
 
-  it('读价格的 quoteCommand 只在 view-model.ts、roofs.ts、tags.ts、reasons.ts 和 game.ts 里用：部件和地图画法不直接读价格', () => {
+  it('quoteCommand 只在生成界面数据和处理命令时调用', () => {
     const users = UI_FILES.filter((file) => /\bquoteCommand\b/.test(bareCodeOf(file))).map(base).sort();
-    expect(users).toEqual(['game.ts', 'reasons.ts', 'roofs.ts', 'tags.ts', 'view-model.ts']);
+    expect(users).toEqual(['business.ts', 'game.ts', 'procurement.ts', 'reasons.ts', 'roofs.ts', 'tags.ts', 'view-model.ts']);
   });
 
   it('界面里读状态的字段集中在几个地方：部件里没有 state.campaign 之类的读法', () => {
@@ -234,7 +235,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['main.tsx', 'components.tsx', 'board-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts'];
+  const IMPURE = ['main.tsx', 'components.tsx', 'board-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];

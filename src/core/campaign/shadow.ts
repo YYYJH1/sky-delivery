@@ -14,6 +14,7 @@ import type { PeakName } from '../systems/schedule.ts';
 import type { PeakBaseline, PeakBaselineRow, SimState } from '../types.ts';
 import { applyCommand, quoteCommand } from './commands.ts';
 import type { Command, CommandType } from './commands.ts';
+import { applyServiceReward } from './progress.ts';
 import { pct } from './rating.ts';
 import { peakRecord } from './summary.ts';
 
@@ -45,16 +46,37 @@ export interface BaselineDraft {
 /** 玩家的命令里，改变运力、降落规则和片区的那几种：做给副本。换卡、点击订单插队、便签已读、使用推演不做，推演只扣一次推演次数，不影响模拟。 */
 const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'buildStation',
+  'buildLandingPad',
+  'extendStation',
   'buyDrone',
   'buyBay',
   'upgradeGate',
   'buyDoubleBox',
+  'buyTripleBox',
   'buyNearestLanding',
   'setNearestLanding', // 就近降落的开关属于购买的一部分，对照里只有策略卡不同，所以开关也做给副本
   'openDistrict',
   'refundDrone',
   'refundBay',
   'refundStation',
+  'retryBusinessTrial',
+  'signBusiness',
+  'setBusinessShop',
+  'setBusinessTier',
+  'setBusinessPaused',
+  'endBusiness',
+  'hireBusinessSpecialist',
+  'acceptLargeOrder',
+  'hireMechanic',
+  'hireProcurement',
+  'setProcurementTarget',
+  'setProcurementReserve',
+  'setProcurementCampusReserve',
+  'setProcurementSpecialistReserve',
+  'upgradeFlightSpeed',
+  'upgradeHandling',
+  'claimMilestoneReward',
+  'enableRegulars',
 ]);
 
 /** 这条命令要不要做给副本。 */
@@ -67,6 +89,7 @@ export function isForwarded(command: Command): boolean {
  * 已经分成午晚两套策略时，两套都换，所以到晚高峰第一步切换策略时也是开局的卡。「合单策略」不动。
  */
 export function openShadow(copy: SimState, day: number, peak: PeakName): Shadow {
+  if (copy.campaign !== null) delete copy.campaign.dispatcher;
   const opening = copy.config.rules;
   const sets = copy.campaign?.ruleSets ?? null;
   for (const rules of sets === null ? [copy.rules] : [copy.rules, sets.noon, sets.evening]) {
@@ -87,6 +110,23 @@ export function replayOnCopy(copy: SimState, main: SimState, command: Command): 
   const target = copy.campaign;
   const origin = main.campaign;
   if (target === null || origin === null) return false;
+  if (command.type === 'acceptLargeOrder') {
+    const offer = origin.business.expansion?.offer;
+    const other = target.business.expansion?.offer;
+    if (offer == null || other == null || offer.day !== other.day || offer.shop !== other.shop || offer.building !== other.building) return false;
+  }
+  // 服务成绩仍各自统计。主局领取奖励时，副本使用同一份经营奖励，免得对照被不同的达标时刻打断。
+  if (command.type === 'claimMilestoneReward') {
+    const earned = origin.progress.milestones.find((item) => item.id === command.milestone);
+    if (earned === undefined || earned.reward !== command.reward) return false;
+    let milestone = target.progress.milestones.find((item) => item.id === earned.id);
+    if (milestone === undefined) {
+      milestone = { ...earned, reward: null };
+      target.progress.milestones.push(milestone);
+    }
+    if (milestone.reward === null) applyServiceReward(target.progress, milestone, command.reward);
+    return milestone.reward === command.reward;
+  }
   for (const key of ['priceTags', 'doubleBox'] as const) {
     if (origin.unlocks[key] >= 0 && target.unlocks[key] < 0) target.unlocks[key] = origin.unlocks[key];
   }

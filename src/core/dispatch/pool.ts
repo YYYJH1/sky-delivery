@@ -2,6 +2,7 @@
 // 一起送的做法：新订单插进另一架已有任务的飞机的路线，且新订单在机上的这一段里同时有别的订单（同乘）。
 // 插入的计算在 insert.ts。
 import { PUSH_STEPS } from '../constants.ts';
+import { orderById } from '../systems/orders.ts';
 import type { Order } from '../types.ts';
 import type { PoolRule } from './types.ts';
 
@@ -18,7 +19,7 @@ export const sameRule: PoolRule = {
   id: 'same',
   usesBusyDrones: true,
   pushLimit: PUSH_STEPS,
-  accepts: (state, route, order) => route.every((stop) => (state.orders[stop.order] as Order).merchant === order.merchant),
+  accepts: (state, route, order) => route.every((stop) => (orderById(state, stop.order) as Order).merchant === order.merchant),
 };
 
 /** 顺路合并：不限店，原有订单的预计送达最多被推迟 6 秒。 */

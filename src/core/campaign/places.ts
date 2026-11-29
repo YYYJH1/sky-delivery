@@ -2,7 +2,8 @@
 // 地图上 x 向右、y 向下，所以东是 x 增大的方向，南是 y 增大的方向，北在上。
 // 方位按新店相对片区中心的方向取东、南、西、北。偏移先按片区的半边长折算，这样宽扁的片区不会总是东西向。
 // 折算之后离中心不超过 middleRadius（NOTES_V1.middleRadius）的写「中间」。
-import { MAP_V1 } from '../../content/map_v1.ts';
+import { mapForCity } from '../cities.ts';
+import type { CityId } from '../../content/cities_v1.ts';
 import { NOTES_V1 } from '../../content/notes_v1.ts';
 import type { NewShop, PlaceDirection } from '../types.ts';
 
@@ -26,9 +27,10 @@ export function placeDirection(x: number, y: number, rect: PlaceRect, middleRadi
 }
 
 /** 地图 v1 里第 shop 家店相对它所在片区中心的方位。 */
-export function newShopAt(shop: number): NewShop {
-  const s = MAP_V1.shops[shop];
-  const rect = s === undefined ? undefined : MAP_V1.districts[s.district];
+export function newShopAt(shop: number, city?: CityId): NewShop {
+  const map = mapForCity(city);
+  const s = map.shops[shop];
+  const rect = s === undefined ? undefined : map.districts[s.district];
   if (s === undefined || rect === undefined) throw new RangeError(`no shop ${String(shop)}`);
   return { shop, direction: placeDirection(s.x, s.y, rect) };
 }

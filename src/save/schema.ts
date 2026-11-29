@@ -4,10 +4,12 @@
 //   3. 字段表之外的字段不会让校验失败，所以忘了加也不会拒绝存档，只是那个字段没有被检查类型。
 //   4. 字段的含义变了，或者必须有的字段多了，要升 SAVE_VERSION 并在迁移表里写旧版本到新版本的函数，
 //      让旧存档在校验之前先变成新的样子。
-// 这里只检查类型，不检查编号之间的对应关系：结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
+// 通常只检查类型。业务档位和店铺索引另查范围，按秒统计的起点另查是否晚于当前步。
+// 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { arr, bool, fields, int, natural, nullable, num, obj, recordOf, str } from './validate.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MAP_V1, MILESTONE_IDS, MILESTONE_REWARDS, REWARD_LIMITS, STEPS_PER_SECOND } from '../core/index.ts';
+import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
 /**
@@ -27,11 +29,11 @@ const CONFIG: Check = obj({
     str: 'scenario layout mode returnRule',
     int: 'mapSeed seed drones extraBays capacity',
     num: 'peakRate gateInterval chargeTime',
-    bool: 'constantRate noonDestinations',
+    bool: 'constantRate noonDestinations keepHistory',
   }),
   rules: RULES,
   orderEndStep: nullable(int),
-});
+}, { city: oneOf(['original', 'waterTown']) });
 
 const WORLD: Check = obj({
   ...fields({ num: 'width height', str: 'digest' }),
@@ -47,6 +49,50 @@ const STATION: Check = obj({
   queue: arr(int),
 });
 
+function boundedInt(min: number, max: number): Check {
+  return (value, ctx) => {
+    int(value, ctx);
+    if (typeof value === 'number' && Number.isInteger(value) && (value < min || value > max)) {
+      report(ctx, `expected an integer between ${min} and ${max}`);
+    }
+  };
+}
+
+const BUSINESS_LINE_ID = boundedInt(0, 6);
+const BUSINESS_TIER = boundedInt(1, Math.max(...BUSINESS_V1.lines.map((line) => line.tiers.length)));
+const SHOP_ID = boundedInt(0, MAP_V1.shops.length - 1);
+const ROOF_ID = boundedInt(0, MAP_V1.roofs.length - 1);
+const BUILDING_ID = boundedInt(0, MAP_V1.buildings.length - 1);
+
+function oneOf(labels: readonly string[]): Check {
+  return (value, ctx) => {
+    if (typeof value !== 'string' || !labels.includes(value)) report(ctx, 'unexpected value');
+  };
+}
+
+function upgradeFactor(allowed: readonly number[]): Check {
+  return (value, ctx) => {
+    num(value, ctx);
+    if (typeof value === 'number' && Number.isFinite(value) && !allowed.includes(value)) {
+      report(ctx, 'expected a fleet upgrade factor');
+    }
+  };
+}
+
+const EQUIPMENT: Check = obj({
+  mechanicHired: bool,
+  speedFactor: upgradeFactor(FLEET_UPGRADES_V1.speed.factors),
+  handlingFactor: upgradeFactor(FLEET_UPGRADES_V1.handling.factors),
+});
+const PROCUREMENT: Check = obj({
+  hired: bool,
+  reserve: natural,
+  targets: arr(obj(fields({ natural: 'station bays drones' }))),
+}, {
+  reserveCampus: bool,
+  reserveSpecialist: bool,
+});
+
 const DRONE: Check = obj({
   ...fields({
     int: 'id home state station load tEnd target queuedAt departed',
@@ -57,13 +103,14 @@ const DRONE: Check = obj({
   onboard: arr(int),
 });
 
-const ORDER: Check = obj(
-  fields({
+const ORDER: Check = obj({
+  ...fields({
     int: 'id tOrder merchant building district portion units prepDone home status tAssign tArrive tPick tDeliver tCancel drone departed gateWait manualAt',
     num: 'amount dMB rev tip',
     bool: 'early shared',
   }),
-);
+  line: boundedInt(-1, 6),
+}, { regular: bool });
 
 const STATS: Check = obj({
   stranded: int,
@@ -90,11 +137,71 @@ const DAY_DISTRICT: Check = obj({
   newShops: arr(obj(fields({ int: 'shop', str: 'direction' }))),
 });
 
-/** 日结里的一行效果：一项改装现在的指标数值和不购买时的数值，另有购买前的数值。数是除法算出来的，按数字检查。 */
-const EFFECT_LINE: Check = obj({
-  ...fields({ str: 'kind peak', int: 'beforeDay afterDay', num: 'before after twin' }),
+/** 日结效果保留购买前的数值。机队改装可以从没有该指标的旧高峰小结开始跟踪。 */
+const EFFECT_LINE_FIELDS = {
+  ...fields({ str: 'kind peak', int: 'beforeDay afterDay', num: 'after twin' }),
   station: nullable(int),
   level: nullable(int),
+};
+const CHECK_EFFECT = obj({ ...EFFECT_LINE_FIELDS, before: num });
+const CHECK_EQUIPMENT_EFFECT = obj({ ...EFFECT_LINE_FIELDS, before: nullable(num) });
+const EFFECT_LINE: Check = (value, ctx) => {
+  const check = isRecord(value) && (value.kind === 'flightSpeed' || value.kind === 'handling' || value.kind === 'landingPad' || value.kind === 'tripleBox') ? CHECK_EQUIPMENT_EFFECT : CHECK_EFFECT;
+  check(value, ctx);
+};
+
+const BUSINESS_RESULT: Check = obj(fields({ natural: 'day total onTime' }));
+const BUSINESS_BATCH: Check = obj({
+  ...fields({ natural: 'day firstOrder total', bool: 'trial' }), shop: nullable(SHOP_ID), tier: BUSINESS_TIER,
+}, { planned: arr(obj({ ...fields({ natural: 'tick prepSteps' }), shop: SHOP_ID, building: BUILDING_ID })), orderIds: arr(natural) });
+const EVENT_TIME = fields({ natural: 'day start end' });
+const BUSINESS_EVENTS: Record<string, Check> = {
+  rain: obj({ ...EVENT_TIME, kind: oneOf(['rain']) }),
+  festival: obj({ ...EVENT_TIME, kind: oneOf(['festival']), shop: SHOP_ID }),
+  businessSurge: obj({ ...EVENT_TIME, kind: oneOf(['businessSurge']), line: boundedInt(0, 5) }),
+};
+const BUSINESS_EVENT: Check = (value, ctx) => {
+  const kind = isRecord(value) ? value.kind : undefined;
+  const check = typeof kind === 'string' && Object.hasOwn(BUSINESS_EVENTS, kind) ? BUSINESS_EVENTS[kind] : undefined;
+  if (check === undefined) report(ctx, 'unknown business event');
+  else check(value, ctx);
+};
+const LARGE_OFFER: Check = obj({
+  ...fields({ natural: 'day count', bool: 'accepted' }),
+  shop: SHOP_ID,
+  building: BUILDING_ID,
+  batch: nullable(BUSINESS_BATCH),
+  result: nullable(BUSINESS_RESULT),
+}, { dispatchDay: natural });
+const BUSINESS_DAY: Check = obj({
+  ...fields({ natural: 'total onTime' }),
+  line: BUSINESS_LINE_ID,
+  tier: nullable(BUSINESS_TIER),
+  event: nullable(str),
+  eventTier: nullable(BUSINESS_TIER),
+}, { pending: bool });
+const BUSINESS_LINE: Check = obj({
+  ...fields({ str: 'phase', natural: 'goodDays badDays' }),
+  tier: BUSINESS_TIER,
+  maxTier: BUSINESS_TIER,
+  openDay: nullable(natural),
+  candidates: arr(SHOP_ID),
+  shop: nullable(SHOP_ID),
+  trialDay: nullable(natural),
+  trialResult: nullable(BUSINESS_RESULT),
+  startDay: nullable(natural),
+  pending: nullable(obj({ ...fields({ natural: 'day', bool: 'paused' }), shop: nullable(SHOP_ID), tier: BUSINESS_TIER }, { end: bool })),
+  batch: nullable(BUSINESS_BATCH),
+  recent: arr(BUSINESS_RESULT),
+}, { trialSign: oneOf(['requested', 'slotsFull']) });
+const BUSINESS: Check = obj({ officeOpenedDay: nullable(natural), lines: arr(BUSINESS_LINE) }, {
+  expansion: obj({
+    sinceDay: natural,
+    specialistHired: bool,
+    today: nullable(BUSINESS_EVENT),
+    tomorrow: nullable(BUSINESS_EVENT),
+    offer: nullable(LARGE_OFFER),
+  }),
 });
 
 const DAY_RECORD: Check = obj({
@@ -102,7 +209,8 @@ const DAY_RECORD: Check = obj({
   districts: arr(DAY_DISTRICT),
   busy: nullable(arr(num)),
   effects: arr(EFFECT_LINE),
-});
+  business: arr(BUSINESS_DAY),
+}, { businessNotice: BUSINESS_EVENT });
 
 /** 副本（不购买的一份）在一场高峰里的指标，数是除法算出来的，按数字检查。 */
 const EFFECT_TWIN: Check = obj(fields({ int: 'day', str: 'peak', num: 'value' }));
@@ -116,7 +224,7 @@ const EFFECT_WATCH: Check = obj({
   beforeDay: nullable(int),
   before: nullable(num),
   twins: arr(EFFECT_TWIN),
-});
+}, { merchantIds: arr(SHOP_ID) });
 
 /** 数据员的推演次数。 */
 const FORECAST: Check = obj(fields({ natural: 'charges' }));
@@ -156,8 +264,10 @@ const PEAK_RECORD: Check = obj({
   baseline: nullable(PEAK_BASELINE),
   fleet: nullable(PEAK_FLEET),
   fleetBack: nullable(num), // 回站飞行占比，下取整的百分数，按数字检查
+  roadSeconds: nullable(num),
+  handlingSeconds: nullable(num),
   stations: arr(PEAK_STATION_ROW),
-});
+}, { merchantWait: arr(obj(fields({ natural: 'steps orders' }))) });
 
 /** 最近一场高峰各片区的目标。 */
 const PEAK_GOALS: Check = obj({
@@ -167,7 +277,7 @@ const PEAK_GOALS: Check = obj({
 
 /** 机队时间和排队的计数：当场高峰的，和当天各时刻的。back 是按归属站累计的回站飞行架·步数。 */
 const PEAK_TALLY: Check = obj({
-  ...fields({ natural: 'steps' }),
+  ...fields({ natural: 'steps handlingSteps' }),
   fleet: arr(arr(natural)),
   back: arr(natural),
   takeoffWait: arr(natural),
@@ -180,6 +290,36 @@ const DAY_TALLY: Check = obj({ drones: arr(natural), used: arr(natural) });
 const TIP_RECORD: Check = obj({
   ...fields({ str: 'id', int: 'step', bool: 'read' }),
   station: nullable(int),
+}, { business: obj({ line: BUSINESS_LINE_ID }, {
+  ...fields({ natural: 'count onTime' }),
+  tier: BUSINESS_TIER,
+  trialSign: oneOf(['signed', 'slotsFull']),
+}) });
+
+const SERVICE_PROGRESS: Check = obj({
+  onTime: natural,
+  milestones: arr(obj({ id: oneOf(MILESTONE_IDS), step: natural, roof: ROOF_ID, reward: nullable(oneOf(MILESTONE_REWARDS)) })),
+  rewards: obj({
+    businessSlots: boundedInt(0, REWARD_LIMITS.businessSlots),
+    padSlots: boundedInt(0, REWARD_LIMITS.padSlots),
+    forecastSlots: boundedInt(0, REWARD_LIMITS.forecastSlots),
+    discounts: boundedInt(0, REWARD_LIMITS.discounts),
+    businessTiers: arr(boundedInt(0, 1)),
+  }),
+});
+
+const DISPATCHER_PLANS: Check = arr(obj({
+  rules: RULES,
+  fallback: nullable(obj({ backlog: boundedInt(1, DISPATCH_BACKLOG_MAX), select: str })),
+}));
+const DISPATCHER: Check = obj({
+  periods(value, ctx) {
+    DISPATCHER_PLANS(value, ctx);
+    if (Array.isArray(value) && value.length !== DISPATCH_PERIODS.length) report(ctx, 'unexpected dispatch period count');
+  },
+  since: int,
+  triggeredAt: nullable(natural),
+  manual: bool,
 });
 
 const CAMPAIGN: Check = obj({
@@ -189,7 +329,11 @@ const CAMPAIGN: Check = obj({
   shopOpen: arr(bool),
   cumWeights: arr(arr(num)),
   roofStation: arr(int),
-  stations: arr(obj({ ...fields({ int: 'roof gateLevel' }), built: PURCHASE, bays: arr(PURCHASE) })),
+  stations: arr(obj({ ...fields({ int: 'roof gateLevel' }), built: PURCHASE, bays: arr(PURCHASE) }, {
+    kind: oneOf(['landingPad']), gatePaid: natural,
+    extension: obj({ roof: ROOF_ID, purchase: PURCHASE }),
+    decoration: oneOf(['plants', 'lantern', 'awning']),
+  })),
   drones: arr(PURCHASE),
   opening: obj({ orders: arr(int), done: bool }),
   rating: arr(obj(fields({ int: 'misses noUpgrade' }))),
@@ -204,7 +348,14 @@ const CAMPAIGN: Check = obj({
   away: arr(obj(fields({ int: 'step', num: 'seconds amount' }))),
   tally: obj({ peak: PEAK_TALLY, day: DAY_TALLY }),
   forecast: FORECAST,
+  business: BUSINESS,
   effectWatches: arr(EFFECT_WATCH),
+  progress: SERVICE_PROGRESS,
+}, {
+  dispatcher: DISPATCHER,
+  neighborhood: arr(obj({
+    ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
+  })),
 });
 
 /** SimState 的顶层字段表。 */
@@ -212,18 +363,33 @@ export const SIM_STATE_SHAPE: Shape = {
   config: CONFIG,
   world: WORLD,
   step: natural,
-  rng: obj({ orders: RNG_STATE, dispatch: RNG_STATE }),
+  rng: obj({ orders: RNG_STATE, dispatch: RNG_STATE, business: RNG_STATE }),
   rules: RULES,
   capacity: int,
   returnRule: str,
+  equipment: EQUIPMENT,
+  procurement: PROCUREMENT,
   stations: arr(STATION),
   drones: arr(DRONE),
   orders: arr(ORDER),
+  orderBase: natural,
   pending: arr(int),
   openQueue: arr(int),
   stats: STATS,
+  secondBase: natural,
   campaign: nullable(CAMPAIGN),
 };
 
-/** 默认的状态检查。 */
-export const STATE_CHECK: Check = obj(SIM_STATE_SHAPE);
+const checkShape = obj(SIM_STATE_SHAPE);
+
+/** 默认的状态检查。按秒统计的起点不能晚于当前步。 */
+export const STATE_CHECK: Check = (value, ctx) => {
+  checkShape(value, ctx);
+  if (!isRecord(value)) return;
+  const { secondBase, step } = value;
+  if (typeof secondBase === 'number' && typeof step === 'number' && secondBase > Math.floor(step / STEPS_PER_SECOND)) {
+    ctx.path.push('secondBase');
+    report(ctx, 'history begins after the current step');
+    ctx.path.pop();
+  }
+};

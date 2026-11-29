@@ -4,7 +4,7 @@
 // 对照沿真实的运行取状态：每一轮派单按真实的排序逐张订单调用两种实现，两边的选择相同时按 planRound 的规则采纳，试算随之演变，
 // 所以连续插入之后路线变长、试算被改过的情形也在其中。最后整轮的方案与真实的 planRound 逐项相同。
 import { describe, expect, it } from 'vitest';
-import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, SPEED, STEP_DIST, StopKind, TAKEOFF_STEPS, createState, dayOf, step } from '../src/core/index.ts';
+import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, SPEED, STEP_DIST, StopKind, TAKEOFF_STEPS, createState, dayOf, orderById, step } from '../src/core/index.ts';
 import type { ConfigOverrides, Drone, Order, RouteStop, SimState } from '../src/core/index.ts';
 import { buildRound, canPool, planRound, roundSequence } from '../src/core/dispatch/run.ts';
 import type { PlanItem, Round } from '../src/core/dispatch/run.ts';
@@ -33,12 +33,12 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
   switch (d.state) {
     case DroneState.Dock:
     case DroneState.TakeoffQueue:
-      return { t0: now + TAKEOFF_STEPS, locked: 0 };
+      return { t0: now + TAKEOFF_STEPS * state.equipment.handlingFactor, locked: 0 };
     case DroneState.Takeoff:
       return { t0: d.tEnd, locked: 0 };
     case DroneState.Prep: {
-      const order = state.orders[(route[0] as RouteStop).order] as Order;
-      return { t0: Math.max(now, order.prepDone) + PICK_STEPS, locked: 1 };
+      const order = orderById(state, (route[0] as RouteStop).order) as Order;
+      return { t0: Math.max(now, order.prepDone) + PICK_STEPS * state.equipment.handlingFactor, locked: 1 };
     }
     case DroneState.Pick:
     case DroneState.Drop:
@@ -57,16 +57,16 @@ function forecastRoute(state: SimState, d: Drone, route: readonly RouteStop[], t
   const times: number[] = [];
   for (let idx = 0; idx < route.length; idx++) {
     const stop = route[idx] as RouteStop;
-    const order = state.orders[stop.order] as Order;
+    const order = orderById(state, stop.order) as Order;
     const pickup = stop.kind === StopKind.Pickup;
     const place = pickup ? (merchants[order.merchant] as { x: number; y: number }) : (buildings[order.building] as { x: number; y: number });
     if (idx >= locked) {
-      t += dist(x, y, place.x, place.y) / STEP_DIST;
+      t += dist(x, y, place.x, place.y) / (STEP_DIST * state.equipment.speedFactor);
       if (pickup) {
         if (t < order.prepDone) t = order.prepDone;
-        t += PICK_STEPS;
+        t += PICK_STEPS * state.equipment.handlingFactor;
       } else {
-        t += DROP_STEPS;
+        t += DROP_STEPS * state.equipment.handlingFactor;
       }
       x = place.x;
       y = place.y;
@@ -100,18 +100,18 @@ function checkRoute(
   let lastDrop: Order | null = null;
   for (let idx = 0; idx < route.length; idx++) {
     const stop = route[idx] as RouteStop;
-    const order = state.orders[stop.order] as Order;
+    const order = orderById(state, stop.order) as Order;
     const pickup = stop.kind === StopKind.Pickup;
     const place = pickup ? (merchants[order.merchant] as { x: number; y: number }) : (buildings[order.building] as { x: number; y: number });
     if (idx >= locked) {
       const leg = dist(x, y, place.x, place.y);
       travel += leg;
-      t += leg / STEP_DIST;
+      t += leg / (STEP_DIST * state.equipment.speedFactor);
       if (pickup) {
         if (t < order.prepDone) t = order.prepDone;
-        t += PICK_STEPS;
+        t += PICK_STEPS * state.equipment.handlingFactor;
       } else {
-        t += DROP_STEPS;
+        t += DROP_STEPS * state.equipment.handlingFactor;
       }
       x = place.x;
       y = place.y;
@@ -223,7 +223,7 @@ function planWithBoth(round: Round, sequence: readonly number[], tally: Tally): 
       let bestTime = Infinity;
       for (let i = 0; i < nf; i++) {
         if (!ok[i * nw + k] || used[i]) continue;
-        const t = (fly[i * nw + k] as number) / SPEED;
+        const t = (fly[i * nw + k] as number) / (SPEED * state.equipment.speedFactor);
         if (t < bestTime) {
           bestTime = t;
           best = i;
@@ -313,6 +313,19 @@ describe('bestInsertion 与逐个位置枚举的参照实现', () => {
     expect(tally.found).toBeGreaterThan(20);
     expect(tally.adopted).toBeGreaterThan(5);
     expect(tally.longest).toBeGreaterThanOrEqual(4);
+  }, 120_000);
+
+  it('更换飞行和作业系数后，逐个枚举与插入预测仍逐位相同', () => {
+    const state = createState(SANDBOX[3] as ConfigOverrides);
+    const tally = emptyTally();
+    for (let s = 0; s < 3600; s++) {
+      if (s === 700) Object.assign(state.equipment, { speedFactor: 1.15, handlingFactor: 0.75 });
+      if (s === 2500) state.equipment.handlingFactor = 0.5;
+      if (s >= 700 && state.step % 5 === 0) checkRound(state, tally);
+      step(state);
+    }
+    expect(tally.found).toBeGreaterThan(20);
+    expect(tally.adopted).toBeGreaterThan(5);
   }, 120_000);
 
   it('经营模式：均衡玩法的自动玩家，游戏日编号（dayOf）8 到 11 和 20 以后的每一轮派单都与参照实现逐位相同', () => {

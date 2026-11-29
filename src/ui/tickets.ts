@@ -2,13 +2,15 @@
 // 核心已经把数字、说明句的编号和参数记进了 campaign.peaks 和 campaign.days，这里只排版：
 // 每一行写什么，目标线和达标写在哪一行，与开局策略的对照写什么，纪录的小字，说明句从词表取哪一条。
 // 纯函数，不碰 DOM 和状态。
+import type { CityId } from '../content/cities_v1.ts';
 import { GOALS_V1 } from '../content/goals_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
 import { SHOPS, STR, districtName, fmt, peakName, placeName, ruleName, stationNumeral, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, peakStanding } from '../core/index.ts';
+import { DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isUnlocked, pct, peakStanding, starRule } from '../core/index.ts';
 import type { DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
 import { isRuleId } from './board.ts';
+import { businessDayLines } from './business.ts';
 import { wholeMoney } from './money.ts';
 import { peakClockRange } from './schedule.ts';
 
@@ -144,16 +146,16 @@ export function tenCells(pct: number | null): string {
 }
 
 /** 准时率那一列：百分数和十格的条，没有订单时写「没有订单」。 */
-function rateLine(district: number, n: number, pct: number | null): Pick<SummaryDistrictLine, 'name' | 'pct' | 'bar' | 'noOrders'> {
-  const name = districtName(district as DistrictIndex);
+function rateLine(district: number, n: number, pct: number | null, city?: CityId): Pick<SummaryDistrictLine, 'name' | 'pct' | 'bar' | 'noOrders'> {
+  const name = districtName(district as DistrictIndex, city);
   // 没有订单就没有准时率，也就没有十格的条
   if (n === 0 || pct === null) return { name, pct: STR.summary.districtNoOrders, bar: '', noOrders: true };
   return { name, pct: percent(pct), bar: tenCells(pct), noOrders: false };
 }
 
-function summaryDistricts(rows: readonly PeakDistrictRow[]): SummaryDistrictLine[] {
+function summaryDistricts(rows: readonly PeakDistrictRow[], city?: CityId): SummaryDistrictLine[] {
   return rows.map((r) => {
-    const rate = rateLine(r.district, r.n, r.pct);
+    const rate = rateLine(r.district, r.n, r.pct, city);
     const goal = r.line === null || rate.noOrders ? null : fmt(STR.metrics.summary.goal, { line: r.line });
     const mark: GoalMark | null = r.met === null ? null : { met: r.met, text: r.met ? STR.metrics.summary.met : STR.metrics.summary.missed };
     return { ...rate, goal, mark };
@@ -217,7 +219,7 @@ export function compareThreshold(orders: number): number {
  * 两套策略准时的单数相同时，订单不多于运力就写一句说明，否则写相同。
  * 多准时的纪录小字只在句末没有加「差别不明显」时写：差别不明显的多准时不算纪录。核心里的纪录（peakStanding）不变，只是这里不显示。
  */
-export function compareBlock(record: PeakRecord, standing: PeakStanding | null): CompareBlock | null {
+export function compareBlock(record: PeakRecord, standing: PeakStanding | null, city?: CityId): CompareBlock | null {
   const baseline: PeakBaseline | null = record.baseline;
   if (baseline === null) return null;
   const gain = record.onTime - baseline.onTime;
@@ -232,7 +234,7 @@ export function compareBlock(record: PeakRecord, standing: PeakStanding | null):
     row: fmt(STR.metrics.compare.row, { onTime: baseline.onTime, cancelled: baseline.cancelled, revenue: wholeMoney(baseline.revenue) }),
     gain: text,
     record: gain > 0 && !unclear ? recordNote(standing?.gain ?? null) : null,
-    districts: baseline.districts.map((d) => ({ ...rateLine(d.district, d.n, d.pct), goal: null, mark: null })),
+    districts: baseline.districts.map((d) => ({ ...rateLine(d.district, d.n, d.pct, city), goal: null, mark: null })),
   };
 }
 
@@ -257,7 +259,7 @@ export function mainSentence(main: MainSentence): string {
 }
 
 /** 说明的附加句。站号是核心里的编号加一，写成汉字。 */
-export function extraSentence(extra: ExtraSentence): string {
+export function extraSentence(extra: ExtraSentence, city?: CityId): string {
   switch (extra.id) {
     case 'takeoffWait':
       return fmt(STR.summary.extra.takeoffWait, { station: stationNumeral(extra.station + 1), percent: extra.percent });
@@ -270,15 +272,15 @@ export function extraSentence(extra: ExtraSentence): string {
     case 'notNearest':
       return fmt(STR.summary.extra.notNearest, { percent: extra.percent });
     case 'districtLow':
-      return fmt(STR.summary.extra.districtLow, { district: districtName(extra.district as DistrictIndex), onTime: extra.onTime });
+      return fmt(STR.summary.extra.districtLow, { district: districtName(extra.district as DistrictIndex, city), onTime: extra.onTime });
   }
 }
 
 /** 一场高峰小结的长小票。index 是它在 campaign.peaks 里的位置，standing 是这一场的成绩和纪录，不给就不写纪录和连续达标。 */
-export function summaryTicket(record: PeakRecord, index: number, hasBoard: boolean, standing: PeakStanding | null = null): SummaryView {
+export function summaryTicket(record: PeakRecord, index: number, hasBoard: boolean, standing: PeakStanding | null = null, city?: CityId): SummaryView {
   const range = peakClockRange(record.peak);
   const sentences = [mainSentence(record.main)];
-  if (record.extra !== null) sentences.push(extraSentence(record.extra));
+  if (record.extra !== null) sentences.push(extraSentence(record.extra, city));
   return {
     index,
     title: fmt(STR.summary.title, { peak: peakName(record.peak) }),
@@ -292,13 +294,13 @@ export function summaryTicket(record: PeakRecord, index: number, hasBoard: boole
       row(STR.summary.rows.revenue, money(record.revenue)),
     ],
     districtHeader: STR.summary.districtHeader,
-    districts: summaryDistricts(record.districts),
+    districts: summaryDistricts(record.districts, city),
     cleared: record.cleared === true ? STR.metrics.summary.cleared : null,
     streak: record.cleared === null || standing === null || standing.streak.best === 0 ? null : fmt(STR.metrics.summary.streak, { now: standing.streak.now, best: standing.streak.best }),
     timeHeader: STR.summary.timeHeader,
     segments: record.segments === null ? null : segmentItems(record.segments, record.main),
     fleet: fleetBlock(record.fleet),
-    compare: compareBlock(record, standing),
+    compare: compareBlock(record, standing, city),
     sentences,
     openBoard: hasBoard ? STR.summary.actions.openBoard : null,
     next: STR.summary.actions.next,
@@ -311,7 +313,7 @@ export function latestSummary(state: SimState, hasBoard: boolean): SummaryView |
   const index = peaks.length - 1;
   const record = peaks[index];
   if (record === undefined || record.day !== dayOf(state.step)) return null;
-  return summaryTicket(record, index, hasBoard, peakStanding(peaks, index));
+  return summaryTicket(record, index, hasBoard, peakStanding(peaks, index), state.config.city);
 }
 
 // ---- 日结 ----
@@ -324,6 +326,8 @@ export interface DayEndView {
   readonly rows: readonly TicketRow[];
   /** 各片区的一行，升星的片区后面跟着新店的几行。 */
   readonly lines: readonly string[];
+  readonly officeReview: { readonly district: number; readonly reasons: readonly string[]; readonly action: string } | null;
+  readonly business: readonly string[];
   /** 效果记录：购买改装之后的几次日结里，每笔购买一条，每条两句：先写改装的名称，再写这项改装对应的指标现在的数值和不购买时的数值。接在星级的几行后面，没有时为空。 */
   readonly effects: readonly string[];
   /** 今天达标的场数，和累计比开局策略多准时或少准时的单数。没有可写的时候为空。 */
@@ -332,15 +336,15 @@ export interface DayEndView {
 }
 
 /** 日结里一个片区写的几行：一行星级变化，升星时后面是新开的店。 */
-export function dayLines(line: DayDistrictRecord): string[] {
-  const district = districtName(line.district as DistrictIndex);
+export function dayLines(line: DayDistrictRecord, city?: CityId): string[] {
+  const district = districtName(line.district as DistrictIndex, city);
   switch (line.kind) {
     case 'starUp':
       return [
         fmt(STR.dayEnd.starUp, { district, star: starNumeral(line.star) }),
         ...line.newShops.map((shop) =>
           fmt(STR.dayEnd.newShop, {
-            place: placeName(line.district as DistrictIndex, shop.direction),
+            place: placeName(line.district as DistrictIndex, shop.direction, city),
             shop: SHOPS[shop.shop]?.name ?? '',
           }),
         ),
@@ -360,6 +364,26 @@ export function dayLines(line: DayDistrictRecord): string[] {
   }
 }
 
+/** 大学城解锁前，用本次日结的统计写明写字楼区未达到的四星条件。 */
+function officeReview(record: DayRecord, city: CityId | undefined, campusUnlocked: boolean): DayEndView['officeReview'] {
+  if (city === 'waterTown' || campusUnlocked || record.districts.some((line) => line.district === 2)) return null;
+  const office = record.districts.find((line) => line.district === 1);
+  const target = starRule(4);
+  if (office === undefined || office.fromStar !== 3 || office.star !== 3 || office.n < STARS_V1.minSample || target === null) return null;
+
+  // 条件线是整数，显示下取整后仍可直接和核心的条件线比较。
+  const onTime = pct(office.onTime, office.n);
+  const cancel = pct(office.cancelled, office.n);
+  const reasons: string[] = [];
+  if (onTime !== null && onTime < target.onTimeMin) {
+    reasons.push(fmt(STR.dayEnd.officeReview.onTime, { rate: onTime, count: office.onTime, total: office.n, target: target.onTimeMin }));
+  }
+  if (cancel !== null && target.cancelBelow !== null && cancel >= target.cancelBelow) {
+    reasons.push(fmt(STR.dayEnd.officeReview.cancel, { rate: cancel, count: office.cancelled, total: office.n, target: target.cancelBelow }));
+  }
+  return reasons.length === 0 ? null : { district: office.district, reasons, action: STR.dayEnd.officeReview.inspect };
+}
+
 /** 保留一位小数。不是有限数时按 0 写，免得小票和小卡上出现 NaN。 */
 export function oneDecimal(value: number): string {
   return (Number.isFinite(value) ? value : 0).toFixed(1);
@@ -376,9 +400,17 @@ export function effectText(line: EffectLine): string | null {
       if (line.station === null || line.level === null) return null;
       return fmt(STR.dayEnd.effect.gate, { station: stationNumeral(line.station + 1), level: line.level, after: oneDecimal(line.after), twin: oneDecimal(line.twin) });
     case 'doubleBox':
-      return fmt(STR.dayEnd.effect.doubleBox, { after: oneDecimal(line.after), twin: oneDecimal(line.twin) });
+    case 'tripleBox':
+      return fmt(STR.dayEnd.effect[line.kind], { after: oneDecimal(line.after), twin: oneDecimal(line.twin) });
     case 'nearest':
       return fmt(STR.dayEnd.effect.nearest, { after: Math.round(line.after), twin: Math.round(line.twin) });
+    case 'landingPad':
+      if (line.station === null) return null;
+      return fmt(STR.dayEnd.effect.landingPad, { station: stationNumeral(line.station + 1), after: oneDecimal(line.after), twin: oneDecimal(line.twin) });
+    case 'flightSpeed':
+    case 'handling':
+      if (line.level === null) return null;
+      return fmt(STR.dayEnd.effect[line.kind], { level: line.level, after: oneDecimal(line.after), twin: oneDecimal(line.twin) });
   }
 }
 
@@ -408,7 +440,7 @@ export function gainTotalLine(total: number, peaks: number): string | null {
  * 一次日结的小票。income 是今天的进账和之前各天的最好成绩，gain 是累计的对照，不给就不写纪录和累计。
  * 今天判过目标的高峰，写判了几场、其中几场全部达标。
  */
-export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null): DayEndView {
+export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null, city?: CityId, campusUnlocked = false): DayEndView {
   const metrics: string[] = [];
   if (record.peaksJudged > 0) metrics.push(fmt(STR.metrics.dayEnd.goals, { judged: record.peaksJudged, cleared: record.peaksCleared }));
   const total = gain === null ? null : gainTotalLine(gain.total, gain.peaks);
@@ -426,7 +458,9 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
       row(STR.dayEnd.rows.pending, record.pending),
       row(STR.dayEnd.rows.revenue, money(record.income), false, recordNote(income, true)),
     ],
-    lines: record.districts.flatMap(dayLines),
+    lines: record.districts.flatMap((line) => dayLines(line, city)),
+    officeReview: officeReview(record, city, campusUnlocked),
+    business: businessDayLines(record),
     effects: effectLines(record.effects),
     metrics,
     next: STR.summary.actions.next,
@@ -435,9 +469,10 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
 
 /** 最近一次日结的小票，还没有日结时为 null。 */
 export function latestDayEnd(state: SimState): DayEndView | null {
-  const days = state.campaign?.days ?? [];
+  const campaign = state.campaign;
+  const days = campaign?.days ?? [];
   const index = days.length - 1;
   const record = days[index];
   if (record === undefined) return null;
-  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(state.campaign?.peaks ?? []));
+  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(campaign?.peaks ?? []), state.config.city, isUnlocked(state, 'showCampus'));
 }

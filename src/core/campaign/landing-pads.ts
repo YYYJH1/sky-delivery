@@ -1,0 +1,64 @@
+import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
+import { mapForCity } from '../cities.ts';
+import type { CityId } from '../../content/cities_v1.ts';
+import { nearestStation } from '../systems/orders.ts';
+import type { SimState } from '../types.ts';
+import { DISTRICT_OFFICE } from '../world.ts';
+import { bayCap, bayPrice, dronePrice } from './prices.ts';
+import { extensionRoof } from './roof-extensions.ts';
+
+export function isLandingPad(state: SimState, id: number): boolean {
+  return state.campaign?.stations[id]?.kind === 'landingPad';
+}
+
+export function landingPadCount(state: SimState): number {
+  return state.stations.filter((station) => !station.removed && isLandingPad(state, station.id)).length;
+}
+
+export function regularStationCount(state: SimState): number {
+  return state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id)).length;
+}
+
+/** 建站后开放第一个名额，写字楼区到过三星后再开放一个。关闭站点或掉星不撤回名额。 */
+export function landingPadLimit(state: SimState): number {
+  const campaign = state.campaign;
+  if (campaign === null || campaign.stations.filter((station) => station.kind !== 'landingPad').length < 2) return 0;
+  const office = campaign.districts[DISTRICT_OFFICE];
+  const eligible = (office?.open && office.star >= LANDING_PADS_V1.officeStar) ||
+    campaign.days.some((day) => day.districts.some((district) =>
+      district.district === DISTRICT_OFFICE && district.star >= LANDING_PADS_V1.officeStar));
+  return Math.min(LANDING_PADS_V1.prices.length, 1 + Number(eligible) + (campaign.progress?.rewards.padSlots ?? 0));
+}
+
+export function landingPadBasePrice(count: number): number {
+  return LANDING_PADS_V1.prices[Math.min(count, LANDING_PADS_V1.prices.length - 1)] as number;
+}
+
+export function landingPadPrice(count: number, roof: number, city?: CityId): number {
+  return Math.round(landingPadBasePrice(count) * (mapForCity(city).roofs[roof]?.priceCoef ?? 1));
+}
+
+/** 给新起降点配满无人机，含自带机位之外的机位费用。 */
+export function landingPadFleetPrice(): number {
+  let price = 0;
+  for (let n = 1; n <= LANDING_PADS_V1.bayLimit; n++) {
+    price += dronePrice(n);
+    if (n > LANDING_PADS_V1.baysAtBuild) price += bayPrice(n);
+  }
+  return price;
+}
+
+export function stationBayCap(state: SimState, id: number): number {
+  if (isLandingPad(state, id)) return LANDING_PADS_V1.bayLimit;
+  const info = state.campaign?.stations[id];
+  const roof = info === undefined ? undefined : mapForCity(state.config.city).roofs[info.roof];
+  if (roof === undefined) return state.stations[id]?.bays ?? 0;
+  const extension = extensionRoof(state, id);
+  return bayCap(roof.size, state.config.city) + (extension === undefined ? 0 : bayCap(extension.size, state.config.city));
+}
+
+/** 对照在两份局面使用建造时相同的店铺集合。 */
+export function landingPadMerchants(state: SimState, id: number): number[] {
+  return state.world.merchants.flatMap((merchant, index) =>
+    nearestStation(state, merchant.x, merchant.y) === id ? [index] : []);
+}

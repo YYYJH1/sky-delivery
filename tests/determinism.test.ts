@@ -108,7 +108,7 @@ function perturb(root: unknown, path: Path): void {
   else throw new Error(`unexpected leaf at ${path.join('.')}`);
 }
 
-const SANDBOX_SECTIONS = ['step', 'rng', 'rules', 'capacity', 'returnRule', 'stations', 'drones', 'orders', 'pending', 'openQueue', 'stats'] as const;
+const SANDBOX_SECTIONS = ['step', 'rng', 'rules', 'capacity', 'returnRule', 'stations', 'drones', 'orders', 'orderBase', 'pending', 'openQueue', 'stats', 'secondBase'] as const;
 const CAMPAIGN_SECTIONS = [...SANDBOX_SECTIONS, 'campaign'] as const;
 
 /** 逐个改动状态里的字段，哈希都要变。返回没有让哈希变化的字段名。 */
@@ -158,7 +158,7 @@ describe('状态哈希的覆盖', () => {
 });
 
 describe('状态哈希的覆盖：配置', () => {
-  it('改动配置里的任何一项（含载量、来单率恒定、目的片区固定用午间的比例、三栏的卡），哈希都会变', () => {
+  it('改动配置里的任何一项（含载量、来单率恒定、目的片区固定用午间的比例、保留全部历史、三栏的卡），哈希都会变', () => {
     const state = createState({ ...CITY, seed: 42 });
     advance(state, 200);
     const base = hashState(state);
@@ -178,7 +178,7 @@ describe('状态哈希的覆盖：配置', () => {
       if (hashState(copy) === base) missed.push(`rules.${key}`);
     }
     expect(missed).toEqual([]);
-    expect(Object.keys(state.config)).toEqual(expect.arrayContaining(['capacity', 'constantRate', 'noonDestinations']));
+    expect(Object.keys(state.config)).toEqual(expect.arrayContaining(['capacity', 'constantRate', 'noonDestinations', 'keepHistory']));
   });
 });
 

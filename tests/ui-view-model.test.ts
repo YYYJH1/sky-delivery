@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
-import { DAY_STEPS, DroneState, advance, applyCommand, bayPrice, createState, dronePrice, gatePrice, hashState, pushTip, stationPrice } from '../src/core/index.ts';
+import { DAY_STEPS, DroneState, LANDING_PADS_V1, advance, applyCommand, bayPrice, createState, dronePrice, gatePrice, hashState, pushTip, stationPrice } from '../src/core/index.ts';
 import type { PeakRecord } from '../src/core/index.ts';
 import { fastForward } from '../src/ui/debug-params.ts';
 import { DEFAULT_VIEW, computeUiData, refundOption, upgradeRows, wholeMoney } from '../src/ui/view-model.ts';
@@ -20,6 +20,23 @@ describe('小票和日程', () => {
   it('开局：第 1 天 9:30，资金 0，今日收入 0，不在高峰里', () => {
     const d = data(campaignState());
     expect(d).toMatchObject({ step: 0, day: 1, clock: '9:30', dayFraction: 0, peak: null, balance: 0, earned: 0 });
+  });
+
+  it('渡口集市开通后标出 15:50 至 16:40 的订单集中时段，不算额外的高峰', () => {
+    const waterTown = withMoney(quietState({ city: 'waterTown' }));
+    campaignOf(waterTown).districts[0]!.star = 3;
+    expect(data(waterTown).marketBand).toBeNull();
+    must(waterTown, { type: 'openDistrict', district: 1 });
+    waterTown.step = 2000;
+    expect(data(waterTown)).toMatchObject({
+      marketBand: { from: 1900 / DAY_STEPS, to: 2150 / DAY_STEPS, start: '15:50', end: '16:40' },
+      peak: null,
+    });
+
+    const original = withMoney(quietState());
+    campaignOf(original).districts[0]!.star = 3;
+    must(original, { type: 'openDistrict', district: 1 });
+    expect(data(original).marketBand).toBeNull();
   });
 
   it('余额向下取整：显示的数够买什么，就真的能买', () => {
@@ -258,13 +275,14 @@ describe('新建站点和改装', () => {
   });
 });
 
-describe('改装单的四行', () => {
+describe('改装单', () => {
   const keys = (rows: ReturnType<typeof upgradeRows>): string[] => rows.map((r) => r.key);
 
-  it('列出全部节点，按顺序：双层货箱，起降口 2 级，起降口 3 级，就近降落', () => {
+  it('列出现有改装和两条机务改装线，选中不同站点不改变节点顺序', () => {
     const d = data(unlockAll(campaignState()));
-    expect(keys(upgradeRows(d, null))).toEqual(['doubleBox', 'gate2', 'gate3', 'nearbyLanding']);
-    expect(keys(upgradeRows(d, 0))).toEqual(['doubleBox', 'gate2', 'gate3', 'nearbyLanding']);
+    const all = ['doubleBox', 'gate2', 'gate3', 'nearbyLanding', 'flightSpeed1', 'flightSpeed2', 'flightSpeed3', 'quickHandover1', 'quickHandover2'];
+    expect(keys(upgradeRows(d, null))).toEqual(all);
+    expect(keys(upgradeRows(d, 0))).toEqual(all);
   });
 
   it('价签出现之后双层货箱总是列出：不看停机位满没满，也不看小结的主句，没钱也列', () => {
@@ -320,6 +338,7 @@ describe('日程纸条上的运力占用带', () => {
     peaksCleared: 0,
     busy,
     effects: [],
+    business: [],
   });
 
   it('还没有日结记录：没有这条带', () => {
@@ -372,6 +391,87 @@ describe('片区纸条、调度台、小结、日结、便签、结局的字段'
     campaignOf(state).districts[1]!.open = true;
     expect(computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 1 })?.note.name).toBe('写字楼区');
     expect(computeUiData(state)?.noteChoices).toEqual([0, 1]);
+  });
+
+  it('原城写字楼三星且大学城尚未显示时，仍有可用屋顶和起降点名额才出现入口', () => {
+    const state = withMoney(quietState());
+    const campaign = campaignOf(state);
+    const office = campaign.districts[1]!;
+    office.open = true;
+    office.star = 2;
+    campaign.unlocks.showCampus = -1;
+    const officeRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
+    must(state, { type: 'buildStation', roof: officeRoofs[0]! });
+    const officeNote = () => computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 1 })?.note.padRoofs;
+    expect(officeNote()).toBe(false);
+
+    office.star = 3;
+    campaign.money = 0;
+    expect(officeNote()).toBe(true);
+    expect(data(state).note.padRoofs).toBe(false);
+
+    campaign.unlocks.showCampus = state.step;
+    expect(officeNote()).toBe(false);
+    campaign.unlocks.showCampus = -1;
+
+    const roofs = [...campaign.roofStation];
+    for (const roof of officeRoofs) campaign.roofStation[roof] = 1;
+    expect(data(state).padBuild?.canEnter).toBe(true);
+    expect(officeNote()).toBe(false);
+    campaign.roofStation = roofs;
+
+    withMoney(state);
+    must(state, { type: 'buildLandingPad', roof: officeRoofs[1]! });
+    expect(officeNote()).toBe(true);
+    must(state, { type: 'buildLandingPad', roof: officeRoofs[2]! });
+    expect(officeNote()).toBe(false);
+  });
+
+  it('大学城无站点时显示本地机数，仅在还有可用起降点时提供选址', () => {
+    const state = withMoney(quietState());
+    const campaign = campaignOf(state);
+    campaign.districts[1] = { open: true, star: 4 };
+    must(state, { type: 'openDistrict', district: 2 });
+    const officeRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
+    const note = () => computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 2 })?.note.campusFleet;
+    const text = fmt(STR.hud.districtNote.campusFleet, { count: 0, target: LANDING_PADS_V1.bayLimit });
+    expect(note()).toEqual({ text, action: null });
+
+    must(state, { type: 'buildStation', roof: officeRoofs[0]! });
+    campaign.money = 0;
+    expect(note()).toEqual({ text, action: { kind: 'roof' } });
+    expect(data(state).note.campusFleet).toBeNull();
+
+    withMoney(state);
+    must(state, { type: 'buildLandingPad', roof: officeRoofs[1]! });
+    must(state, { type: 'buildLandingPad', roof: officeRoofs[2]! });
+    expect(note()).toEqual({ text, action: null });
+  });
+
+  it('大学城有站点时优先选择能添无人机的站，合计四架后收起入口', () => {
+    const state = withMoney(quietState());
+    const campaign = campaignOf(state);
+    campaign.districts[1] = { open: true, star: 4 };
+    must(state, { type: 'openDistrict', district: 2 });
+    const officeRoof = MAP_V1.roofs.findIndex((roof) => roof.district === 1);
+    must(state, { type: 'buildStation', roof: officeRoof });
+    const campusRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 2 ? [index] : []);
+    const pad = must(state, { type: 'buildLandingPad', roof: campusRoofs[0]! });
+    const note = () => computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 2 })?.note.campusFleet;
+    expect(note()?.action).toEqual({ kind: 'station', station: pad });
+
+    for (let n = 0; n < LANDING_PADS_V1.baysAtBuild; n++) must(state, { type: 'buyDrone', station: pad });
+    const station = must(state, { type: 'buildStation', roof: campusRoofs[1]! });
+    expect(note()).toEqual({
+      text: fmt(STR.hud.districtNote.campusFleet, { count: LANDING_PADS_V1.baysAtBuild, target: LANDING_PADS_V1.bayLimit }),
+      action: { kind: 'station', station },
+    });
+    for (let n = LANDING_PADS_V1.baysAtBuild; n < LANDING_PADS_V1.bayLimit; n++) must(state, { type: 'buyDrone', station });
+    expect(note()).toBeNull();
+
+    const waterTown = quietState({ city: 'waterTown' });
+    campaignOf(waterTown).districts[2]!.open = true;
+    expect(computeUiData(waterTown, { ...DEFAULT_VIEW, noteDistrict: 2 })?.note.campusFleet).toBeNull();
   });
 
   it('日结小票的内容只在日结小票开着时才算：开着时是最近一次日结', () => {

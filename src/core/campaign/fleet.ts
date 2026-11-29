@@ -8,6 +8,7 @@
 // 每一步只做与「无人机数加站数」同级的工作：扫描一遍无人机，扫描一遍站，不碰订单列表。
 // 小结时刻读出当场高峰的计数（summary.ts），日结时读出当天的计数（settle.ts），读完清零。
 import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, DroneState, RANGE } from '../constants.ts';
+import { isHandling } from '../equipment.ts';
 import { peakAt } from '../systems/schedule.ts';
 import type { DayTally, Drone, FleetTally, PeakTally, SimState } from '../types.ts';
 
@@ -23,6 +24,7 @@ function zeroRow(): number[] {
 export function emptyPeakTally(stations: number): PeakTally {
   return {
     steps: 0,
+    handlingSteps: 0,
     fleet: Array.from({ length: stations }, zeroRow),
     back: new Array<number>(stations).fill(0),
     takeoffWait: new Array<number>(stations).fill(0),
@@ -115,6 +117,7 @@ export function recordFleet(state: SimState): void {
     if (waiting === null || queued === null) continue;
     const row = peak.fleet[d.home] as number[];
     row[cls] = (row[cls] ?? 0) + 1;
+    if (cls === FleetClass.Work && isHandling(d.state)) peak.handlingSteps += 1;
     if (isBackFlight(d)) peak.back[d.home] = (peak.back[d.home] ?? 0) + 1;
     if (cls === FleetClass.Queue && d.station >= 0 && d.station < stations) {
       queued[d.station] = 1;
@@ -149,6 +152,7 @@ export function resetPeakTally(state: SimState): void {
   if (campaign === null) return;
   const peak = campaign.tally.peak;
   peak.steps = 0;
+  peak.handlingSteps = 0;
   for (const row of peak.fleet) row.fill(0);
   peak.back.fill(0);
   peak.takeoffWait.fill(0);

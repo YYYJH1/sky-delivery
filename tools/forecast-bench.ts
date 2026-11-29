@@ -20,7 +20,7 @@ import { build, preview } from 'vite';
 import type { PreviewServer } from 'vite';
 import { advanceTo, copyFull, copyShared, emptyTiming, forecast } from '../src/app/forecast.ts';
 import type { ForecastDone, ForecastResult, StateCopier } from '../src/app/forecast.ts';
-import { STEP_PHASES } from '../src/core/index.ts';
+import { FORECAST_V1, STEP_PHASES } from '../src/core/index.ts';
 import type { Command, SimState } from '../src/core/index.ts';
 import { playGame } from './autoplay-lib.ts';
 
@@ -117,7 +117,7 @@ function measureNode(seed: number, sequences: number, runs: number): { rows: Nod
   const day30 = rows.filter((r) => r.day === 30 && r.copier === '共用')[0] as NodeRow;
   lines.push(`第 30 天推进一份状态（${day30.steps} 步）的平均用时 ${(median(day30.advanceMs) / day30.copies).toFixed(1)} 毫秒，复制一份 ${(median(day30.copyMs) / day30.copies).toFixed(2)} 毫秒。`);
   lines.push('');
-  lines.push(...profileLines(day30.state, day30.steps));
+  lines.push(...profileLines(day30.state, day30.steps, sequences));
   return { rows, text: lines.join('\n') };
 }
 
@@ -125,7 +125,7 @@ function measureNode(seed: number, sequences: number, runs: number): { rows: Nod
  * 第 30 天的局面推进 steps 步，一步里各个阶段的用时（STEP_PHASES 里的八个），以及把载量改成 1、合单策略改成单独配送之后的推进用时。
  * 每个变体先推进 2 次热身，再测 5 次取中位数。
  */
-function profileLines(state: SimState, steps: number): string[] {
+function profileLines(state: SimState, steps: number, sequences: number): string[] {
   const phases = new Map<string, number[]>();
   const whole: number[] = [];
   for (let rep = 0; rep < 7; rep++) {
@@ -146,7 +146,7 @@ function profileLines(state: SimState, steps: number): string[] {
   }
   const total = [...phases.values()].reduce((sum, v) => sum + median(v), 0);
   const lines = [
-    `下面用第 30 天的局面本身，不带选项，用原来的订单序列，推进 ${steps} 步。订单序列和有没有选项都与上面推演里的 32 份状态不同，每份的用时与上面的平均值有出入，看的是各阶段的比例。`,
+    `下面用第 30 天的局面本身，不带选项，用原来的订单序列，推进 ${steps} 步。订单序列和有没有选项都与上面推演里的 ${2 * sequences} 份状态不同，每份的用时与上面的平均值有出入，看的是各阶段的比例。`,
     `各阶段的用时（每个阶段在每一步前后各读一次时钟，所以合计比整体推进略大，毫秒，5 次的中位数）：`,
   ];
   for (const [name, v] of phases) lines.push(`  ${name.padEnd(9)} ${median(v).toFixed(1).padStart(6)}  ${((100 * median(v)) / total).toFixed(1)}%`);
@@ -487,13 +487,13 @@ async function main(): Promise<void> {
   });
   if (values.help) {
     process.stdout.write(
-      '用法：node --disable-warning=ExperimentalWarning tools/forecast-bench.ts [--chrome 路径] [--tmp-dir 目录] [--out-dir 目录] [--seed 42] [--runs 5] [--sequences 16] [--workers 1,2,4] [--node-only] [--browser-only]\n',
+      '用法：node --disable-warning=ExperimentalWarning tools/forecast-bench.ts [--chrome 路径] [--tmp-dir 目录] [--out-dir 目录] [--seed 42] [--runs 5] [--sequences 订单序列数，缺省取内容表] [--workers 1,2,4] [--node-only] [--browser-only]\n',
     );
     return;
   }
   const seed = Number(values.seed ?? '42');
   const runs = Number(values.runs ?? '5');
-  const sequences = Number(values.sequences ?? '16');
+  const sequences = Number(values.sequences ?? String(FORECAST_V1.sequences));
   const workerCounts = (values.workers ?? '1,2,4').split(',').map(Number);
   const outDir = resolve(values['out-dir'] ?? DEFAULT_OUT);
   mkdirSync(outDir, { recursive: true });

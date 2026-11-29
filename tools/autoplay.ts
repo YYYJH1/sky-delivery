@@ -12,9 +12,10 @@ import { parseArgs } from 'node:util';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 // 补丁必须在核心之前加载（核心在加载时就用内容表算出一些东西），所以它排在核心之前
 import { PATCH_ENV, PATCH_TABLES, applyPatch } from './autoplay-patch.ts';
-import { CONTENT_VERSION } from '../src/core/index.ts';
+import type { CityId } from '../src/content/cities_v1.ts';
+import { CONTENT_VERSION, STEPS_PER_SECOND, isCityId } from '../src/core/index.ts';
 import { CLICK_DELAY, DECIDE_EVERY, DEFAULT_DAYS, NODE_INFO, POLICIES, POLICY_IDS, playGame, stepsToMinutes } from './autoplay-lib.ts';
-import type { PolicyId, RunRecord, SelectCards } from './autoplay-lib.ts';
+import type { MaintenancePolicy, PolicyId, RunRecord, SelectCards } from './autoplay-lib.ts';
 import { renderMarkdown, summarize } from './autoplay-summary.ts';
 import { jsonReplacer, parseSeeds } from './headless-lib.ts';
 import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
@@ -24,11 +25,17 @@ export const DEFAULT_SEEDS = '42-91'; // 50 个订单种子
 const DEFAULT_OUT = fileURLToPath(new URL('../out/autoplay/latest/', import.meta.url));
 
 export interface Task {
+  city?: CityId;
   policy: PolicyId;
   seed: number;
   days: number;
   clickDelay: number;
   shadow?: boolean;
+  maintenance?: MaintenancePolicy;
+  expanded?: boolean;
+  campusSetup?: boolean;
+  business?: boolean;
+  decideEvery?: number;
   selectCards?: SelectCards;
 }
 
@@ -48,9 +55,15 @@ function workerMain(): void {
   port.on('message', (request: Request) => {
     try {
       const { record } = playGame(request.task.policy, request.task.seed, {
+        city: request.task.city,
         days: request.task.days,
         clickDelay: request.task.clickDelay,
         shadow: request.task.shadow === true,
+        maintenance: request.task.maintenance,
+        expanded: request.task.expanded,
+        campusSetup: request.task.campusSetup,
+        business: request.task.business,
+        decideEvery: request.task.decideEvery,
         ...(request.task.selectCards === undefined ? {} : { selectCards: request.task.selectCards }),
       });
       const reply: Reply = { runId: request.runId, id: request.id, ok: true, record };
@@ -184,6 +197,7 @@ function git(args: string[]): string {
 }
 
 const OPTIONS = {
+  city: { type: 'string' },
   policies: { type: 'string' },
   seeds: { type: 'string' },
   days: { type: 'string' },
@@ -194,6 +208,11 @@ const OPTIONS = {
   'select-cards': { type: 'string' },
   patch: { type: 'string' },
   shadow: { type: 'boolean' },
+  maintenance: { type: 'string' },
+  expanded: { type: 'boolean' },
+  'campus-setup': { type: 'boolean' },
+  'no-business': { type: 'boolean' },
+  'decision-minutes': { type: 'string' },
   resummarize: { type: 'string' },
   quiet: { type: 'boolean' },
   help: { type: 'boolean' },
@@ -201,6 +220,7 @@ const OPTIONS = {
 
 const HELP = `用法：npm run autoplay -- [选项]
 
+  --city <original|waterTown>  城市（默认 original）
   --policies <列表>   玩法，逗号分隔，默认全部：${POLICY_IDS.join(',')}
   --seeds <列表>      订单种子，如 42-91 或 42,43（默认 ${DEFAULT_SEEDS}，50 个）
   --days <n>          每局的游戏日数（默认 ${DEFAULT_DAYS}，一倍速 ${DEFAULT_DAYS * 6} 分钟，足够看清结局）
@@ -213,12 +233,17 @@ const HELP = `用法：npm run autoplay -- [选项]
   --patch <文件或 JSON>  试数值：把一份补丁合并进内容表再运行，不改任何文件，补丁会记进 run_info.json。
                       写法见 tools/autoplay-patch.ts，例如 '{"economy":{"districtOpenPrice":[0,300,1600]}}'
   --shadow            每场高峰同时按开局的卡算对照，每局的记录多一个 shadow 字段（每场比开局的卡多准时的单数）。不改变游戏和节点时间
+  --maintenance <early|staged>  均衡和全程不换卡的玩法会购买全机队改装。early 尽早购买各级，staged 在开通大学城前只买一级
+  --expanded          均衡和全程不换卡的玩法使用起降点、业务、采购员和阶段奖励
+  --campus-setup      原城的扩展玩法中先攒够开通和配机费用，优先配齐大学城本地起降点和首站
+  --no-business       历史对照用，关闭全部业务和试单
+  --decision-minutes <n>  开局教学结束后，每隔 n 分钟操作一次。缺省每秒钟操作一次
   --resummarize <目录>  不重跑，读目录里的 runs.jsonl，重写 nodes.csv、summary.md 和 summary.json
   --quiet             不打印汇总表
   --help              显示本说明
 
 玩法：${POLICY_IDS.map((id) => `${id}（${POLICIES[id].name}）`).join('，')}。
-每局每隔 ${DECIDE_EVERY} 步（1 秒）做一次决定。同一个订单种子和同一种玩法的结果逐位相同。
+缺省每隔 ${DECIDE_EVERY} 步（1 秒）做一次决定。同一个订单种子和同一种玩法的结果逐位相同。
 `;
 
 function toInt(name: string, text: string | undefined, fallback: number, min: number): number {
@@ -282,9 +307,13 @@ async function main(): Promise<void> {
   }
 
   const policies = parsePolicies(values.policies);
+  const city = values.city ?? 'original';
+  if (!isCityId(city)) throw new RangeError(`unknown city ${city}`);
   const seeds = parseSeeds(values.seeds ?? DEFAULT_SEEDS);
   const days = toInt('days', values.days, DEFAULT_DAYS, 1);
   const clickDelay = toInt('click-delay', values['click-delay'], CLICK_DELAY, 0);
+  const decideEvery = values['decision-minutes'] === undefined
+    ? DECIDE_EVERY : toInt('decision-minutes', values['decision-minutes'], 1, 1) * 60 * STEPS_PER_SECOND;
   const selectCards = parseSelectCards(values['select-cards']);
   const workers = Math.min(toInt('workers', values.workers, MAX_WORKERS, 1), MAX_WORKERS, Math.max(1, cpus().length));
   const out = (values.out ?? DEFAULT_OUT).replace(/\/+$/, '');
@@ -297,7 +326,15 @@ async function main(): Promise<void> {
 
   const tasks: Task[] = [];
   const shadow = values.shadow === true;
-  for (const policy of policies) for (const seed of seeds) tasks.push({ policy, seed, days, clickDelay, shadow, ...(selectCards === undefined ? {} : { selectCards }) });
+  const expanded = values.expanded === true;
+  const campusSetup = values['campus-setup'] === true;
+  const business = values['no-business'] !== true;
+  const maintenance = values.maintenance;
+  if (maintenance !== undefined && maintenance !== 'early' && maintenance !== 'staged') throw new RangeError('unknown maintenance policy');
+  for (const policy of policies) for (const seed of seeds) tasks.push({
+    city, policy, seed, days, clickDelay, shadow, maintenance, expanded, campusSetup, business, decideEvery,
+    ...(selectCards === undefined ? {} : { selectCards }),
+  });
   const t0 = performance.now();
   const startedAt = new Date();
   const log = (message: string): void => {
@@ -333,7 +370,7 @@ async function main(): Promise<void> {
     contentVersion: CONTENT_VERSION,
     patch, // 试数值的补丁，没有时为 null：有补丁时这批数据对应的内容表不是仓库里的那一份
     workers,
-    settings: { policies, seeds, days, clickDelay, decideEvery: DECIDE_EVERY, shadow, selectCards: selectCards ?? null },
+    settings: { city, policies, seeds, days, clickDelay, decideEvery, shadow, maintenance: maintenance ?? null, expanded, campusSetup, business, selectCards: selectCards ?? null },
     runs: records.length,
     wallSeconds: Math.round(wallMs) / 1000,
     files: {

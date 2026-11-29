@@ -1,6 +1,6 @@
 // 四种状态（白天、傍晚、夜间、下雨）的色板，换成画布和 Pixi 用的写法。颜色只来自 src/content/palette.ts。
 // 淡色一律用同一种颜色降低不透明度得到，不另配：用 withAlpha()。
-import { BASE_COLORS, LOOK_NAMES, LOOK_VARIANTS, STATION_COLOR_NAMES } from '../content/palette.ts';
+import { BASE_COLORS, LOOK_NAMES, LOOK_VARIANTS, PAD_COLOR_INDEX, STATION_COLOR_NAMES } from '../content/palette.ts';
 import type { ColorName, LookName } from '../content/palette.ts';
 
 export type Look = LookName;
@@ -17,6 +17,10 @@ export function palFor(look: Look): Pal {
 export function stationColor(pal: Pal, station: number): string {
   const n = STATION_COLOR_NAMES.length;
   return pal[STATION_COLOR_NAMES[((station % n) + n) % n] as ColorName];
+}
+
+export function mapStationColor(pal: Pal, index: number): string {
+  return index === PAD_COLOR_INDEX ? pal.pad : stationColor(pal, index);
 }
 
 /** #RRGGBB 换成 0xRRGGBB 的整数，Pixi 的 tint 要用。 */

@@ -1,9 +1,11 @@
 // 站点：停机位和起降口。每座站一个起降口，起飞和降落共用一个先到先办的队列。
 import { recordSortie } from '../campaign/fleet.ts';
 import { DroneState, LAND_STEPS, LOW_BATTERY, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS } from '../constants.ts';
+import { fleetActionSteps } from '../equipment.ts';
 import type { Drone, Order, SimConfig, SimState, Station } from '../types.ts';
 import { dist } from '../world.ts';
 import type { StationPlan } from '../world.ts';
+import { orderById } from './orders.ts';
 
 export function createStations(plans: readonly StationPlan[], config: SimConfig): Station[] {
   const gateInterval = Math.max(1, Math.round(config.gateInterval * STEPS_PER_SECOND));
@@ -49,15 +51,15 @@ export function runGates(state: SimState): void {
     s.gateFree = now + s.gateInterval;
     if (d.state === DroneState.TakeoffQueue) {
       d.state = DroneState.Takeoff;
-      d.tEnd = now + TAKEOFF_STEPS;
+      d.tEnd = now + fleetActionSteps(state, TAKEOFF_STEPS);
       recordSortie(state, s.id); // 经营模式里记一次放行起飞，只在高峰窗口内计
       for (const stop of d.route) {
-        const order = state.orders[stop.order] as Order;
+        const order = orderById(state, stop.order) as Order;
         order.gateWait = now - order.tAssign;
       }
     } else {
       d.state = DroneState.Land;
-      d.tEnd = now + LAND_STEPS;
+      d.tEnd = now + fleetActionSteps(state, LAND_STEPS);
       d.returning = false;
       d.target = -1;
       s.occupied += 1;

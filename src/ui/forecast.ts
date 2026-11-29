@@ -1,13 +1,15 @@
 // 数据员的推演在界面里的样子：哪些东西旁边有「推演」按钮，推演的选项叫什么，推演单上每一行写什么，数怎样取整。
 // 推演本身在应用层算（app/forecast.ts），推演次数在核心里（campaign.forecast.charges），这里只排版。
-// 一个入口推演哪个选项用 ForecastOption 描述：它能换成核心的一条命令（forecastCommand），也有自己的名称（forecastOptionName）。
+// 入口用 ForecastPlan 描述，由 forecastAction 转成推演请求，由 forecastOptionName 生成名称。
 // 纯函数，不碰 DOM 和状态。
-import { STR, fmt, peakName, ruleName, stationNumeral } from '../content/strings.zh.ts';
-import type { RuleColumnKey, RuleId } from '../content/strings.zh.ts';
-import { FORECAST_V1, isUnlocked } from '../core/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
+import { STR, districtName, fmt, peakName, ruleCard, stationNumeral } from '../content/strings.zh.ts';
+import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.zh.ts';
+import { GROUP_MEAL_LINE, forecastChargeLimit, isUnlocked } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
-import type { ForecastDone } from '../app/index.ts';
+import type { ForecastAction, ForecastDone } from '../app/index.ts';
 import { ruleCommand } from './board.ts';
+import { businessLineName, businessTierName } from './business.ts';
 import type { PeakKey } from './schedule.ts';
 import type { UpgradeItem } from './tags.ts';
 
@@ -18,13 +20,19 @@ export type ForecastOption =
   /** 起降口升到 level 级 */
   | { readonly kind: 'gate'; readonly station: number; readonly level: number }
   | { readonly kind: 'doubleBox' }
+  | { readonly kind: 'tripleBox' }
   /** 买下就近降落 */
   | { readonly kind: 'nearestBuy' }
   /** 买过之后切换开关 */
   | { readonly kind: 'nearestOn' }
   | { readonly kind: 'nearestOff' }
+  | { readonly kind: 'flightSpeed' | 'quickHandover'; readonly level: number }
   /** 把一栏改成一张卡。分成午晚两套时 peak 是推演哪一套，没分成两套时为 null */
-  | { readonly kind: 'card'; readonly column: RuleColumnKey; readonly rule: RuleId; readonly peak: PeakKey | null };
+  | { readonly kind: 'card'; readonly column: RuleColumnKey; readonly rule: RuleId; readonly peak: PeakKey | null }
+  | { readonly kind: 'businessTier'; readonly line: number; readonly tier: number };
+
+/** 机位和无人机的组合仅供推演，不对应一次购买操作。 */
+export type ForecastPlan = ForecastOption | { readonly kind: 'expandFleet'; readonly station: number };
 
 /** 选项换成核心的命令，推演用它在副本上执行。 */
 export function forecastCommand(option: ForecastOption): Command {
@@ -37,40 +45,62 @@ export function forecastCommand(option: ForecastOption): Command {
       return { type: 'upgradeGate', station: option.station };
     case 'doubleBox':
       return { type: 'buyDoubleBox' };
+    case 'tripleBox':
+      return { type: 'buyTripleBox' };
     case 'nearestBuy':
       return { type: 'buyNearestLanding' };
     case 'nearestOn':
       return { type: 'setNearestLanding', on: true };
     case 'nearestOff':
       return { type: 'setNearestLanding', on: false };
+    case 'flightSpeed':
+      return { type: 'upgradeFlightSpeed', level: option.level };
+    case 'quickHandover':
+      return { type: 'upgradeHandling', level: option.level };
     case 'card':
       return ruleCommand(option.column, option.rule, option.peak);
+    case 'businessTier':
+      return { type: 'setBusinessTier', line: option.line, tier: option.tier };
   }
 }
 
+export function forecastAction(option: ForecastPlan): ForecastAction {
+  return option.kind === 'expandFleet' ? { type: 'expandFleet', station: option.station } : forecastCommand(option);
+}
+
 /** 选项的名称，写在推演单的标题里。站号是核心里的编号加一，写成汉字。 */
-export function forecastOptionName(option: ForecastOption): string {
+export function forecastOptionName(option: ForecastPlan, city?: CityId): string {
   const text = STR.hud.forecast.option;
   switch (option.kind) {
     case 'addBay':
       return fmt(text.addBay, { station: stationNumeral(option.station + 1) });
     case 'addDrone':
       return fmt(text.addDrone, { station: stationNumeral(option.station + 1) });
+    case 'expandFleet':
+      return fmt(text.expandFleet, { station: stationNumeral(option.station + 1) });
     case 'gate':
       return fmt(text.gate, { station: stationNumeral(option.station + 1), level: option.level });
     case 'doubleBox':
       return text.doubleBox;
+    case 'tripleBox':
+      return text.tripleBox;
     case 'nearestBuy':
       return text.nearestBuy;
     case 'nearestOn':
       return text.nearestOn;
     case 'nearestOff':
       return text.nearestOff;
+    case 'flightSpeed':
+    case 'quickHandover':
+      return fmt(text[option.kind], { level: option.level });
     case 'card': {
       const column = STR.board.columns[option.column];
-      const card = ruleName(option.rule);
+      const card = ruleCard(option.rule, city).name;
       return option.peak === null ? fmt(text.card, { column, card }) : fmt(text.cardInPeak, { peak: peakName(option.peak), column, card });
     }
+    case 'businessTier':
+      return option.line === GROUP_MEAL_LINE ? fmt(STR.business.forecastTier, { tier: businessTierName(option.tier) })
+        : fmt(STR.business.otherForecastTier, { line: businessLineName(option.line), tier: businessTierName(option.tier) });
   }
 }
 
@@ -86,12 +116,18 @@ export function upgradeForecast(item: UpgradeItem): ForecastOption | null {
   switch (command.type) {
     case 'buyDoubleBox':
       return { kind: 'doubleBox' };
+    case 'buyTripleBox':
+      return { kind: 'tripleBox' };
     case 'buyNearestLanding':
       return { kind: 'nearestBuy' };
     case 'setNearestLanding':
       return { kind: command.on ? 'nearestOn' : 'nearestOff' };
     case 'upgradeGate':
       return { kind: 'gate', station: command.station, level: item.key === 'gate3' ? 3 : 2 };
+    case 'upgradeFlightSpeed':
+      return { kind: 'flightSpeed', level: command.level };
+    case 'upgradeHandling':
+      return { kind: 'quickHandover', level: command.level };
     default:
       return null;
   }
@@ -109,7 +145,7 @@ export interface ForecastInfo {
 export function forecastInfo(state: SimState): ForecastInfo | null {
   const campaign = state.campaign;
   if (campaign === null || !isUnlocked(state, 'dataClerk')) return null;
-  return { charges: campaign.forecast.charges, max: FORECAST_V1.maxCharges };
+  return { charges: campaign.forecast.charges, max: forecastChargeLimit(state) };
 }
 
 /** 改装单顶部的一行：推演次数 {count}/{max}。 */
@@ -128,7 +164,7 @@ export interface ForecastButtonView {
  * 一个入口的按钮。数据员没到岗（info 为 null）或者这个入口没有可推演的选项（option 为 null）时不显示，返回 null。
  * 推演进行中所有按钮都写「推演中」。次数为 0 时按钮变淡，点击时仍然有反应：提示推演次数不足。
  */
-export function forecastButton(info: ForecastInfo | null, option: ForecastOption | null, busy: boolean): ForecastButtonView | null {
+export function forecastButton(info: ForecastInfo | null, option: ForecastPlan | null, busy: boolean): ForecastButtonView | null {
   if (info === null || option === null) return null;
   if (busy) return { text: STR.hud.forecast.running, dim: false, busy: true };
   return { text: STR.hud.forecast.button, dim: info.charges < 1, busy: false };
@@ -159,6 +195,8 @@ export interface ForecastDoneView {
   readonly tally: string;
   readonly onTime: string;
   readonly revenue: string;
+  readonly districts: readonly { district: number; text: string }[];
+  readonly canApply: boolean;
   /** 结论是差别不明显时才有。 */
   readonly unclear: string | null;
   readonly scope: string;
@@ -202,33 +240,53 @@ export function forecastMarks(diffs: readonly number[]): ForecastMark[] {
   return [...Array<ForecastMark>(better).fill('better'), ...Array<ForecastMark>(tie).fill('tie'), ...Array<ForecastMark>(worse).fill('worse')];
 }
 
-function titleOf(option: ForecastOption): string {
-  return fmt(STR.hud.forecast.title, { option: forecastOptionName(option) });
+/** 推演单上一行最多放几个记号。每个记号占 18 个设计像素，一行 16 个共 288，在推演单的内宽（304）之内，套数多时多排一行，推演单不会变宽。 */
+export const MARKS_PER_ROW = 16;
+
+/** 记号排成几行：一行最多 MARKS_PER_ROW 个，次序从左到右、从上到下，只有最后一行可以不满。没有记号时没有行。 */
+export function markRows(marks: readonly ForecastMark[]): ForecastMark[][] {
+  const rows: ForecastMark[][] = [];
+  for (let i = 0; i < marks.length; i += MARKS_PER_ROW) rows.push(marks.slice(i, i + MARKS_PER_ROW));
+  return rows;
+}
+
+function titleOf(option: ForecastPlan, city?: CityId): string {
+  return fmt(STR.hud.forecast.title, { option: forecastOptionName(option, city) });
+}
+
+function districtOnTimeText(index: number, mean: number, city?: CityId): string {
+  const district = districtName(index as DistrictIndex, city);
+  const text = STR.hud.forecast;
+  if (Math.abs(mean) < ON_TIME_EVEN) return fmt(text.districtSame, { district });
+  return fmt(mean > 0 ? text.districtMore : text.districtLess, { district, count: Math.abs(mean).toFixed(1) });
 }
 
 /** 推演进行中的推演单：标题和「推演中」。 */
-export function runningView(option: ForecastOption): ForecastRunningView {
-  return { phase: 'running', title: titleOf(option), running: STR.hud.forecast.running };
+export function runningView(option: ForecastPlan, city?: CityId): ForecastRunningView {
+  return { phase: 'running', title: titleOf(option, city), running: STR.hud.forecast.running };
 }
 
 /** 无法推演的推演单：标题和「无法推演　{原因}」。原因是命令失败的提示文字。 */
-export function failedView(option: ForecastOption, reason: string): ForecastFailedView {
-  return { phase: 'failed', title: titleOf(option), failed: fmt(STR.hud.forecast.failed, { reason }) };
+export function failedView(option: ForecastPlan, reason: string, city?: CityId): ForecastFailedView {
+  return { phase: 'failed', title: titleOf(option, city), failed: fmt(STR.hud.forecast.failed, { reason }) };
 }
 
 /**
- * 有结果的推演单，从上到下：标题，每套订单序列一个记号，更好和更差的次数，准时订单一行，收入一行，
+ * 有结果的推演单，从上到下：标题，每套订单序列一个记号（一行最多 MARKS_PER_ROW 个，排成几行），更好和更差的次数，准时订单一行，收入一行，
  * 结论是差别不明显时加一行，最后一行小字写统计范围。
  */
-export function doneView(option: ForecastOption, result: ForecastDone): ForecastDoneView {
+export function doneView(option: ForecastPlan, result: ForecastDone, city?: CityId): ForecastDoneView {
   return {
     phase: 'done',
-    title: titleOf(option),
+    title: titleOf(option, city),
     marks: forecastMarks(result.onTimeDiffs),
     tally: fmt(STR.hud.forecast.tally, { runs: result.sequences, better: result.better, worse: result.worse }),
     onTime: onTimeText(result.meanOnTime),
     revenue: revenueText(result.meanRevenue),
+    districts: (result.districtOnTime ?? []).map(({ district, meanOnTime }) => ({ district, text: districtOnTimeText(district, meanOnTime, city) })),
+    canApply: option.kind === 'card',
     unclear: result.verdict === 'unclear' ? STR.hud.forecast.unclear : null,
-    scope: STR.hud.forecast.scope,
+    scope: option.kind !== 'businessTier' ? STR.hud.forecast.scope
+      : option.line === GROUP_MEAL_LINE ? STR.hud.forecast.businessScope : STR.business.orderDayScope,
   };
 }

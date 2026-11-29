@@ -914,6 +914,16 @@ describe('悬停提示的位置', () => {
 describe('站点小卡的位置', () => {
   const at = { x: 600, y: 400, w: 100, h: 80 };
 
+  it('改装单展开时，左侧站点的小卡向右让开改装单', () => {
+    const station = { ...at, x: 275 };
+    const scale = 2 / 3;
+    const normal = cardPlacement(station, 1280, 720, scale);
+    const clear = cardPlacement(station, 1280, 720, scale, CARD_HEIGHT, true);
+    expect(normal.left).toBeLessThan(416);
+    expect(clear.left).toBeGreaterThan(416);
+    expect(clear).toMatchObject({ top: normal.top, flip: false });
+  });
+
   it('站的右边放得下就摆右边，和站的顶边对齐，隔一点距离', () => {
     const p = cardPlacement(at, 1920, 1080, 1);
     expect(p.flip).toBe(false);

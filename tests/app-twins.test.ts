@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_TWINS, createPlay, twinCommand } from '../src/app/index.ts';
 import type { Play } from '../src/app/index.ts';
 import { FORECAST_V1 } from '../src/content/forecast_v1.ts';
-import { DAY_STEPS, addOrder, applyCommand, createState, effectValue, hashState, peakRecord, quoteCommand, step } from '../src/core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, addOrder, applyCommand, createState, effectValue, hashState, peakRecord, quoteCommand, step, summaryStep } from '../src/core/index.ts';
 import type { Command, CommandType, EffectKind, EffectLine, EffectWatch, PeakRecord, SimState } from '../src/core/index.ts';
 import { parseSave, serializeSave } from '../src/save/index.ts';
 import { campaignOf, quietState, roofWhere, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
@@ -122,6 +122,37 @@ describe('副本的数与独立的不购买模拟完全相同', () => {
 });
 
 describe('玩家之后的命令也做给副本', () => {
+  it('团餐改档进入改装对照，次日午高峰按同一档下单', () => {
+    const state = makeRunning(42);
+    Object.assign(campaignOf(state).business.lines[GROUP_MEAL_LINE]!, { phase: 'active', shop: 0, tier: 1, maxTier: 2, startDay: 0 });
+    const play = createPlay(state);
+    runBoth(play, state, [], 2000);
+    const independent = structuredClone(state);
+    ok(play, { type: 'buyDoubleBox' });
+    const watch = play.twinWatches()[0]!;
+    const command: Command = { type: 'setBusinessTier', line: GROUP_MEAL_LINE, tier: 2 };
+    ok(play, command);
+    mirror(independent, command);
+    runBoth(play, state, [independent], summaryStep(1, 'noon') + 1);
+    expect(expectTwinsMatch(watch, independent)).toBe(1);
+    for (const candidate of [state, independent]) {
+      const orders = candidate.orders.filter((order) => order.line === GROUP_MEAL_LINE && order.tOrder >= DAY_STEPS);
+      expect(orders).toHaveLength(12);
+    }
+  });
+
+  it('午高峰的策略对照在团餐下单前复制状态', () => {
+    const state = makeRunning(42);
+    Object.assign(campaignOf(state).business.lines[GROUP_MEAL_LINE]!, { phase: 'active', shop: 0, tier: 1, maxTier: 1, startDay: 0 });
+    const play = createPlay(state, { twins: false });
+    const mealStep = BUSINESS_V1.lines[GROUP_MEAL_LINE]!.tick;
+    runBoth(play, state, [], mealStep);
+    expect(play.shadowActive()).toBe(false);
+    play.step();
+    expect(play.shadowActive()).toBe(true);
+    expect(state.orders.filter((order) => order.line === GROUP_MEAL_LINE)).toHaveLength(6);
+  });
+
   /** 购买之后的命令：做命令的步，和按当时的状态给出命令的函数，给出 null 表示这一步不做（例如没有等待派单的订单可点）。 */
   type Step = [number, (state: SimState) => Command | null];
 
@@ -253,6 +284,50 @@ describe('玩家之后的命令也做给副本', () => {
     expect(expectLinesMatch(lines, independent)).toBe(lines.length);
   });
 
+  it('全机队改装的对照保留另一路升级，同一路的后续等级只做给已买前置等级的副本', () => {
+    const state = makeRunning(42);
+    const play = createPlay(state);
+    ok(play, { type: 'buildStation', roof: OLD_SMALL });
+    ok(play, { type: 'hireMechanic' });
+    runBoth(play, state, [], 2000);
+    const base = structuredClone(state);
+    ok(play, { type: 'upgradeFlightSpeed', level: 1 });
+    const speed = play.twinWatches()[0]!;
+    const one = structuredClone(state);
+    ok(play, { type: 'upgradeFlightSpeed', level: 2 });
+    const speedTwo = play.twinWatches()[1]!;
+    const noHandling = structuredClone(state);
+    const handlingUpgrade = { type: 'upgradeHandling', level: 1 } as const;
+    ok(play, handlingUpgrade);
+    const handling = play.twinWatches()[2]!;
+    mirror(base, handlingUpgrade);
+    mirror(one, handlingUpgrade);
+    runBoth(play, state, [base, one, noHandling], 4 * DAY_STEPS + 1);
+    expect(expectTwinsMatch(speed, base)).toBeGreaterThan(0);
+    expect(expectTwinsMatch(speedTwo, one)).toBeGreaterThan(0);
+    expect(expectTwinsMatch(handling, noHandling)).toBeGreaterThan(0);
+  });
+
+  it('从改装上线前的旧小结购买提速仍可记录配对结果，效果行能存取', () => {
+    const state = makeRunning(42);
+    const play = createPlay(state);
+    ok(play, { type: 'buildStation', roof: OLD_SMALL });
+    ok(play, { type: 'hireMechanic' });
+    runBoth(play, state, [], 2000);
+    campaignOf(state).peaks.at(-1)!.roadSeconds = null;
+    const independent = structuredClone(state);
+    ok(play, { type: 'upgradeFlightSpeed', level: 1 });
+    const watch = play.twinWatches()[0]!;
+    expect(watch.before).toBeNull();
+    runBoth(play, state, [independent], 2 * DAY_STEPS + 1);
+    expect(expectTwinsMatch(watch, independent)).toBe(1);
+    expect(allLines(state)[0]).toMatchObject({ kind: 'flightSpeed', before: null });
+    const saved = serializeSave(state, WALL);
+    if (!saved.ok) throw new Error(saved.reason.message);
+    const loaded = parseSave(saved.text);
+    expect(loaded.ok && allLines(loaded.state)).toEqual(allLines(state));
+  });
+
   it('同一座站连升两级：低一级的副本收不到后一级的升级（没有低一级就升不到高一级），各自与对应的独立状态相同', () => {
     const state = makeRunning(7);
     const play = createPlay(state);
@@ -285,17 +360,42 @@ describe('命令做不做给副本：twinCommand', () => {
   /** 每种命令一条，类型表保证核心以后加了新的命令，这里要补上。 */
   const SAMPLES: Record<CommandType, Command> = {
     buildStation: { type: 'buildStation', roof: 3 },
+    buildLandingPad: { type: 'buildLandingPad', roof: 3 },
+    extendStation: { type: 'extendStation', station: 0, roof: 3 },
+    hireMechanic: { type: 'hireMechanic' },
+    hireProcurement: { type: 'hireProcurement' },
+    setProcurementTarget: { type: 'setProcurementTarget', station: 0, bays: 3, drones: 3 },
+    setProcurementReserve: { type: 'setProcurementReserve', reserve: 500 },
+    setProcurementCampusReserve: { type: 'setProcurementCampusReserve', enabled: true },
+    setProcurementSpecialistReserve: { type: 'setProcurementSpecialistReserve', enabled: true },
+    upgradeFlightSpeed: { type: 'upgradeFlightSpeed', level: 1 },
+    upgradeHandling: { type: 'upgradeHandling', level: 1 },
     buyDrone: { type: 'buyDrone', station: 0 },
     buyBay: { type: 'buyBay', station: 0 },
     upgradeGate: { type: 'upgradeGate', station: 0 },
     buyDoubleBox: { type: 'buyDoubleBox' },
+    buyTripleBox: { type: 'buyTripleBox' },
     buyNearestLanding: { type: 'buyNearestLanding' },
     setNearestLanding: { type: 'setNearestLanding', on: false },
     openDistrict: { type: 'openDistrict', district: 1 },
+    retryBusinessTrial: { type: 'retryBusinessTrial', line: 0 },
+    signBusiness: { type: 'signBusiness', line: 0, shop: 0 },
+    setBusinessShop: { type: 'setBusinessShop', line: 0, shop: 0 },
+    setBusinessTier: { type: 'setBusinessTier', line: 0, tier: 2 },
+    setBusinessPaused: { type: 'setBusinessPaused', line: 0, paused: true },
+    endBusiness: { type: 'endBusiness', line: 0 },
+    hireBusinessSpecialist: { type: 'hireBusinessSpecialist' },
+    acceptLargeOrder: { type: 'acceptLargeOrder' },
     setRules: { type: 'setRules', rules: { select: 'deadline' } },
     prioritizeOrder: { type: 'prioritizeOrder', order: 4 },
     readTip: { type: 'readTip', tip: 'firstOrder' },
     useForecast: { type: 'useForecast' },
+    claimMilestoneReward: { type: 'claimMilestoneReward', milestone: 'day-95', reward: 'halfPrice' },
+    hireDispatcher: { type: 'hireDispatcher' },
+    setDispatchPlan: { type: 'setDispatchPlan', period: 0, plan: { rules: { select: 'fifo', zone: 'global', pool: 'any' }, fallback: null } },
+    resumeDispatchPlan: { type: 'resumeDispatchPlan' },
+    enableRegulars: { type: 'enableRegulars' },
+    decorateStation: { type: 'decorateStation', station: 0, decoration: 'plants' },
     refundDrone: { type: 'refundDrone', drone: 0 },
     refundBay: { type: 'refundBay', station: 0 },
     refundStation: { type: 'refundStation', station: 1 },
@@ -310,9 +410,10 @@ describe('命令做不做给副本：twinCommand', () => {
     for (const watch of WATCHES) {
       for (const [type, command] of Object.entries(SAMPLES) as [CommandType, Command][]) {
         const forwarded = twinCommand(watch, command);
-        if (type === 'readTip' || type === 'useForecast') expect(forwarded, `${watch.kind} ${type}`).toBeNull();
+        if (type === 'readTip' || type === 'useForecast' || type === 'decorateStation') expect(forwarded, `${watch.kind} ${type}`).toBeNull();
         else if (type === 'upgradeGate' && watch.kind === 'gate') expect(forwarded, `${watch.kind} ${type}`).toBeNull();
         else if (type === 'setNearestLanding' && watch.kind === 'nearest') expect(forwarded, `${watch.kind} ${type}`).toBeNull();
+        else if (type === 'buyTripleBox' && watch.kind === 'doubleBox') expect(forwarded, `${watch.kind} ${type}`).toBeNull();
         else expect(forwarded, `${watch.kind} ${type}`).toBe(command); // 原样做给副本
       }
     }
@@ -401,6 +502,7 @@ describe('命令在副本里失败：作废', () => {
   });
 });
 
+// 打开页面读档时，界面层会先把全部效果跟踪删掉（ui-boot.test.ts）。这里直接用解析出来的状态建会话，核对会话层在状态里有跟踪、没有副本时的做法。
 describe('读档之后不写', () => {
   it('存档里没有副本：读档之后接着玩，这些跟踪不再记副本的数，之后的日结不写这一行；读档之前已经写出的行留着', () => {
     const state = makeRunning(7);

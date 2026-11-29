@@ -2,7 +2,7 @@
 import { expect } from 'vitest';
 import { MAP_V1 } from '../src/content/map_v1.ts';
 import type { MapRoofV1 } from '../src/content/table_types.ts';
-import { OrderStatus, UNLOCK_KEYS, addOrder, applyCommand, createState, hashState, quoteCommand, refreshShops } from '../src/core/index.ts';
+import { OrderStatus, UNLOCK_KEYS, addOrder, applyCommand, createState, hashState, orderById, quoteCommand, refreshShops } from '../src/core/index.ts';
 import type { CampaignState, Command, CommandFailure, ConfigOverrides, Order, SimState } from '../src/core/index.ts';
 
 /** 经营模式的开局状态。 */
@@ -81,7 +81,7 @@ export function clickOpening(state: SimState): void {
   const campaign = campaignOf(state);
   if (campaign.opening.done) return;
   for (const id of campaign.opening.orders) {
-    const order = state.orders[id];
+    const order = orderById(state, id);
     if (order !== undefined && order.manualAt < 0 && order.status === OrderStatus.Pending) must(state, { type: 'prioritizeOrder', order: id });
   }
 }

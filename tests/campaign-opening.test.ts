@@ -151,6 +151,7 @@ describe('开业期里的来单', () => {
   /** 没有飞机的状态里，每天把星级拉回一星，数每天送往写字楼区的订单。写字楼区第 0 步开通。 */
   function officeOrdersPerDay(seed: number, days: number): number[] {
     const state = runningState(seed, [1, 1, 1], [true, true, false]);
+    state.config.keepHistory = true;
     for (const d of state.drones) d.removed = true;
     for (const s of state.stations) s.occupied = 0;
     const counts = new Array<number>(days).fill(0);

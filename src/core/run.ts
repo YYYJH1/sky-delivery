@@ -9,7 +9,9 @@ import type { SimState } from './types.ts';
 
 export function runDays(overrides: ConfigOverrides, days: number): SimState {
   if (!Number.isInteger(days) || days < 1) throw new RangeError('days must be a positive integer');
-  const state = createState({ ...overrides, orderEndStep: days * DAY_STEPS });
+  // runMetrics 在运行结束后重读每一天的订单和按秒统计。
+  const keepHistory = overrides.keepHistory ?? (overrides.mode === 'campaign');
+  const state = createState({ ...overrides, keepHistory, orderEndStep: days * DAY_STEPS });
   advance(state, days * DAY_STEPS + DRAIN_STEPS);
   return state;
 }

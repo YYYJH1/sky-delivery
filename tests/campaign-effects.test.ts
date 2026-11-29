@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPlay } from '../src/app/index.ts';
 import { FORECAST_V1 } from '../src/content/forecast_v1.ts';
-import { DAY_STEPS, applyCommand, effectValue, hashState, pushTip, quoteCommand, recordTwin, settleDay, step } from '../src/core/index.ts';
+import { DAY_STEPS, applyCommand, createState, dropEffectWatches, effectValue, hashState, pushTip, quoteCommand, recordTwin, settleDay, settleEffects, step } from '../src/core/index.ts';
 import type { Command, PeakFleet, PeakName, PeakRecord, PeakStationRow, SimState } from '../src/core/index.ts';
 import { campaignOf, expectRejected, must, quietState, roofWhere, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
 
@@ -69,7 +69,7 @@ function settle(state: SimState, day: number): void {
 
 /**
  * 主状态生成了一场高峰的小结记录，副本（不购买的一份）同一场的小结记录是 twin，会话层用它调用 recordTwin，记进每条还在的跟踪。
- * 不给 twin 就是副本这一场没有数：读档之后副本已经不在，或者副本作废。
+ * 不给 twin 就是副本这一场没有数：副本作废或被挤掉，或者这一局没有经过会话层。
  */
 function addPeak(state: SimState, day: number, peak: PeakName, spec: PeakSpec = {}, twin?: PeakSpec): void {
   const campaign = campaignOf(state);
@@ -454,7 +454,7 @@ describe('日结里写效果：购买之后的 3 次日结，每次一行，写�
     expect(campaign.days.map((d) => d.effects.length)).toEqual([0, 0, 1, 0, 1]);
   });
 
-  it('副本这一场没有数（读档之后副本已经不在，或者副本作废）：这一天不写这一行，也不占行数，不拿别的一场的数凑；副本的数回来之后照写', () => {
+  it('副本这一场没有数（副本作废或被挤掉）：这一天不写这一行，也不占行数，不拿别的一场的数凑；副本的数回来之后照写', () => {
     const state = shopState();
     const campaign = campaignOf(state);
     campaign.peaks.push(peakStub(0, 'noon', { stations: [stationRow(0, 1.4)] }));
@@ -698,5 +698,108 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
     while (state.step <= 5 * DAY_STEPS) step(state);
     expect(campaign.effectWatches).toEqual([]); // 过了五次日结，删掉
     expect(campaign.days.every((d) => d.effects.length === 0)).toBe(true);
+  });
+});
+
+describe('读档时删掉全部跟踪：dropEffectWatches', () => {
+  /**
+   * 买了四笔：起降口升到 2 级和 3 级、双层货箱、就近降落，第 1 天午高峰的小结生成之后副本记下了各自的数，第 1 天的日结写了四行。
+   * 第 1 天午高峰的小结里每座站都有起降排队和架次，购买前的数一定有。
+   */
+  function watched(): SimState {
+    const state = shopState();
+    const campaign = campaignOf(state);
+    must(state, { type: 'buildStation', roof: OLD_SMALL }); // 就近降落要有两座站，建站不记
+    campaign.peaks.push(peakStub(0, 'noon', { onTime: 8, stations: [stationRow(0, 1.4, 4), stationRow(1, 0.9, 3)], ...backOf(30) }));
+    state.step = 2000;
+    must(state, { type: 'upgradeGate', station: 0 });
+    must(state, { type: 'buyDoubleBox' });
+    must(state, { type: 'buyNearestLanding' });
+    must(state, { type: 'upgradeGate', station: 0 });
+    addPeak(state, 0, 'evening', {}, {});
+    settle(state, 0);
+    addPeak(
+      state,
+      1,
+      'noon',
+      { onTime: 9, stations: [stationRow(0, 0.5, 6), stationRow(1, 0.6, 3)], ...backOf(20) },
+      { onTime: 8, stations: [stationRow(0, 1.2, 6), stationRow(1, 1.0, 3)], ...backOf(35) },
+    );
+    settle(state, 1);
+    return state;
+  }
+
+  it('删掉全部跟踪，返回删掉了几条；再调用一次什么也没有，返回 0', () => {
+    const state = watched();
+    const campaign = campaignOf(state);
+    expect(campaign.effectWatches.map((w) => w.kind)).toEqual(['gate', 'doubleBox', 'nearest', 'gate']);
+    expect(campaign.effectWatches.some((w) => w.twins.length > 0)).toBe(true); // 带着副本记下的数的也删
+    expect(dropEffectWatches(state)).toBe(4);
+    expect(campaign.effectWatches).toEqual([]);
+    expect(dropEffectWatches(state)).toBe(0);
+    expect(campaign.effectWatches).toEqual([]);
+  });
+
+  it('只动 effectWatches：状态的其余部分和已经写进日结记录的效果行都不变，哈希与「清掉跟踪的副本」相同', () => {
+    const state = watched();
+    const campaign = campaignOf(state);
+    const lines = structuredClone(campaign.days[1]!.effects);
+    expect(lines.length).toBeGreaterThan(0);
+    const expected = structuredClone(state);
+    campaignOf(expected).effectWatches = [];
+    expect(hashState(state)).not.toBe(hashState(expected)); // 哈希里有效果跟踪，删之前两份不同
+    dropEffectWatches(state);
+    expect(JSON.stringify(state)).toBe(JSON.stringify(expected));
+    expect(hashState(state)).toBe(hashState(expected));
+    expect(campaign.days[1]!.effects).toEqual(lines);
+  });
+
+  it('没有经营模式的状态：返回 0，不出错，状态不变', () => {
+    const sandbox = createState();
+    expect(sandbox.campaign).toBeNull();
+    const hash = hashState(sandbox);
+    expect(dropEffectWatches(sandbox)).toBe(0);
+    expect(sandbox.campaign).toBeNull();
+    expect(hashState(sandbox)).toBe(hash);
+  });
+
+  it('跟踪是空的：返回 0，状态不变（内容和哈希都相同），也不换数组', () => {
+    const state = shopState();
+    const watches = campaignOf(state).effectWatches;
+    expect(watches).toEqual([]);
+    const json = JSON.stringify(state);
+    const hash = hashState(state);
+    expect(dropEffectWatches(state)).toBe(0);
+    expect(JSON.stringify(state)).toBe(json);
+    expect(hashState(state)).toBe(hash);
+    expect(campaignOf(state).effectWatches).toBe(watches);
+  });
+
+  it('读档之前已经记下了当天这一场的数时：不删，读档之后的日结还会写出一行，删掉之后一行也不写，也不占用别的行数', () => {
+    const state = shopState();
+    const campaign = campaignOf(state);
+    campaign.peaks.push(peakStub(0, 'noon', { stations: [stationRow(0, 1.4, 3)] }));
+    state.step = 2000;
+    must(state, { type: 'upgradeGate', station: 0 });
+    addPeak(state, 0, 'evening', {}, {});
+    settle(state, 0);
+    // 第 1 天午高峰的小结生成之后存了档，存档里有副本记下的这一场的数
+    addPeak(state, 1, 'noon', { stations: [stationRow(0, 0.5, 5)] }, { stations: [stationRow(0, 1.7, 5)] });
+    const kept = structuredClone(state);
+    expect(dropEffectWatches(state)).toBe(1);
+    settle(kept, 1);
+    settle(state, 1);
+    expect(campaignOf(kept).days[1]!.effects).toHaveLength(1);
+    expect(campaign.days[1]!.effects).toEqual([]);
+    expect(settleEffects(state)).toEqual([]);
+    expect(campaign.effectWatches).toEqual([]);
+  });
+
+  it('删掉之后购买照常：新的购买记新的一条跟踪，和从来没有过跟踪的状态一样', () => {
+    const state = watched();
+    dropEffectWatches(state);
+    must(state, { type: 'upgradeGate', station: 1 });
+    expect(campaignOf(state).effectWatches).toHaveLength(1);
+    expect(campaignOf(state).effectWatches[0]).toMatchObject({ kind: 'gate', station: 1, level: 2, twins: [] });
   });
 });

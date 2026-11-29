@@ -37,13 +37,13 @@ function atPriceTags(): SimState {
 }
 
 describe('内容表里的数：推演次数的上限、每场加几次、订单序列数、效果记录的天数', () => {
-  it('上限 4 次，每场高峰加 1 次，一次推演用 16 套订单序列，效果记录写 3 次日结', () => {
-    expect(FORECAST_V1).toEqual({ maxCharges: 4, chargesPerPeak: 1, sequences: 16, effectDays: 3 });
+  it('上限 4 次，每场高峰加 1 次，一次推演用 32 套订单序列，效果记录写 3 次日结', () => {
+    expect(FORECAST_V1).toEqual({ maxCharges: 4, chargesPerPeak: 1, sequences: 32, effectDays: 3 });
   });
 
   it('应用层只能经核心的入口读内容表，入口导出的就是内容表里的这张表', () => {
     expect(coreForecast).toBe(FORECAST_V1);
-    expect(coreForecast.sequences).toBe(16);
+    expect(coreForecast.sequences).toBe(32);
   });
 });
 

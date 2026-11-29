@@ -3,20 +3,25 @@
 // 口碑的计数、各项开放、日结和小结的记录、便签都是空的，价签、调度台的栏和卡、新片区都还没有开放。
 import { CONTENT_VERSION } from '../../content/version.ts';
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { MAP_V1 } from '../../content/map_v1.ts';
-import { createRng } from '../rng.ts';
+import { mapForCity } from '../cities.ts';
+import { createFleetEquipment } from '../equipment.ts';
+import { createBusinessRng, createRng } from '../rng.ts';
 import { createDrones } from '../systems/drones.ts';
 import { createStations } from '../systems/stations.ts';
 import type { SimConfig, SimState } from '../types.ts';
 import type { StationPlan } from '../world.ts';
+import { createBusinessState } from './business.ts';
 import { emptyTally } from './fleet.ts';
 import { buildCampaignWorld, refreshShops } from './map.ts';
+import { emptyProcurement } from './procurement.ts';
+import { emptyServiceProgress } from './progress.ts';
 import { lockedUnlocks } from './unlocks.ts';
 
 export function createCampaignState(config: SimConfig): SimState {
-  const world = buildCampaignWorld();
-  const openingRoof = MAP_V1.roofs.findIndex((r) => r.opening);
-  const roof = MAP_V1.roofs[openingRoof];
+  const map = mapForCity(config.city);
+  const world = buildCampaignWorld(config.city);
+  const openingRoof = map.roofs.findIndex((r) => r.opening);
+  const roof = map.roofs[openingRoof];
   if (roof === undefined) throw new Error('the map has no opening roof');
   const plans: StationPlan[] = [{ x: roof.x, y: roof.y, drones: ECONOMY_V1.openingDrones, bays: ECONOMY_V1.baysAtBuild }];
   // 新建的站起降口都是 1 级，间隔取内容表的值，不取配置里沙盒用的 gateInterval
@@ -26,13 +31,16 @@ export function createCampaignState(config: SimConfig): SimState {
     config,
     world,
     step: 0,
-    rng: { orders: createRng(config.seed), dispatch: createRng(config.seed + 100000) },
+    rng: { orders: createRng(config.seed), dispatch: createRng(config.seed + 100000), business: createBusinessRng(config.seed) },
     rules: { ...config.rules },
     capacity: config.capacity,
+    equipment: createFleetEquipment(),
+    procurement: emptyProcurement(),
     returnRule: config.returnRule,
     stations,
     drones: createDrones(plans),
     orders: [],
+    orderBase: 0,
     pending: [],
     openQueue: [],
     stats: {
@@ -45,20 +53,21 @@ export function createCampaignState(config: SimConfig): SimState {
       flightTotal: [],
       flightLoaded: [],
     },
+    secondBase: 0,
     campaign: {
       contentVersion: CONTENT_VERSION,
       money: ECONOMY_V1.startMoney,
       spent: 0,
       refunded: 0,
       income: [],
-      districts: MAP_V1.districts.map((_, k) => ({ open: k === 0, star: 1 })),
+      districts: map.districts.map((_, k) => ({ open: k === 0, star: 1 })),
       shopOpen: [],
       cumWeights: [],
-      roofStation: MAP_V1.roofs.map((_, i) => (i === openingRoof ? 0 : -1)),
+      roofStation: map.roofs.map((_, i) => (i === openingRoof ? 0 : -1)),
       stations: [{ roof: openingRoof, gateLevel: 1, built: { ...none }, bays: [] }],
       drones: Array.from({ length: ECONOMY_V1.openingDrones }, () => ({ ...none })),
       opening: { orders: [], done: false },
-      rating: MAP_V1.districts.map(() => ({ misses: 0, noUpgrade: 0 })),
+      rating: map.districts.map(() => ({ misses: 0, noUpgrade: 0 })),
       unlocks: lockedUnlocks(),
       ruleSets: null,
       days: [],
@@ -72,6 +81,8 @@ export function createCampaignState(config: SimConfig): SimState {
       tally: emptyTally(stations.length),
       forecast: { charges: 0 },
       effectWatches: [],
+      business: createBusinessState(),
+      progress: emptyServiceProgress(),
     },
   };
   refreshShops(state);

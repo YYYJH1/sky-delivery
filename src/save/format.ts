@@ -4,7 +4,7 @@
 // 写进存储的文本有两种写法：这里的 JSON 原文（版本 1 的存档都是这样存的），或者压缩之后的导出码写法，见 code.ts。
 import { CONTENT_VERSION } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
-import { MIGRATIONS, migrateSave } from './migrate.ts';
+import { MIGRATIONS, addBusinessFields, addEquipmentFields, migrateSave } from './migrate.ts';
 import type { MigrationTable, SaveData } from './migrate.ts';
 import { NON_FINITE_ALLOWED, STATE_CHECK } from './schema.ts';
 import { MAX_ISSUES, compileAllowList, describe, int, isRecord, newCtx, num, obj, scanValues, str } from './validate.ts';
@@ -27,8 +27,15 @@ export const SAVE_FORMAT = 'sky-delivery-save';
  * effectWatches（购买的效果跟踪，含副本记下的数 twins），日结多了 effects（效果行，含不购买时的数 twin），
  * 各项开放多了 dataClerk（数据员，随价签开放，价签已开放的存档由迁移补开）。
  * 效果记录改为与不购买的副本对照之前写出的格式 4 存档，跟踪里没有 twins，效果行里没有 twin，读档会被字段表拒绝。
+ * 版本 5：状态多了 orderBase（orders 数组第一张订单的编号，也就是已经移出状态的订单张数）和 secondBase（按秒记的三张表的起点），
+ * 配置多了 keepHistory（保留全部历史）。旧存档由迁移补成 0、0、false，读档和迁移都不移出任何东西。
+ * 团餐和机务员在同一格式里加上业务状态、订单的业务编号、独立随机数流、日结业务行、机队改装和高峰耗时指标。
+ * 版本 6：新增第二批的起降点、下午茶、夜宵、采购员与服务成绩。服务成绩从既有日结与未日结的订单恢复。
+ * 版本 7：第三、四批的设施、业务事件、分时策略、常客和城市编号。旧档没有这些可选字段时按原城处理。
+ * 同一格式中增加大单确认后的配送日、试单签约预约和结果。缺省时沿用已确认的大单日期与手动签约流程。
+ * 大学城和商务专员留款为可选设置，旧档读入时默认关闭。
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 7;
 
 /**
  * 内容版本号，取自内容表的 src/content/version.ts。内容表（地图、价格、星级线等）改到会影响已有存档时，
@@ -166,6 +173,10 @@ export function parseSaveData(data: unknown, options: FormatOptions = {}): Parse
     if (!migrated.ok) return failure('migrate', migrated.message);
     work = migrated.data;
     migratedFrom = version;
+  } else if (options.stateCheck === undefined && current === SAVE_VERSION && typeof work.contentVersion === 'number') {
+    // 格式 5 在开发期间新增业务和改装字段。按内容版本补齐对应的历史字段。
+    if (work.contentVersion <= 6) addBusinessFields(work);
+    if (work.contentVersion <= 7) addEquipmentFields(work);
   }
   const issues = validateSaveData(work, options);
   if (issues.length > 0) {

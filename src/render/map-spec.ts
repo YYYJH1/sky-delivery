@@ -26,6 +26,7 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     shops: map.shops.map((s) => ({ x: s.x, y: s.y, district: s.district })),
     homes: map.buildings.map((b) => ({ x: b.x, y: b.y, district: b.district, kind: b.kind })),
     roofs: map.roofs.map((r) => ({ x: r.x, y: r.y, district: r.district, size: r.size })),
+    ...(map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const } : {}),
   };
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }

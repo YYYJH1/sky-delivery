@@ -61,7 +61,7 @@ function dayLine(patch: Partial<DayDistrictRecord> = {}): DayDistrictRecord {
 }
 
 function day(patch: Partial<DayRecord> = {}): DayRecord {
-  return { day: 0, step: DAY_STEPS, ordered: 37, resolved: 36, onTime: 17, late: 17, cancelled: 2, pending: 1, income: 193.4, districts: [dayLine()], peaksJudged: 0, peaksCleared: 0, busy: null, effects: [], ...patch };
+  return { day: 0, step: DAY_STEPS, ordered: 37, resolved: 36, onTime: 17, late: 17, cancelled: 2, pending: 1, income: 193.4, districts: [dayLine()], peaksJudged: 0, peaksCleared: 0, busy: null, effects: [], business: [], ...patch };
 }
 
 describe('高峰小结：标题和各行', () => {
@@ -402,7 +402,7 @@ describe('高峰小结：对照写「差别不明显」的门槛', () => {
 describe('高峰小结：一张单的时间四段', () => {
   it('四项：等飞机、等起降、等出餐、路上，按 2 乘 2 的顺序，带百分数', () => {
     const view = summaryTicket(peak(), 0, true);
-    expect(view.timeHeader).toBe('单均耗时构成');
+    expect(view.timeHeader).toBe('送达订单耗时构成');
     expect(view.segments?.map((s) => [s.id, s.text, s.share])).toEqual([
       ['waitDrone', '等待无人机 38%', 38],
       ['waitGate', '起降排队 12%', 12],
@@ -461,10 +461,10 @@ describe('高峰小结：机队时间构成', () => {
     expect(summaryTicket(peak({ fleet: null }), 0, true).fleet).toBeNull();
   });
 
-  it('单均耗时构成还在，机队时间构成是它之外另加的一块', () => {
+  it('分别显示送达订单耗时和机队时间构成', () => {
     const view = summaryTicket(peak({ fleet: fleet() }), 0, true);
     expect(view.segments?.map((s) => s.id)).toEqual(['waitDrone', 'waitGate', 'waitPrep', 'road']);
-    expect(view.timeHeader).toBe('单均耗时构成');
+    expect(view.timeHeader).toBe('送达订单耗时构成');
     // 没有送达的订单时没有四段时间，机队时间构成仍然有
     const none = summaryTicket(peak({ segments: null, main: { id: 'noDelivered' }, fleet: fleet() }), 0, true);
     expect(none.segments).toBeNull();
@@ -489,18 +489,18 @@ describe('高峰小结：说明句', () => {
   it('主句七条', () => {
     const cases: [MainSentence, string][] = [
       [{ id: 'noOrders' }, '本场无订单。'],
-      [{ id: 'noDelivered' }, '本场无已送达订单。'],
+      [{ id: 'noDelivered' }, '截至小结，尚无订单送达。'],
       [{ id: 'onTimeHigh', onTime: 93 }, '本场准时率 93%。'],
-      [{ id: 'waitDrone' }, '订单耗时主要在等待无人机。'],
-      [{ id: 'waitGate' }, '订单耗时主要在起降排队。'],
-      [{ id: 'road' }, '订单耗时主要在途中。'],
-      [{ id: 'waitPrep' }, '订单耗时主要在等待出餐。'],
+      [{ id: 'waitDrone' }, '在已送达的订单中，等待无人机的平均用时最长。'],
+      [{ id: 'waitGate' }, '在已送达的订单中，起降排队的平均用时最长。'],
+      [{ id: 'road' }, '在已送达的订单中，平均在途用时最长。'],
+      [{ id: 'waitPrep' }, '在已送达的订单中，等待出餐的平均用时最长。'],
     ];
     for (const [main, text] of cases) expect(mainSentence(main)).toBe(text);
   });
 
   it('附加句：等待起飞和空载飞行两条', () => {
-    expect(extraSentence({ id: 'takeoffWait', station: 1, percent: 22 })).toBe('二号站有 22% 的时间有无人机等待起飞。');
+    expect(extraSentence({ id: 'takeoffWait', station: 1, percent: 22 })).toBe('本场二号站有 22% 的时间出现起飞排队。');
     expect(extraSentence({ id: 'emptyFlight', percent: 38 })).toBe('本场无人机有 38% 的时间空载飞行。');
   });
 
@@ -509,15 +509,15 @@ describe('高峰小结：说明句', () => {
       [{ id: 'landQueue', station: 1, count: 3 }, '二号站平均有 3 架无人机等待降落。'],
       [{ id: 'landQueue', station: 0, count: 1.5 }, '一号站平均有 1.5 架无人机等待降落。'],
       [{ id: 'bayIdle', station: 0, percent: 73 }, '一号站的停机位有 73% 的时间空闲。'],
-      [{ id: 'notNearest', percent: 41 }, '41% 的订单由非最近站点配送。'],
+      [{ id: 'notNearest', percent: 41 }, '已派出的订单中，41% 由非最近站点配送。'],
       [{ id: 'districtLow', district: 1, onTime: 52 }, '写字楼区准时率 52%。'],
     ];
     for (const [extra, text] of cases) expect(extraSentence(extra)).toBe(text);
   });
 
   it('说明：主句加最多一条附加句', () => {
-    expect(summaryTicket(peak({ main: { id: 'waitDrone' }, extra: null }), 0, true).sentences).toEqual(['订单耗时主要在等待无人机。']);
-    expect(summaryTicket(peak({ main: { id: 'waitDrone' }, extra: { id: 'landQueue', station: 1, count: 3 } }), 0, true).sentences).toEqual(['订单耗时主要在等待无人机。', '二号站平均有 3 架无人机等待降落。']);
+    expect(summaryTicket(peak({ main: { id: 'waitDrone' }, extra: null }), 0, true).sentences).toEqual(['在已送达的订单中，等待无人机的平均用时最长。']);
+    expect(summaryTicket(peak({ main: { id: 'waitDrone' }, extra: { id: 'landQueue', station: 1, count: 3 } }), 0, true).sentences).toEqual(['在已送达的订单中，等待无人机的平均用时最长。', '二号站平均有 3 架无人机等待降落。']);
   });
 
   it('站号超过十时写数字', () => {
@@ -561,6 +561,12 @@ describe('最近的小结从小票的位置再次点开', () => {
 });
 
 describe('日结：各行', () => {
+  it('团餐按当天实际档位和订单数单独结算，并提示已开放的档位', () => {
+    const view = dayEndTicket(day({ business: [{ line: 0, tier: 2, total: 12, onTime: 11, event: 'tierUnlocked', eventTier: 3 }] }), 0);
+    expect(view.business).toEqual(['团餐　二档 12 份，准时 11 份', '团餐已开放三档。']);
+    expect(dayEndTicket(day(), 0).business).toEqual([]);
+  });
+
   it('标题、第几天、今天下单、完成的三项（缩进）、还没完成、进账', () => {
     const view = dayEndTicket(day(), 0);
     expect(view).toMatchObject({ title: '日结', day: '第 1 天', next: '继续' });
@@ -620,6 +626,52 @@ describe('日结：今天达标的场数和累计的对照', () => {
     const view = latestDayEnd(state);
     expect(view?.rows[6]?.label).toBe('收入');
     expect(view?.metrics ?? []).toEqual([]);
+  });
+});
+
+describe('日结：大学城解锁前的写字楼区四星进度', () => {
+  const office = (patch: Partial<DayDistrictRecord> = {}) =>
+    dayLine({ district: 1, fromStar: 3, star: 3, n: 252, onTime: 205, onTimePct: 81, cancelled: 0, cancelPct: 0, ...patch });
+
+  it('使用最新日结的近两日订单数，只写尚未达标的一项', () => {
+    const state = campaignState();
+    const campaign = campaignOf(state);
+    campaign.districts[1] = { open: true, star: 3 };
+    campaign.days.push(day(), day({ day: 11, districts: [dayLine(), office()] }));
+    expect(latestDayEnd(state)?.officeReview).toEqual({
+      district: 1,
+      action: '查看写字楼区',
+      reasons: ['近两日准时率 81%（205/252 单），升四星需达到 85%。'],
+    });
+    campaign.unlocks.showCampus = 13 * DAY_STEPS;
+    expect(latestDayEnd(state)?.officeReview).toBeNull();
+  });
+
+  it('准时率等于四星线时达标，取消率等于四星线时仍未达标', () => {
+    const row = office({ n: 100, onTime: 85, onTimePct: 85, cancelled: 4, cancelPct: 4 });
+    expect(dayEndTicket(day({ districts: [row] }), 0).officeReview?.reasons).toEqual([
+      '近两日取消率 4%（4/100 单），升四星需低于 4%。',
+    ]);
+  });
+
+  it('两项都未到四星线时分别列出，保星风险照常提示', () => {
+    const row = office({ kind: 'dropByOnTime', n: 364, onTime: 255, onTimePct: 70, cancelled: 31, cancelPct: 8, needOnTimePct: 75 });
+    const view = dayEndTicket(day({ districts: [row] }), 0);
+    expect(view.lines[0]).toContain('低于保星线 75%');
+    expect(view.officeReview?.reasons).toEqual([
+      '近两日准时率 70%（255/364 单），升四星需达到 85%。',
+      '近两日取消率 8%（31/364 单），升四星需低于 4%。',
+    ]);
+  });
+
+  it('刚升三星、已升四星、样本不足、已开通大学城和水乡时没有进度入口', () => {
+    for (const districts of [
+      [office({ kind: 'starUp', fromStar: 2 })],
+      [office({ kind: 'starUp', star: 4 })],
+      [office({ kind: 'tooFewOrders', n: STARS_V1.minSample - 1, onTime: 0, cancelled: 0 })],
+      [office(), dayLine({ district: 2 })],
+    ]) expect(dayEndTicket(day({ districts }), 0).officeReview).toBeNull();
+    expect(dayEndTicket(day({ districts: [office()] }), 0, null, null, 'waterTown').officeReview).toBeNull();
   });
 });
 

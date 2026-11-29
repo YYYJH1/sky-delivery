@@ -3,9 +3,10 @@
 // 已读的便签留在队列里，所以「出现过」永远查得到。编号就是词表 tips 里的键。
 import { NOTES_V1 } from '../../content/notes_v1.ts';
 import { STEPS_PER_SECOND } from '../constants.ts';
+import { orderById } from '../systems/orders.ts';
 import type { CampaignState, Order, SimState, TipId, TipRecord } from '../types.ts';
 
-/** 八条便签，顺序与词表 tips 里的一致。 */
+/** 便签编号，顺序与词表 tips 里的一致。 */
 export const TIP_IDS: readonly TipId[] = [
   'firstOrder',
   'autoDispatchOn',
@@ -15,6 +16,12 @@ export const TIP_IDS: readonly TipId[] = [
   'dataClerk',
   'gateBusy',
   'openOffice',
+  'businessOpened',
+  'businessTrialPassed',
+  'businessTrialFailed',
+  'businessTierUnlocked',
+  'businessDowngraded',
+  'businessPaused',
 ];
 
 export function hasTip(campaign: CampaignState, id: TipId): boolean {
@@ -47,11 +54,11 @@ export function markTipRead(state: SimState, id: TipId): boolean {
 function hasUnresolvedOlderThan(state: SimState, steps: number): boolean {
   const now = state.step;
   const first = state.pending[0];
-  if (first !== undefined && now - (state.orders[first] as Order).tOrder > steps) return true;
+  if (first !== undefined && now - (orderById(state, first) as Order).tOrder > steps) return true;
   for (const d of state.drones) {
     if (d.removed) continue;
     for (const stop of d.route) {
-      if (now - (state.orders[stop.order] as Order).tOrder > steps) return true;
+      if (now - (orderById(state, stop.order) as Order).tOrder > steps) return true;
     }
   }
   return false;

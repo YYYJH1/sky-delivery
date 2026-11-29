@@ -9,14 +9,17 @@
 // - N 加 m 不到最少样本：日结时星级不会变，不设线
 // 星级线：五星和「可能掉星」的片区用保住现在星级的线，其余用升到下一星的线。目标线只看准时率，退单由小结的整场标记另行看。
 // 计算用浮点数，比较时留 1e-9 的余量，边界上不会因为舍入差一个百分点。判有没有达到目标线用整数比较。
+import { GROUP_MEAL_TICK } from '../../content/business_v1.ts';
 import { STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
 import { GOALS_V1 } from '../../content/goals_v1.ts';
 import { STARS_V1 } from '../../content/stars_v1.ts';
 import type { StarRuleV1 } from '../../content/table_types.ts';
-import { PROMISE_STEPS } from '../constants.ts';
+import { DAY_STEPS } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
 import { dayOf, peakInProgress, peakWindow } from '../systems/schedule.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { CampaignState, DistrictGoal, GoalBasis, Order, PeakGoals, SimState } from '../types.ts';
+import { isBusinessPeakOrder } from './business.ts';
 import { keepRule, starRule, tallyResults, windowOfDay } from './rating.ts';
 import type { ResultCounts } from './rating.ts';
 
@@ -133,19 +136,21 @@ export function liveRows(state: SimState): LiveView | null {
   if (campaign === null || peak === null) return null;
   const day = dayOf(state.step);
   const period = peakWindow(day, peak);
+  const earliest = peak === 'noon' ? day * DAY_STEPS + GROUP_MEAL_TICK : period.start;
   const counts = campaign.districts.map(() => ({ onTime: 0, late: 0, cancelled: 0 }));
   for (let i = state.orders.length - 1; i >= 0; i--) {
     const o = state.orders[i] as Order;
-    if (o.tOrder < period.start) break;
+    if (o.tOrder < earliest) break;
+    if (o.tOrder < period.start && !isBusinessPeakOrder(o, day, peak)) continue;
     if (o.tOrder >= period.end) continue;
     const c = counts[o.district];
     if (c === undefined) continue;
     if (o.tDeliver >= 0) {
-      if (o.tDeliver - o.tOrder <= PROMISE_STEPS) c.onTime += 1;
+      if (o.tDeliver - o.tOrder <= orderPromiseSteps(o)) c.onTime += 1;
       else c.late += 1;
     } else if (o.tCancel >= 0) {
       c.cancelled += 1;
-    } else if (state.step - o.tOrder > PROMISE_STEPS) {
+    } else if (state.step - o.tOrder > orderPromiseSteps(o)) {
       c.late += 1;
     }
   }

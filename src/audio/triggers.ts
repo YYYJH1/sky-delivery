@@ -1,7 +1,7 @@
 // 从游戏状态得出要播的声音。全部是只读的纯函数：不改状态，不读时钟，不碰浏览器。
 // 做法分两步：takeSnapshot 把状态里和声音有关的事实抄成一个很小的快照，soundsBetween 比较上一次和这一次的快照，
 // 给出这段时间里发生了哪些值得出声的事。限频在 limiter.ts，播放在 player.ts。
-import { DAY_STEPS, DroneState, PROMISE_STEPS, TAKEOFF_STEPS, peakAt, resultStep, ruleSetInForce } from '../core/index.ts';
+import { DAY_STEPS, DroneState, PROMISE_STEPS, TAKEOFF_STEPS, fleetActionSteps, peakAt, resultStep, ruleSetInForce } from '../core/index.ts';
 import type { Order, SimState } from '../core/index.ts';
 import { SOUND_IDS, SOUND_INFO } from './catalog.ts';
 import type { SoundId } from './catalog.ts';
@@ -38,6 +38,8 @@ export interface AudioSnapshot {
   readonly peak: number;
   /** 正在起飞的飞机里，最近一次起飞开始的步，没有为 -1。 */
   readonly takeoffStep: number;
+  /** 用派单时刻和无人机编号区分起飞，改装缩短动作时不会重播同一次起飞。 */
+  readonly takeoffs?: readonly { readonly drone: number; readonly queuedAt: number; readonly step: number }[];
   /** 最近 RECENT_STEPS 步内完成的订单，按结果产生的先后。 */
   readonly results: readonly OrderResult[];
   /** 玩家换策略卡的累计次数（核心只记现在生效的那一套）。 */
@@ -63,9 +65,12 @@ export function isNight(step: number): boolean {
 export function takeSnapshot(state: SimState): AudioSnapshot {
   const step = state.step;
   let takeoffStep = -1;
+  const takeoffs: NonNullable<AudioSnapshot['takeoffs']>[number][] = [];
+  const takeoffDuration = fleetActionSteps(state, TAKEOFF_STEPS);
   for (const drone of state.drones) {
     if (drone.removed || drone.state !== DroneState.Takeoff) continue;
-    const started = drone.tEnd - TAKEOFF_STEPS;
+    const started = drone.tEnd - takeoffDuration;
+    takeoffs.push({ drone: drone.id, queuedAt: drone.queuedAt, step: started });
     if (started > takeoffStep) takeoffStep = started;
   }
   const results: OrderResult[] = [];
@@ -86,6 +91,7 @@ export function takeSnapshot(state: SimState): AudioSnapshot {
     night: isNight(step),
     peak: peakAt(step),
     takeoffStep,
+    ...(takeoffs.length === 0 ? {} : { takeoffs }),
     results,
     ruleChanges: state.stats.ruleChanges.length,
     ruleSets: sets === null ? null : [ruleKey(sets.noon), ruleKey(sets.evening)],
@@ -122,7 +128,9 @@ export function soundsBetween(prev: AudioSnapshot | null, cur: AudioSnapshot): S
   if (gap < 0 || gap > MAX_GAP_STEPS) return [];
   const found = new Set<SoundId>();
   if (gap > 0) {
-    if (cur.takeoffStep >= prev.step) found.add('takeoff');
+    const newTakeoff = cur.takeoffs?.some((item) => item.step >= prev.step
+      && !prev.takeoffs?.some((last) => last.drone === item.drone && last.queuedAt === item.queuedAt));
+    if (newTakeoff ?? (cur.takeoffStep >= prev.step)) found.add('takeoff');
     for (const result of cur.results) {
       if (result.step < prev.step || result.step >= cur.step) continue;
       if (result.kind === 'cancel') found.add('cancel');

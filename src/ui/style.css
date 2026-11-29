@@ -181,6 +181,110 @@ body {
   transform: translate(-50%, -50%) scale(var(--s));
 }
 
+.challenge-corner {
+  left: 0;
+  top: calc(206px * var(--s));
+  padding-left: 24px;
+  transform-origin: 0 0;
+  transform: scale(var(--s));
+}
+
+.challenge-paper {
+  width: 370px;
+  padding: 12px 18px 16px;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.challenge-title {
+  margin: 0 0 4px;
+  font-size: 24px;
+}
+
+.challenge-budget,
+.challenge-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.challenge-goals {
+  margin: 8px 0 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--faint);
+}
+
+.challenge-goal-window {
+  padding-inline-start: 12px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.challenge-meal {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.challenge-running .challenge-meal-batch {
+  border-top: 1px solid var(--faint);
+  padding-top: 4px;
+}
+
+.challenge-meal-batch .business-action {
+  margin-inline-start: 6px;
+}
+
+.challenge-help {
+  font-size: 18px;
+}
+
+.challenge-actions .challenge-primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.challenge-running {
+  width: 370px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 18px;
+}
+
+.challenge-result {
+  width: 480px;
+  padding: 16px 22px 22px;
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.challenge-result .challenge-title,
+.challenge-status {
+  text-align: center;
+}
+
+.challenge-score {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--faint);
+}
+
+.challenge-score-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.challenge-score-detail {
+  margin-top: 3px;
+  font-size: 18px;
+}
+
+.challenge-result .challenge-actions {
+  margin-top: 8px;
+}
+
 .block {
   box-sizing: border-box;
 }
@@ -292,6 +396,98 @@ body {
   line-height: 38px;
 }
 
+.service-button {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  border: 1px solid var(--faint);
+  padding: 5px 11px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  cursor: pointer;
+}
+
+.service-page {
+  width: 420px;
+  padding: 12px 18px 16px;
+  line-height: 1.5;
+}
+
+.service-jumps {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 5px;
+  font-size: 17px;
+}
+
+.service-jumps a {
+  color: inherit;
+}
+
+.service-scroll {
+  position: relative;
+  max-height: 500px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.service-page p {
+  margin: 3px 0;
+}
+
+.service-list {
+  margin-top: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--faint);
+}
+
+.service-row {
+  padding: 5px 0;
+}
+
+.service-page small,
+.service-earned {
+  font-size: 14px;
+}
+
+.service-row .business-action {
+  margin: 3px 5px 0 0;
+  border-color: var(--faint);
+}
+
+.report-districts {
+  margin-top: 6px;
+}
+
+.report-districts small {
+  margin-left: 8px;
+}
+
+.dispatch-settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+
+.dispatch-settings label {
+  display: grid;
+  gap: 3px;
+}
+
+.dispatch-settings select,
+.dispatch-settings input {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--faint);
+  padding: 3px 4px;
+}
+
 /* 左上角小票下面：高峰进行中各片区的准时、超时、取消，目标写在下一行的小字里。离目标线最远的一行加粗，下面画一道手写的线 */
 .live {
   padding: 8px 16px 10px;
@@ -328,10 +524,20 @@ body {
 
 /* ---- 顶部正中：日程纸条 ---- */
 .schedule {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content max-content;
   align-items: center;
-  gap: 18px;
+  gap: 4px 18px;
   padding: 8px 20px 6px;
+}
+
+.schedule-notices {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border-top: 1px solid var(--faint);
+  padding-top: 4px;
+  font-size: 14px;
+  line-height: 1.35;
 }
 
 .clock {
@@ -339,6 +545,11 @@ body {
   font-size: 24px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.market-clock {
+  font-size: 13px;
+  line-height: 1.25;
 }
 
 /* 刻度和带的画布放在一个定位的盒子里：悬停说明和它的感应区按盒子摆。画布允许画出盒子外面，带的起点写的小字在盒子左边 */
@@ -367,6 +578,11 @@ body {
   opacity: 1;
 }
 
+.water-market-band {
+  fill: var(--ink);
+  fill-opacity: 0.45;
+}
+
 .band-name {
   font-size: 14px;
   fill: var(--ink);
@@ -389,6 +605,12 @@ body {
 
 .now-mark {
   fill: var(--ink);
+}
+
+.business-tick {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
 }
 
 /* 运力占用带：时间轴下面一条细带，24 格，涂的深浅是不透明度（行内写，颜色只有蓝黑一种），格与格之间一道纸白的细缝 */
@@ -489,6 +711,189 @@ body {
 .upgrades {
   min-width: 600px;
   padding: 6px 0;
+}
+
+.upgrade-list {
+  max-height: min(590px, calc(max(100vh, 720px) / var(--s) - 180px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mechanic-offer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--faint);
+}
+
+.mechanic-offer .dim {
+  opacity: 0.45;
+}
+
+.procurement {
+  min-width: 570px;
+  padding: 10px 20px;
+}
+
+.procurement-help {
+  margin: 6px 0;
+  font-size: 15px;
+}
+
+.procurement-reserve,
+.procurement-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.procurement-reserve {
+  margin: 12px 0;
+}
+
+.procurement-rows {
+  max-height: min(410px, calc(max(100vh, 720px) / var(--s) - 250px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.procurement-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) 105px 105px auto;
+  padding: 7px 0;
+  border-top: 1px solid var(--faint);
+}
+
+.procurement label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.procurement input {
+  box-sizing: border-box;
+  width: 48px;
+  border: 1px solid var(--faint);
+  padding: 3px 4px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.procurement-reserve input {
+  width: 100px;
+}
+
+.upgrade-detail {
+  font-size: 15px;
+}
+
+.business {
+  width: 600px;
+  padding: 12px 20px 16px;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.business-head,
+.business-tier {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.business-head {
+  justify-content: space-between;
+}
+
+.business-head .forecast-head {
+  padding: 0;
+}
+
+.business-tabs,
+.business-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.business-tabs {
+  margin-bottom: 8px;
+}
+
+.business-tabs [aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.business-tab-pending {
+  margin-inline-start: 0.45em;
+  font-size: 0.9em;
+  font-weight: 700;
+}
+
+.business-dispatch {
+  margin-bottom: 8px;
+}
+
+.business-specialist {
+  border-top: 1px solid var(--faint);
+  margin-top: 10px;
+  padding-top: 6px;
+}
+
+.business-title {
+  font-family: var(--hand);
+  font-size: 27px;
+}
+
+.business-shops,
+.business-tiers {
+  margin: 8px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--faint);
+}
+
+.business-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.business-shop,
+.business-action {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.business-shop {
+  display: block;
+}
+
+.business-shop[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.business-action {
+  border-color: var(--ink);
+  margin-top: 4px;
+}
+
+.business-action:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.business-effective {
+  font-weight: 700;
 }
 
 .upgrade {
@@ -723,6 +1128,26 @@ body {
   cursor: default;
 }
 
+.city-menu {
+  margin: 4px 0;
+  border-block: 1px solid var(--faint);
+}
+
+.city-menu-current,
+.city-menu-brief {
+  padding: 5px 24px;
+  max-width: 270px;
+  font-size: 15px;
+}
+
+.city-menu-item {
+  display: block;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+}
+
 .export-code {
   display: block;
   box-sizing: border-box;
@@ -803,11 +1228,37 @@ body {
   line-height: 1.5;
 }
 
+.note-pad-roofs {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.note-extra span + .note-pad-roofs {
+  margin-inline-start: 0.7em;
+}
+
 /* ---- 地图上还没开通的片区：开通价签摆在片区中间 ---- */
 .open-tag {
   position: absolute;
   transform-origin: 50% 50%;
   pointer-events: auto;
+}
+
+.campus-startup-budget {
+  position: absolute;
+  margin-top: calc(38px * var(--s));
+  padding: 2px 8px;
+  font-size: 17px;
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* ---- 便签：贴在它说的东西旁边，手写体，略微倾斜。位置由 TipNote 算，放在窗口坐标里 ---- */
@@ -954,7 +1405,6 @@ body {
   position: relative;
   box-sizing: border-box;
   min-height: 30px;
-  padding: 0 12px;
   display: flex;
   align-items: center;
   border: 1px solid var(--ink);
@@ -981,62 +1431,47 @@ body {
 }
 
 .magnet-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: inherit;
   font-family: var(--hand);
   font-size: 18px;
   line-height: 28px;
+  text-align: left;
   white-space: nowrap;
 }
 
-.magnet-desc {
+.magnet-notes {
   padding: 3px 2px 0;
   font-size: 13px;
-  line-height: 17px;
-  word-break: keep-all; /* 中文只在标点和空格处折行，一行放不下时才在字中间断开 */
-  overflow-wrap: anywhere;
+  line-height: 18px;
   line-break: strict;
-  text-wrap: balance;
-}
-
-.magnet-desc.locked {
-  opacity: 0.8;
-}
-
-/* 代价：悬停时出现在白板左边，不占白板里的位置。小纸条，右列的磁贴要多跨过左列和空隙 */
-.magnet-cost {
-  display: none;
-  position: absolute;
-  top: 0;
-  right: calc(100% + 16px);
-  box-sizing: border-box;
-  width: 270px;
-  padding: 8px 14px;
-  background: var(--paper);
-  border: 1px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--shade);
-  color: var(--ink);
-  font-family: var(--font);
-  font-size: 18px;
-  font-weight: 400;
-  line-height: 1.4;
   white-space: normal;
 }
 
-.magnet-cost.right {
-  right: calc(200% + 44px);
+.magnet-desc.locked,
+.magnet-cost {
+  opacity: 0.8;
 }
 
-.magnet:hover .magnet-cost {
-  display: block;
+.magnet-cost {
+  margin-top: 2px;
 }
 
-/* 磁贴右边的「推演」按钮：手写体，推演把这一栏改成这张卡 */
-.magnet .forecast-btn {
+.magnet .forecast-btn,
+.picker-choice .forecast-btn {
   flex: none;
-  margin-left: auto;
-  padding-left: 8px;
   font-family: var(--hand);
   font-size: 15px;
   font-weight: 400;
+}
+
+.magnet .forecast-btn {
+  margin-right: 12px;
 }
 
 /* 选「{片区}优先」时，在这一栏里多出一行：提示和已开通的片区 */
@@ -1051,10 +1486,25 @@ body {
 
 .picker-choices {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   margin-top: 4px;
   font-family: var(--hand);
   font-size: 21px;
+}
+
+.picker-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.picker-choice .word {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }
 
 /* 白板底部：用一段胶带贴着一张小票条，写上一场同类高峰的结果 */
@@ -1334,6 +1784,14 @@ body {
   text-underline-offset: 4px;
 }
 
+.actions button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
 /* 刚送出的小结：露出标题和时段，从右边滑进来 */
 .ticket-peek {
   width: 300px;
@@ -1369,8 +1827,25 @@ body {
 
 /* ---- 数据员的推演 ---- */
 
+.pad-forecast {
+  padding: 8px 18px 10px;
+  font-size: 15px;
+}
+
+.pad-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin-bottom: 2px;
+}
+
 /* 「推演」按钮：文字本身，加下划线。次数用完时变淡，推演进行中写「推演中」，不能再点 */
 .forecast-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
   cursor: pointer;
   font-size: 16px;
   font-weight: 700;
@@ -1392,7 +1867,8 @@ body {
 }
 
 /* 推演单：一张纸条，贴在按钮所在的物件旁边，位置由 forecast-panel.tsx 算。点它收起。
-   记号是向上的实心三角（更好）、向下的空心三角（更差）和一小段横线（持平），蓝黑一种颜色，靠形状和填充区分 */
+   记号是向上的实心三角（更好）、向下的空心三角（更差）和一小段横线（持平），蓝黑一种颜色，靠形状和填充区分。
+   记号一行最多 16 个（MARKS_PER_ROW），每个占 18 像素，一行 288 像素，在内宽 340 - 2 × 18 = 304 像素之内，套数多时排成几行，纸条不变宽 */
 .forecast {
   position: absolute;
   left: 0;
@@ -1456,4 +1932,19 @@ body {
   font-size: 14px;
   line-height: 1.4;
   opacity: 0.7;
+}
+
+.forecast-districts {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--shade);
+  font-size: 16px;
+}
+
+.forecast-district-title {
+  font-weight: 700;
+}
+
+.forecast-apply {
+  margin-top: 10px;
 }

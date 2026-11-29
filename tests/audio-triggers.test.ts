@@ -21,7 +21,7 @@ import {
   step,
 } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
-import { campaignOf, outcomeOrder, quietState, runningState } from './campaign-helpers.ts';
+import { campaignOf, must, outcomeOrder, quietState, runningState, withMoney } from './campaign-helpers.ts';
 
 /** 手工造的快照，只写要变的项。 */
 function snap(part: Partial<AudioSnapshot> = {}): AudioSnapshot {
@@ -269,6 +269,29 @@ describe('takeSnapshot：从真实的状态抄快照', () => {
     expect(takeSnapshot(state).takeoffStep).toBe(503);
     b.state = DroneState.Fly;
     expect(takeSnapshot(state).takeoffStep).toBe(-1);
+  });
+
+  it('快交接改装缩短正在进行的动作时，不重播同一次起飞', () => {
+    const state = withMoney(quietState());
+    must(state, { type: 'buildStation', roof: 1 });
+    must(state, { type: 'hireMechanic' });
+    const [a, b] = state.drones;
+    state.step = 501;
+    a.state = DroneState.Takeoff;
+    a.queuedAt = 496;
+    a.tEnd = 500 + TAKEOFF_STEPS;
+    const beforeUpgrade = takeSnapshot(state);
+    must(state, { type: 'upgradeHandling', level: 1 });
+    state.step = 502;
+    const afterUpgrade = takeSnapshot(state);
+    expect(afterUpgrade.takeoffStep).toBe(501);
+    expect(soundsBetween(beforeUpgrade, afterUpgrade)).not.toContain('takeoff');
+
+    b.state = DroneState.Takeoff;
+    b.queuedAt = 502;
+    b.tEnd = 502 + 6;
+    state.step = 503;
+    expect(soundsBetween(afterUpgrade, takeSnapshot(state))).toContain('takeoff');
   });
 
   it('高峰和夜间：按这一步的位置', () => {

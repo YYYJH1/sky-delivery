@@ -1,12 +1,12 @@
 // 关闭再打开窗口 10 次，没有丢档和坏档。把存档里的一个数值改成 NaN 后，回退到上一份备份并给出提示。
 // 走打开页面的正式路径：openGameStore 选存储，boot 读档，createSession 运行和自动保存，关闭时保存。
 // 三种存储各做一遍：内存存储，假的 localStorage，假的 IndexedDB。
-// 另外：离开期间的进账在打开页面时结算，导入存档。
+// 另外：离开期间的进账在打开页面时结算，读档时删掉效果跟踪，导入存档。
 import { describe, expect, it } from 'vitest';
 import { STR, fmt } from '../src/content/strings.zh.ts';
 import { awaySecondsSince, createSession } from '../src/app/index.ts';
 import type { Session } from '../src/app/index.ts';
-import { AWAY_CAP_SECONDS, DAY_STEPS, advance, hashState, step } from '../src/core/index.ts';
+import { AWAY_CAP_SECONDS, DAY_STEPS, advance, applyCommand, hashState, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import {
   MemoryStore,
@@ -20,7 +20,7 @@ import {
   slotKey,
 } from '../src/save/index.ts';
 import type { KeyValueStore } from '../src/save/index.ts';
-import { boot, formatSavedAt, newCampaign, readImport } from '../src/ui/boot.ts';
+import { boot, bootNotes, formatSavedAt, newCampaign, readImport } from '../src/ui/boot.ts';
 import type { BootResult } from '../src/ui/boot.ts';
 import { campaignOf } from './campaign-helpers.ts';
 import { FakeIdbFactory } from './fake-idb.ts';
@@ -90,7 +90,7 @@ async function openPage(store: KeyValueStore, wallMs: number, seed = 7): Promise
       },
     },
   });
-  if (booted.away !== null) session.noteChange();
+  if (booted.away !== null || booted.effectsDropped > 0) session.noteChange(); // 和页面里的接法一样
   return { booted, session, game };
 }
 
@@ -397,6 +397,47 @@ describe('打开页面时结算离开期间的进账', () => {
     // 发的是 15 分钟的钱，不是 10 分钟加 15 分钟
     expect(campaignOf(b.state).away).toHaveLength(1);
     expect(awaySecondsSince(WALL, WALL + 900_000)).toBe(900);
+  });
+});
+
+// ---- 效果跟踪：读档时删掉 ----
+describe('打开页面时删掉效果跟踪', () => {
+  /** 买了一次起降口升级的一局：状态里有一条效果跟踪。 */
+  function watchedGame(): SimState {
+    const state = richCampaign(7, 50_000);
+    advance(state, 1500);
+    expect(applyCommand(state, { type: 'upgradeGate', station: 0 }).ok).toBe(true);
+    expect(campaignOf(state).effectWatches).toHaveLength(1);
+    return state;
+  }
+
+  it('删掉也算状态变了：让会话记一次改变，没走一步就关闭也把不含跟踪的状态存回去，再打开时没有跟踪，也没有这句提示', async () => {
+    const backend = memoryBackend();
+    expect((await saveGame(await backend.open(), watchedGame(), WALL)).ok).toBe(true);
+
+    const first = await openPage(await backend.open(), WALL);
+    expect(first.booted.effectsDropped).toBe(1);
+    expect(bootNotes(first.booted)).toEqual([STR.system.effectsDropped]);
+    expect(campaignOf(first.game).effectWatches).toEqual([]);
+    first.session.close(WALL + 1000);
+    await first.session.flush();
+
+    const second = await openPage(await backend.open(), WALL + 1000);
+    expect(second.booted.status).toBe('ok');
+    expect(second.booted.effectsDropped).toBe(0);
+    expect(bootNotes(second.booted)).toEqual([]);
+    expect(campaignOf(second.game).effectWatches).toEqual([]);
+    expect(hashState(second.game)).toBe(hashState(first.game));
+  });
+
+  it('三种存储都一样：内存存储、localStorage、IndexedDB 里读到的跟踪都在读档时删掉', async () => {
+    for (const [name, make] of BACKENDS) {
+      const backend = make();
+      expect((await saveGame(await backend.open(), watchedGame(), WALL)).ok, name).toBe(true);
+      const { booted } = await openPage(await backend.open(), WALL);
+      expect(booted.effectsDropped, name).toBe(1);
+      expect(campaignOf(booted.state).effectWatches, name).toEqual([]);
+    }
   });
 });
 

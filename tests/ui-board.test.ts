@@ -181,9 +181,14 @@ describe('三栏的卡', () => {
 });
 
 describe('{片区}优先', () => {
-  it('没选中时卡名写写字楼区优先，说明和代价取自词表', () => {
+  it('没选中时用通用卡名和共用说明，磁贴上没有默认的推演选项', () => {
     const view = board(unlockAll(campaignState()));
-    expect(cardOf(view, PRIO_KEY)).toMatchObject({ ...ruleCard('prioOffice'), selected: false });
+    expect(cardOf(view, PRIO_KEY)).toMatchObject({
+      ...STR.board.cards.prioDistrict,
+      name: STR.board.prioName,
+      selected: false,
+      forecast: null,
+    });
   });
 
   it('选中其中一个片区时，卡名换成那个片区，卡是选中的', () => {
@@ -196,15 +201,34 @@ describe('{片区}优先', () => {
 
   it('选的时候只列已开通的片区，选中的标出来', () => {
     const state = unlockAll(campaignState());
-    expect(pickerChoices(state, 'fifo')).toEqual([{ district: 0, name: '老街', rule: 'prioOld', selected: false }]);
+    expect(pickerChoices(state, 'fifo', null)).toEqual([
+      { district: 0, name: '老街', rule: 'prioOld', selected: false, forecast: { kind: 'card', column: 'select', rule: 'prioOld', peak: null } },
+    ]);
     campaignOf(state).districts[1]!.open = true;
     state.rules.select = 'prioOffice';
-    expect(pickerChoices(state, state.rules.select)).toEqual([
-      { district: 0, name: '老街', rule: 'prioOld', selected: false },
-      { district: 1, name: '写字楼区', rule: 'prioOffice', selected: true },
+    expect(board(state).picker).toEqual([
+      { district: 0, name: '老街', rule: 'prioOld', selected: false, forecast: { kind: 'card', column: 'select', rule: 'prioOld', peak: null } },
+      { district: 1, name: '写字楼区', rule: 'prioOffice', selected: true, forecast: null },
     ]);
     expect(board(state).pickPrompt).toBe(STR.board.pickDistrict);
-    expect(board(state).picker.map((p) => p.district)).toEqual([0, 1]);
+  });
+
+  it('片区策略未开放时，没有可选或可推演的片区', () => {
+    const state = campaignState();
+    unlock(state, 'selectColumn');
+    expect(board(state).picker).toEqual([]);
+  });
+
+  it('各片区推演使用正在看的页签，即使另一套策略已经选了同一片区', () => {
+    const state = splitState();
+    campaignOf(state).ruleSets!.noon.select = 'prioOld';
+    for (const peak of ['noon', 'evening'] as const) {
+      const view = board(state, peak);
+      expect(view.picker.map((choice) => choice.forecast)).toEqual([
+        peak === 'noon' ? null : { kind: 'card', column: 'select', rule: 'prioOld', peak },
+        { kind: 'card', column: 'select', rule: 'prioOffice', peak },
+      ]);
+    }
   });
 
   it('三个编号对应三个片区', () => {
@@ -227,17 +251,14 @@ describe('磁贴排成两列', () => {
     pick: false,
     rule: null,
     wide: false,
-    col: 0,
     forecast: null,
   });
 
-  it('一行两张，先左后右', () => {
-    expect(layoutCards([card('a', null), card('b', null), card('c', null)]).map((c) => [c.col, c.wide])).toEqual([[0, false], [1, false], [0, false]]);
-  });
-
-  it('条件很长的卡占满一行，下一张从新的一行起', () => {
+  it('条件很长的卡占满一行，其余磁贴保留原来的顺序和宽度', () => {
     const long = '写'.repeat(WIDE_LOCK_CHARS + 1);
-    expect(layoutCards([card('a', null), card('b', long), card('c', null), card('d', null)]).map((c) => [c.col, c.wide])).toEqual([[0, false], [0, true], [0, false], [1, false]]);
+    expect(layoutCards([card('a', null), card('b', long), card('c', null), card('d', null)]).map((c) => [c.key, c.wide])).toEqual([
+      ['a', false], ['b', true], ['c', false], ['d', false],
+    ]);
   });
 
   it('条件正好是上限的字数不算长', () => {
@@ -248,16 +269,14 @@ describe('磁贴排成两列', () => {
     const state = campaignState();
     unlock(state, 'selectColumn');
     const view = board(state);
-    expect(cardOf(view, 'fifo')).toMatchObject({ col: 0, wide: false });
-    expect(cardOf(view, 'deadline')).toMatchObject({ col: 1, wide: false });
-    expect(cardOf(view, 'roundtrip')).toMatchObject({ col: 0, wide: false });
-    expect(cardOf(view, PRIO_KEY)).toMatchObject({ col: 1, wide: false });
+    expect(view.columns[0]?.cards.map((c) => [c.key, c.wide])).toEqual([
+      ['fifo', false], ['deadline', false], ['roundtrip', false], [PRIO_KEY, false],
+    ]);
   });
 
   it('开放之后{片区}优先是普通的一张，排在短程优先右边', () => {
     const view = board(unlockAll(campaignState()));
-    expect(cardOf(view, 'roundtrip').col).toBe(0);
-    expect(cardOf(view, PRIO_KEY)).toMatchObject({ col: 1, wide: false });
+    expect(view.columns[0]?.cards.slice(-2).map((c) => [c.key, c.wide])).toEqual([['roundtrip', false], [PRIO_KEY, false]]);
   });
 });
 
@@ -421,7 +440,7 @@ describe('点一张卡发的命令只带这一栏', () => {
   it('选「{片区}优先」：发的是那个片区的规则编号', () => {
     const state = unlockAll(campaignState());
     campaignOf(state).districts[1]!.open = true;
-    const choice = pickerChoices(state, state.rules.select).find((c) => c.district === 1)!;
+    const choice = pickerChoices(state, state.rules.select, null).find((c) => c.district === 1)!;
     expect(applyCommand(state, ruleCommand('select', choice.rule, null)).ok).toBe(true);
     expect(state.rules.select).toBe('prioOffice');
   });

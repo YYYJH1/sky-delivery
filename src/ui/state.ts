@@ -3,12 +3,21 @@
 // 游戏状态算出来的界面数据（uiData）也放在这里，由 game.ts 每秒最多更新十次。
 // 部件的点击通过 actions 交给 game.ts 去做，部件自己不碰游戏状态，也不引用核心。
 import { signal } from '@preact/signals';
+import type { ChallengeId, ChallengeView, RoofForecastResult } from '../app/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
 import type { RuleId } from '../content/strings.zh.ts';
 import type { BoardCard } from './board.ts';
-import type { ForecastOption, ForecastSheetState } from './forecast.ts';
+import type { ChallengeRecords } from './challenge-mode.ts';
+import type { BusinessCommand } from './business.ts';
+import type { ProcurementCommand } from './procurement.ts';
+import type { ForecastPlan, ForecastSheetState } from './forecast.ts';
 import { CARD_HEIGHT } from './map-layout.ts';
 import type { PlacedRoofLabel } from './map-layout.ts';
+import type { BuildKind } from './roofs.ts';
 import type { PeakKey } from './schedule.ts';
+import type { ServiceCommand } from './service.ts';
+import type { DispatchUiCommand } from './dispatcher.ts';
+import type { NeighborhoodCommand } from './neighborhood.ts';
 import type { UpgradeItem } from './tags.ts';
 import type { UiData } from './view-model.ts';
 
@@ -75,8 +84,25 @@ export const run = signal<{ readonly paused: boolean; readonly speed: Speed }>({
 export const selected = signal<number | null>(null);
 export const anchor = signal<StationAnchor | null>(null);
 export const buildMode = signal(false);
+export const buildKind = signal<BuildKind>('buildStation');
+export const buildDistrict = signal<number | null>(null);
+export const roofForecast = signal<'running' | readonly RoofForecastResult[] | null>(null);
 export const upgradesOpen = signal(false);
+export const businessOpen = signal(false);
+export const businessTab = signal<number | null>(null);
+export const procurementOpen = signal(false);
+export const serviceOpen = signal(false);
+export const dispatcherOpen = signal(false);
+export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
+export const challengePanel = signal<(ChallengeView & {
+  readonly stations: number;
+  readonly drones: number;
+  readonly mealOrdinaryPending: number | null;
+}) | null>(null);
+export const challengeAvailable = signal(false);
+export const challengeRecords = signal<ChallengeRecords>({});
+export const cityTravel = signal<{ readonly current: CityId; readonly waterTownReached: boolean }>({ current: 'original', waterTownReached: false });
 export const toast = signal<ToastInfo | null>(null);
 export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_HEIGHT));
 /** 同一个浏览器里已经有别的页面在运行，这个页面停止。 */
@@ -98,7 +124,7 @@ export const pickingDistrict = signal(false);
 /** 片区纸条显示哪个片区，不是已开通的片区时由 view-model 换成编号最小的已开通片区。 */
 export const noteDistrict = signal(0);
 export const summaryPhase = signal<SummaryPhase>('closed');
-/** 日结小票开着：游戏暂停，点「继续」才接着走。 */
+/** 日结小票开着。游戏照常运行，点「继续」收起小票。 */
 export const dayEndOpen = signal(false);
 /** 结局的提示开着，点一下收起，游戏照常运行。 */
 export const endingOpen = signal(false);
@@ -120,16 +146,35 @@ export const tooltip = signal<TooltipInfo | null>(null);
 
 /** 部件的点击要做的事，由 game.ts 在启动时填上。 */
 export interface Actions {
-  clickBuild(): void;
+  clickBuild(kind?: BuildKind, district?: number | null): void;
+  clickRoofForecast(): void;
   clickAddBay(): void;
   clickAddDrone(): void;
   clickUpgrades(): void;
+  hireMechanic(): void;
+  clickBusiness(): void;
+  clickProcurement(): void;
+  clickService(): void;
+  clickDispatcher(): void;
+  runDispatcher(command: DispatchUiCommand): void;
+  runNeighborhood(command: NeighborhoodCommand): void;
+  openMiniWindow(): void;
+  claimService(command: ServiceCommand): void;
+  runProcurement(command: ProcurementCommand): void;
+  runBusiness(command: BusinessCommand): void;
   clickUpgrade(item: UpgradeItem): void;
   clickRefund(): void;
   togglePause(): void;
   setSpeed(speed: Speed): void;
   openMenu(): void;
   closeMenu(): void;
+  openChallenge(id: ChallengeId): void;
+  startChallenge(): void;
+  planChallenge(peak: PeakKey): void;
+  prioritizeChallengeMeal(batchNumber: 1 | 2): void;
+  retryChallenge(): void;
+  nextChallenge(): void;
+  returnFromChallenge(): void;
   exportSave(): void;
   /** 点菜单里的导入存档：展开或收起粘贴导出码的文本框。 */
   toggleImport(): void;
@@ -137,16 +182,18 @@ export interface Actions {
   toggleSound(): void;
   /** 玩家把导出码粘贴进了文本框：读进来，成为现在的存档，页面重新载入。读不出来时提示，现在的存档不受影响。 */
   importSave(code: string): void;
+  switchCity(city: CityId): void;
   quit(): void;
   /** 点调度台的标题：收起和展开。 */
   clickBoard(): void;
   /** 点调度台上的一张卡：换卡，或者要先选片区时打开选片区。 */
   clickCard(card: BoardCard): void;
-  /** 选片区时点了一个片区，换成这个片区的「先送」。 */
-  clickPickDistrict(rule: RuleId): void;
+  /** 把当前页签的调度策略改为所选片区优先。 */
+  clickPickDistrict(rule: RuleId, peak: PeakKey | null): void;
   clickBoardTab(peak: PeakKey): void;
   /** 点片区纸条上的片区名：换看下一个已开通的片区。 */
   clickNoteName(): void;
+  clickCampusStation(): void;
   clickOpenDistrict(district: number): void;
   /** 点便签：标成已读，下一张才贴出来。 */
   clickTip(): void;
@@ -155,9 +202,13 @@ export interface Actions {
   clickSummaryContinue(): void;
   clickSummaryBoard(): void;
   clickDayEndContinue(): void;
+  clickDayEndInspectOffice(): void;
   clickEnding(): void;
+  clickEndingBreakfast(): void;
   /** 点「推演」：推演这个选项。host 是按钮所在的物件（改装单、站点小卡、调度台的 data-part），推演单贴在它旁边。推演进行中不响应，次数用完时提示。 */
-  clickForecast(option: ForecastOption, host: string | null): void;
+  clickForecast(option: ForecastPlan, host: string | null): void;
+  /** 采用推演单上的策略。 */
+  applyForecast(id: number): void;
   /** 关掉推演单。推演还在算时取消它，不扣次数。 */
   closeForecast(): void;
 }
@@ -166,32 +217,56 @@ const none = (): void => undefined;
 
 export const actions: Actions = {
   clickBuild: none,
+  clickRoofForecast: none,
   clickAddBay: none,
   clickAddDrone: none,
   clickUpgrades: none,
+  hireMechanic: none,
+  clickBusiness: none,
+  clickProcurement: none,
+  clickService: none,
+  clickDispatcher: none,
+  runDispatcher: none,
+  runNeighborhood: none,
+  openMiniWindow: none,
+  claimService: none,
+  runProcurement: none,
+  runBusiness: none,
   clickUpgrade: none,
   clickRefund: none,
   togglePause: none,
   setSpeed: none,
   openMenu: none,
   closeMenu: none,
+  openChallenge: none,
+  startChallenge: none,
+  planChallenge: none,
+  prioritizeChallengeMeal: none,
+  retryChallenge: none,
+  nextChallenge: none,
+  returnFromChallenge: none,
   exportSave: none,
   toggleImport: none,
   toggleSound: none,
   importSave: none,
+  switchCity: none,
   quit: none,
   clickBoard: none,
   clickCard: none,
   clickPickDistrict: none,
   clickBoardTab: none,
   clickNoteName: none,
+  clickCampusStation: none,
   clickOpenDistrict: none,
   clickTip: none,
   clickSummary: none,
   clickSummaryContinue: none,
   clickSummaryBoard: none,
   clickDayEndContinue: none,
+  clickDayEndInspectOffice: none,
   clickEnding: none,
+  clickEndingBreakfast: none,
   clickForecast: none,
+  applyForecast: none,
   closeForecast: none,
 };

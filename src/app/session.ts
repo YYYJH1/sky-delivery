@@ -33,6 +33,8 @@ export interface SessionOptions {
   store: KeyValueStore;
   host: SessionHost;
   loop?: LoopOptions;
+  /** 调度挑战在内存中运行。 */
+  autosave?: boolean;
   /** 每隔多少步自动保存一次，默认 AUTOSAVE_INTERVAL_STEPS。 */
   intervalSteps?: number;
   /** 玩家做了改变状态的操作之后，过多久（墙上时间，毫秒）保存，默认 CHANGE_SAVE_DELAY_MS。 */
@@ -86,6 +88,7 @@ export function createSession(options: SessionOptions): Session {
   const pending = new Set<Promise<void>>();
 
   function markChanged(): void {
+    if (options.autosave === false) return;
     dirty = true;
     changeFresh = true;
   }
@@ -117,6 +120,7 @@ export function createSession(options: SessionOptions): Session {
   }
 
   function check(wallMs: number, events: { hidden?: boolean; closing?: boolean }): void {
+    if (options.autosave === false) return;
     const step = host.state().step;
     const changed = unsaved || step !== lastAttemptStep || dirty;
     if (changeFresh) {

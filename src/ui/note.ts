@@ -2,10 +2,11 @@
 // 核心的 districtNote 给出数据，并用 kind 指明用哪一条，这里按 kind 去词表取句子，填上参数。
 // 界面每秒最多算十次，每次只算当前显示的那一个片区，districtNote 不是每帧调用的。
 // 纯函数，不碰 DOM 和状态。
+import type { CityId } from '../content/cities_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
 import { STR, districtName, fmt, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { districtNote } from '../core/index.ts';
+import { districtNote, isUnlocked, openingPhase } from '../core/index.ts';
 import type { DistrictNote, NoteKind, SimState } from '../core/index.ts';
 
 /** 星的个数，片区纸条上画五颗。 */
@@ -18,6 +19,11 @@ const STAR_OFF = '☆';
 export function starsText(star: number): string {
   const on = Math.min(STAR_COUNT, Math.max(0, Math.floor(star)));
   return STAR_ON.repeat(on) + STAR_OFF.repeat(STAR_COUNT - on);
+}
+
+export interface CampusFleetView {
+  readonly text: string;
+  readonly action: { readonly kind: 'roof' } | { readonly kind: 'station'; readonly station: number } | null;
 }
 
 export interface NoteView {
@@ -33,6 +39,9 @@ export interface NoteView {
   readonly rest: string;
   /** 补充：距离保住星级的余量，和距离升星还差几单。没有可写的时候为 null。 */
   readonly extra: string | null;
+  readonly opening: string | null;
+  readonly padRoofs: boolean;
+  readonly campusFleet: CampusFleetView | null;
 }
 
 function need<T>(value: T | null, name: string): T {
@@ -46,8 +55,8 @@ function shown(pct: number | null): number {
 }
 
 /** 一个片区纸条的整句。二星的准时率线、订单的下限都取自内容表，不写在这里。 */
-export function noteText(note: DistrictNote): string {
-  const district = districtName(note.district as DistrictIndex);
+export function noteText(note: DistrictNote, city?: CityId): string {
+  const district = districtName(note.district as DistrictIndex, city);
   const onTime = shown(note.onTimePct);
   const cancelRate = shown(note.cancelPct);
   switch (note.kind) {
@@ -102,10 +111,11 @@ export function noteExtra(note: DistrictNote): string | null {
 }
 
 /** 某个片区现在的片区纸条。 */
-export function noteView(state: SimState, district: number): NoteView {
+export function noteView(state: SimState, district: number, canPlotPad = false, campusFleet: CampusFleetView | null = null): NoteView {
   const note = districtNote(state, district);
-  const text = noteText(note);
-  const name = districtName(district as DistrictIndex);
+  const text = noteText(note, state.config.city);
+  const name = districtName(district as DistrictIndex, state.config.city);
+  const phase = district === 2 && state.config.city !== 'waterTown' ? openingPhase(state, district) : null;
   return {
     district,
     name,
@@ -115,6 +125,9 @@ export function noteView(state: SimState, district: number): NoteView {
     text,
     rest: text.startsWith(name) ? text.slice(name.length) : text,
     extra: noteExtra(note),
+    opening: phase === null ? null : fmt(STR.hud.districtNote.campusOpening, { day: phase.day, percent: Math.round(100 * phase.multiplier) }),
+    padRoofs: canPlotPad && district === 1 && state.config.city !== 'waterTown' && note.star === 3 && !isUnlocked(state, 'showCampus'),
+    campusFleet,
   };
 }
 

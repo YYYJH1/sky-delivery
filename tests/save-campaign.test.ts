@@ -9,7 +9,7 @@ import { CONTENT_VERSION as tableVersionConst } from '../src/content/version.ts'
 
 // 旧存档样本是在内容版本 3 时写的。现在的内容版本可能更高，按数字比较，不按字面量类型
 const tableVersion: number = tableVersionConst;
-import { DAY_STEPS, advance, applyCommand, createState, hashState, isUnlocked, settleAway, step } from '../src/core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, advance, applyCommand, createBusinessRng, createFleetEquipment, createState, dayOf, hashState, isUnlocked, orderById, settleAway, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import {
   CONTENT_VERSION,
@@ -206,6 +206,9 @@ describe('校验：经营模式的字段表', () => {
     ['state.campaign.forecast', 'none', 'schema'],
     ['state.campaign.forecast.charges', 1.5, 'schema'],
     ['state.campaign.forecast.charges', -1, 'schema'],
+    ['state.campaign.business.lines[0].maxTier', 1_000_000, 'schema'],
+    ['state.equipment.speedFactor', 999, 'schema'],
+    ['state.equipment.handlingFactor', 0, 'schema'],
     ['state.campaign.forecast.charges', null, 'non-finite'],
     ['state.campaign.effectWatches', {}, 'schema'],
     ['state.capacity', '2', 'schema'],
@@ -484,9 +487,26 @@ function legacyText(): string {
  * 版本 4 加了 nearestOwned、机队时间和排队的计数 tally（含回站飞行的计数 back）、小结的 fleet、fleetBack 和 stations、日结的 busy，
  * 还有数据员和效果记录：推演次数 forecast、购买的效果跟踪 effectWatches、日结的效果行 effects、开放项 dataClerk。
  * 版本 4 的迁移还把价签已开放而双层货箱没开放的存档补成同一步开放，这一项由 expectMigratedFrom 单独核对。
+ * 版本 5 加了历史偏移量、团餐状态、机队改装和对应的记录字段。
  */
-function withoutAddedFields(state: SimState, from: 1 | 2 | 3): SimState {
-  const copy = structuredClone(state) as unknown as { campaign: Record<string, any> };
+function withoutAddedFields(state: SimState, from: 1 | 2 | 3 | 4): SimState {
+  const copy = structuredClone(state) as unknown as Record<string, any>;
+  delete copy.orderBase;
+  delete copy.secondBase;
+  delete copy.equipment;
+  delete copy.procurement;
+  delete copy.config.keepHistory;
+  delete copy.rng.business;
+  for (const order of copy.orders) delete order.line;
+  delete copy.campaign.business;
+  delete copy.campaign.progress;
+  for (const day of copy.campaign.days) delete day.business;
+  if (copy.campaign.tally?.peak !== undefined) delete copy.campaign.tally.peak.handlingSteps;
+  for (const peak of copy.campaign.peaks) {
+    delete peak.roadSeconds;
+    delete peak.handlingSeconds;
+  }
+  if (from >= 4) return copy as unknown as SimState;
   const campaign = copy.campaign;
   if (from < 2) delete campaign.away;
   if (from < 3) {
@@ -528,7 +548,23 @@ function withoutAddedFields(state: SimState, from: 1 | 2 | 3): SimState {
  * 样本里价签已开放而双层货箱没开放时，迁移把它补成价签开放的那一步。from 是样本的存档版本。
  * 数据员和效果记录的默认值也在这里核对：数据员的开放步是价签的开放步（价签没开放是 -1），推演次数 0，效果跟踪空，日结的效果行空。
  */
-function expectMigratedFrom(migrated: SimState, original: SimState, from: 1 | 2 | 3): void {
+function expectMigratedFrom(migrated: SimState, original: SimState, from: 1 | 2 | 3 | 4): void {
+  // 版本 5 的新字段：第一张订单的编号、按秒记的表的起点都是 0，不保留全部历史的开关是 false。迁移不移出任何订单
+  expect([migrated.orderBase, migrated.secondBase, migrated.config.keepHistory]).toEqual([0, 0, false]);
+  expect(migrated.orders.map((o) => o.id)).toEqual(migrated.orders.map((_, i) => i));
+  expect(migrated.orders.every((o) => o.line === -1)).toBe(true);
+  expect(migrated.equipment).toEqual(createFleetEquipment());
+  expect(migrated.rng.business).toEqual(createBusinessRng(migrated.config.seed));
+  expect(campaignOf(migrated).business.lines[GROUP_MEAL_LINE]).toMatchObject({
+    phase: 'locked',
+    openDay: campaignOf(migrated).stations.length < 2 ? null : dayOf(migrated.step) + 1,
+  });
+  expect(campaignOf(migrated).days.every((day) => day.business.length === 0)).toBe(true);
+  if (from === 4) {
+    // 拿掉版本 5 的新增字段之后与原样本逐字段相同
+    expect(withoutAddedFields(migrated, from)).toEqual(original);
+    return;
+  }
   const added = campaignOf(migrated);
   const opened = campaignOf(original).unlocks.priceTags;
   expect(added.unlocks.dataClerk).toBe(opened >= 0 ? opened : -1);
@@ -969,7 +1005,7 @@ describe('旧格式的存档（版本 3）', () => {
     for (const peak of campaign.peaks) expect([peak.fleet, peak.fleetBack, peak.stations]).toEqual([null, null, []]);
     for (const day of campaign.days) expect(day.busy).toBeNull();
     expect(campaign.tally).toEqual({
-      peak: { steps: 0, fleet: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], back: [0, 0], takeoffWait: [0, 0], queue: [0, 0], sorties: [0, 0] },
+      peak: { steps: 0, fleet: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], back: [0, 0], takeoffWait: [0, 0], queue: [0, 0], sorties: [0, 0], handlingSteps: 0 },
       day: { drones: new Array<number>(24).fill(0), used: new Array<number>(24).fill(0) },
     });
     // 价签开放的那一步，双层货箱和数据员同时开放
@@ -1169,6 +1205,248 @@ describe('旧格式的存档（版本 3）', () => {
     const raw = JSON.parse(await readJson(store, 'main')) as Record<string, any>;
     expect(raw.version).toBe(SAVE_VERSION);
     expect(raw.state.campaign.nearestOwned).toBe(false);
+  });
+});
+
+// ---- 版本 4 的存档 ----
+
+/**
+ * v0.3.0 写出的一份经营模式存档（存档版本 4），均衡玩法，订单种子 7，打了十二个游戏日，开着小结对照和效果记录里不购买的副本，
+ * 所以三座站、两套策略、一份还在跟踪的购买（副本记了两个数）和两行效果都有。样本用 v0.3.0 的代码生成，在 fixtures 里，gzip 压缩过。
+ */
+function v4Text(): string {
+  return gunzipSync(readFileSync(join(HERE, 'fixtures', 'save-v4-campaign.json.gz'))).toString('utf8');
+}
+
+/** 版本 4 样本里记着的事实，生成样本的当时从状态里读出来的。 */
+const V4 = {
+  chars: 710_135,
+  step: 43_201,
+  contentVersion: 6,
+  money: 71.4934631299221,
+  spent: 10_583,
+  orders: 1_425,
+  delivered: 1_334,
+  stations: 3,
+  drones: 21,
+  days: 12,
+  peaks: 24,
+  tips: 8,
+  stars: [4, 3, 1],
+  rules: { select: 'prioOffice', zone: 'hybrid', pool: 'any' },
+  seed: 7,
+  savedAt: 1_731_400_000_000,
+};
+
+describe('旧格式的存档（版本 4）', () => {
+  it('样本确实是版本 4 的写法：状态里没有 orderBase 和 secondBase，配置里没有 keepHistory，订单编号等于下标，有一份还在跟踪的购买', () => {
+    const text = v4Text();
+    expect(text).toHaveLength(V4.chars);
+    const raw = JSON.parse(text) as Record<string, any>;
+    expect(raw.version).toBe(4);
+    // 样本是内容版本 6 时写的，之后内容表再改，样本里记的版本不变
+    expect(raw.contentVersion).toBe(V4.contentVersion);
+    expect(raw.savedAt).toBe(V4.savedAt);
+    expect(raw.state.orderBase).toBeUndefined();
+    expect(raw.state.secondBase).toBeUndefined();
+    expect(raw.state.config.keepHistory).toBeUndefined();
+    expect(raw.state.orders).toHaveLength(V4.orders);
+    expect(raw.state.orders.map((o: { id: number }) => o.id)).toEqual(raw.state.orders.map((_: unknown, i: number) => i));
+    const campaign = raw.state.campaign;
+    expect(campaign.nearestOwned).toBe(false);
+    expect(campaign.effectWatches).toHaveLength(1);
+    expect(campaign.effectWatches[0].twins).toHaveLength(2);
+    expect(campaign.days.filter((d: { effects: unknown[] }) => d.effects.length > 0)).toHaveLength(2);
+    expect(campaign.peaks).toHaveLength(V4.peaks);
+  });
+
+  it('能读：先迁移再校验，orderBase 和 secondBase 补成 0，keepHistory 补成 false，已有的值一个没改', () => {
+    const result = parseSave(v4Text());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migratedFrom).toBe(4);
+    expect(result.version).toBe(SAVE_VERSION);
+    expect(result.savedAt).toBe(V4.savedAt);
+    expect(result.contentVersion).toBe(V4.contentVersion);
+    expect(result.contentChanged).toBe(tableVersion !== V4.contentVersion);
+    const state = result.state;
+    const campaign = campaignOf(state);
+    expect(state.step).toBe(V4.step);
+    expect(campaign.money).toBe(V4.money);
+    expect(campaign.spent).toBe(V4.spent);
+    expect(state.orders).toHaveLength(V4.orders);
+    expect(campaign.delivered).toBe(V4.delivered);
+    expect(state.stations).toHaveLength(V4.stations);
+    expect(state.drones).toHaveLength(V4.drones);
+    expect(campaign.days).toHaveLength(V4.days);
+    expect(campaign.peaks).toHaveLength(V4.peaks);
+    expect(campaign.tips).toHaveLength(V4.tips); // 版本 4 的存档里数据员的便签已经在，迁移不再另放
+    expect(campaign.districts.map((d) => d.star)).toEqual(V4.stars);
+    expect(state.rules).toEqual(V4.rules);
+    expect(state.config.seed).toBe(V4.seed);
+    // 新字段的默认值，以及版本 4 的内容原样保留：还在跟踪的购买连同副本记下的数，日结里的效果行
+    expect([state.orderBase, state.secondBase, state.config.keepHistory]).toEqual([0, 0, false]);
+    expect(campaign.effectWatches).toHaveLength(1);
+    expect(campaign.effectWatches[0]?.twins).toHaveLength(2);
+    expect(campaign.days.filter((d) => d.effects.length > 0)).toHaveLength(2);
+    // 迁移只加了字段：把它们拿掉，整个状态与样本里的逐字段相同
+    expectMigratedFrom(state, (JSON.parse(v4Text()) as { state: SimState }).state, 4);
+  });
+
+  it('读档不移出任何东西：订单和按秒记的表的张数、条数都与存进去时相同，第一张订单的编号是 0', () => {
+    const original = (JSON.parse(v4Text()) as { state: SimState }).state;
+    const result = parseSave(v4Text());
+    if (!result.ok) throw new Error('version 4 save should load');
+    const state = result.state;
+    expect(state.orders).toHaveLength(original.orders.length);
+    expect(state.orders[0]?.id).toBe(0);
+    expect(state.orders[state.orders.length - 1]?.id).toBe(V4.orders - 1);
+    expect(orderById(state, 0)).toBe(state.orders[0]);
+    expect(orderById(state, V4.orders - 1)).toBe(state.orders[V4.orders - 1]);
+    expect(orderById(state, V4.orders)).toBeUndefined();
+    expect(state.pending).toEqual(original.pending);
+    expect(state.openQueue).toEqual(original.openQueue);
+    expect(state.stats.landWait.map((row) => row.length)).toEqual(original.stats.landWait.map((row) => row.length));
+    expect(state.stats.early).toEqual(original.stats.early);
+  });
+
+  it('读进来的状态存出去再读回来，状态和哈希都不变，不再经过迁移', () => {
+    const result = parseSave(v4Text());
+    if (!result.ok) throw new Error('version 4 save should load');
+    const again = parseSave(textOf(result.state));
+    expect(again.ok && again.migratedFrom).toBeNull();
+    expect(again.ok && again.state).toEqual(result.state);
+    expect(again.ok && hashState(again.state)).toBe(hashState(result.state));
+  });
+
+  it('团餐上线前写出的格式 5 开发存档也能读，已建第二座站时安排次日试单', () => {
+    const old = JSON.parse(v4Text()) as Record<string, any>;
+    old.version = 5;
+    old.state.orderBase = 0;
+    old.state.secondBase = 0;
+    old.state.config.keepHistory = false;
+    const loaded = parseSave(JSON.stringify(old));
+    if (!loaded.ok) throw new Error(loaded.reason.message);
+    expect(loaded.migratedFrom).toBe(5);
+    expect(campaignOf(loaded.state).business.lines[GROUP_MEAL_LINE]?.openDay).toBe(dayOf(V4.step) + 1);
+    expect(loaded.state.orders.every((order) => order.line === -1)).toBe(true);
+  });
+
+  it('格式 5 的团餐存档只补齐改装字段，团餐进度和已有统计原样保留', () => {
+    const old = JSON.parse(textOf(RICH)) as Record<string, any>;
+    old.contentVersion = 7;
+    delete old.state.equipment;
+    delete old.state.campaign.tally.peak.handlingSteps;
+    for (const peak of old.state.campaign.peaks) {
+      delete peak.roadSeconds;
+      delete peak.handlingSeconds;
+    }
+    const business = structuredClone(old.state.campaign.business);
+    const loaded = parseSave(JSON.stringify(old));
+    if (!loaded.ok) throw new Error(loaded.reason.message);
+    expect(loaded.migratedFrom).toBeNull();
+    expect(loaded.state.equipment).toEqual(createFleetEquipment());
+    expect(campaignOf(loaded.state).business).toEqual(business);
+    expect(campaignOf(loaded.state).tally.peak.handlingSteps).toBe(0);
+    expect(campaignOf(loaded.state).peaks.every((peak) => peak.roadSeconds === null && peak.handlingSeconds === null)).toBe(true);
+  });
+
+  it('机务员和改装等级随存档保留，接着跑的状态完全相同', () => {
+    const state = structuredClone(RICH);
+    campaignOf(state).money = 10_000;
+    must(state, { type: 'hireMechanic' });
+    must(state, { type: 'upgradeFlightSpeed', level: 1 });
+    must(state, { type: 'upgradeHandling', level: 1 });
+    const reopened = parseSave(textOf(state));
+    if (!reopened.ok) throw new Error(reopened.reason.message);
+    expect(reopened.state.equipment).toEqual({ mechanicHired: true, speedFactor: 1.05, handlingFactor: 0.75 });
+    advance(state, DAY_STEPS);
+    advance(reopened.state, DAY_STEPS);
+    expect(reopened.state).toEqual(state);
+  });
+
+  it('从旧档安排试单，团餐下单后保存并接着跑，结果逐步相同', () => {
+    const loaded = parseSave(v4Text());
+    if (!loaded.ok) throw new Error(loaded.reason.message);
+    const state = loaded.state;
+    const trialStep = (dayOf(state.step) + 1) * DAY_STEPS + BUSINESS_V1.lines[GROUP_MEAL_LINE]!.tick;
+    advance(state, trialStep + 1 - state.step);
+    expect(state.orders.filter((order) => order.line === GROUP_MEAL_LINE)).toHaveLength(BUSINESS_V1.trialCount);
+    expect(campaignOf(state).business.lines[GROUP_MEAL_LINE]?.batch?.total).toBe(BUSINESS_V1.trialCount);
+    const reopened = parseSave(textOf(state));
+    if (!reopened.ok) throw new Error(reopened.reason.message);
+    expect(reopened.state).toEqual(state);
+    advance(state, 1600);
+    advance(reopened.state, 1600);
+    expect(reopened.state).toEqual(state);
+  });
+
+  it('迁移过的状态接着玩：照常运行两个游戏日，新订单的编号接在原来最后一张的后面，没有重号，之后的存档照常读', () => {
+    const result = parseSave(v4Text());
+    if (!result.ok) throw new Error('version 4 save should load');
+    const state = result.state;
+    advance(state, 2 * DAY_STEPS);
+    const campaign = campaignOf(state);
+    expect(state.step).toBe(V4.step + 2 * DAY_STEPS);
+    expect(campaign.days.length).toBeGreaterThan(V4.days);
+    expect(campaign.peaks.length).toBeGreaterThan(V4.peaks);
+    expect(state.orderBase + state.orders.length).toBeGreaterThan(V4.orders);
+    expect(state.orders.map((o) => o.id)).toEqual(state.orders.map((_, i) => state.orderBase + i));
+    expect(state.orderBase).toBeGreaterThan(0);
+    expect(state.secondBase).toBeGreaterThan(0);
+    expect(state.config.keepHistory).toBe(false);
+    expect(campaign.delivered).toBeGreaterThan(V4.delivered);
+    const again = parseSave(textOf(state));
+    expect(again.ok && again.migratedFrom).toBeNull();
+    expect(again.ok && again.state).toEqual(state);
+  });
+
+  it('版本 4 的存档内容有毛病，迁移之后照样被拦下', () => {
+    const raw = JSON.parse(v4Text()) as Record<string, any>;
+    delete raw.state.orders;
+    expect(failure(JSON.stringify(raw)).code).toBe('schema');
+    const raw2 = JSON.parse(v4Text()) as Record<string, any>;
+    raw2.state.campaign.money = null;
+    expect(failure(JSON.stringify(raw2)).code).toBe('non-finite');
+    // 迁移只在缺字段时补：版本 4 的存档里已经写了 orderBase 却写坏了，不会被悄悄改成 0
+    const raw3 = JSON.parse(v4Text()) as Record<string, any>;
+    raw3.state.orderBase = -2;
+    expect(failure(JSON.stringify(raw3)).paths).toContain('state.orderBase');
+  });
+
+  it('存储里是版本 4 的 JSON 原文：读档照常读，读进来之后再存成最新的版本，旧文挪进备份一', async () => {
+    const legacy = v4Text();
+    const store = new MemoryStore({ [slotKey('main')]: legacy });
+    const loaded = await loadGame(store, WALL);
+    expect(loaded.status).toBe('ok');
+    expect(loaded.save?.migratedFrom).toBe(4);
+    expect(loaded.save?.fileVersion).toBe(4);
+    const state = loaded.state as SimState;
+    expect([state.orderBase, state.secondBase, state.config.keepHistory]).toEqual([0, 0, false]);
+    const saved = await saveGame(store, state, WALL + 1000);
+    expect(saved.ok).toBe(true);
+    expect(await store.get(slotKey('backup1'))).toBe(legacy);
+    const raw = JSON.parse(await readJson(store, 'main')) as Record<string, any>;
+    expect(raw.version).toBe(SAVE_VERSION);
+    expect(raw.state.orderBase).toBe(0);
+    expect(raw.state.secondBase).toBe(0);
+    expect(raw.state.config.keepHistory).toBe(false);
+    // 再读：主存档是新格式，没有迁移，状态与读进来的相同
+    const again = await loadGame(store, WALL + 2000);
+    expect(again.save?.migratedFrom).toBeNull();
+    expect(again.state && hashState(again.state)).toBe(hashState(state));
+  });
+
+  it('旧版导出的导出码也能导入：里面是版本 4 的 JSON，导入时迁移', async () => {
+    const code = await encodeSaveText(v4Text());
+    const result = await decodeSaveCode(code);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migratedFrom).toBe(4);
+    expect(result.state.step).toBe(V4.step);
+    expect([result.state.orderBase, result.state.secondBase, result.state.config.keepHistory]).toEqual([0, 0, false]);
+    const direct = parseSave(v4Text());
+    expect(direct.ok && hashState(direct.state)).toBe(hashState(result.state));
   });
 });
 

@@ -1,9 +1,10 @@
 // 效果记录里「不购买时」的副本。
-// 起降口升级、双层货箱、就近降落三种购买成功之前，复制一份尚未购买的状态，作为这次购买的副本。
+// 购买改装成功之前，复制一份尚未购买的状态，作为这次购买的副本。
 // 之后主状态每走一步，副本也走一步。玩家的其他命令在主状态里成功之后，也做给每个还在的副本。
 // 主状态和副本在同一步生成同一场高峰的小结之后，用副本的小结记录算出这一场的指标，记进主状态里对应的效果跟踪（核心的 recordTwin）。
 // 日结时核心从跟踪里取副本在同一场的数，写成效果行里「不购买时」的数。
-// 副本由这里持有，不属于游戏状态，不进状态哈希和存档，副本里的模拟不影响主状态。读档之后副本不在，这些跟踪不再记副本的数，也就不再写出效果行。
+// 副本由这里持有，不属于游戏状态，不进状态哈希和存档，副本里的模拟不影响主状态。读档之后副本不在，所以读档时把全部效果跟踪删掉（核心的 dropEffectWatches），
+// 读档之后一行效果记录也不写。
 // 与小结的对照（shadow.ts）一样，复制状态用 structuredClone，在副本上重做命令用核心的 replayOnCopy。
 //
 // 副本是这一局里没有这次购买的世界：
@@ -16,14 +17,18 @@
 // 同时最多 MAX_TWINS 个，超过时丢掉最早的。跟踪被核心删掉（写满行数或过期）之后，对应的副本也丢掉。
 // 副本只读起降排队、每趟单数、回站飞行占比（取自小结记录里的各站一行、准时和超时的单数、机队时间构成），所以推进它用轻量的一步（核心的 stepLight），
 // 不算派单里「提前派出」的比较名单。这些指标与用 step 推进时逐位相同，副本里只有「提前派出」的记录不再更新。createTwins 的 light 选项设为 false 时改用 step。
-import { peakRecord, quoteCommand, recordTwin, replayOnCopy, step, stepLight } from '../core/index.ts';
+import { canTrackEffect, peakRecord, quoteCommand, recordTwin, replayOnCopy, step, stepLight } from '../core/index.ts';
 import type { Command, CommandType, EffectWatch, SimState } from '../core/index.ts';
 
 /** 同时存在的副本最多这么多个。 */
 export const MAX_TWINS = 4;
 
-/** 购买成功时核心会记效果跟踪的三种命令。 */
-const TRACKED: ReadonlySet<CommandType> = new Set<CommandType>(['upgradeGate', 'buyDoubleBox', 'buyNearestLanding']);
+/** 购买成功时核心会记效果跟踪的命令。 */
+const TRACKED: ReadonlySet<CommandType> = new Set<CommandType>([
+  'upgradeGate', 'buyDoubleBox', 'buyNearestLanding', 'upgradeFlightSpeed', 'upgradeHandling',
+  'buildLandingPad',
+  'buyTripleBox',
+]);
 
 /**
  * 一条玩家的命令要不要做给某个副本，做给它时是哪一条。返回 null 表示不做给它。
@@ -35,9 +40,14 @@ export function twinCommand(watch: Pick<EffectWatch, 'kind' | 'station'>, comman
   switch (command.type) {
     case 'readTip':
     case 'useForecast':
+    case 'decorateStation':
       return null;
     case 'upgradeGate':
-      return watch.kind === 'gate' && watch.station === command.station ? null : command;
+      return (watch.kind === 'gate' || watch.kind === 'landingPad') && watch.station === command.station ? null : command;
+    case 'upgradeFlightSpeed':
+      return watch.kind === 'flightSpeed' ? null : command;
+    case 'upgradeHandling':
+      return watch.kind === 'handling' ? null : command;
     case 'setNearestLanding':
       return watch.kind === 'nearest' ? null : command;
     case 'setRules': {
@@ -47,16 +57,41 @@ export function twinCommand(watch: Pick<EffectWatch, 'kind' | 'station'>, comman
       return Object.keys(rest).length === 0 ? null : { ...command, rules: rest };
     }
     case 'buildStation':
-    case 'buyDrone':
-    case 'buyBay':
+    case 'buildLandingPad':
+    case 'hireMechanic':
+    case 'hireProcurement':
+    case 'setProcurementReserve':
+    case 'setProcurementCampusReserve':
+    case 'setProcurementSpecialistReserve':
     case 'buyDoubleBox':
     case 'buyNearestLanding':
     case 'openDistrict':
+    case 'retryBusinessTrial':
+    case 'signBusiness':
+    case 'setBusinessShop':
+    case 'setBusinessTier':
+    case 'setBusinessPaused':
+    case 'hireDispatcher':
+    case 'setDispatchPlan':
+    case 'resumeDispatchPlan':
+    case 'enableRegulars':
+    case 'endBusiness':
+    case 'hireBusinessSpecialist':
+    case 'acceptLargeOrder':
+    case 'claimMilestoneReward':
     case 'prioritizeOrder':
     case 'refundDrone':
+      return command;
+    case 'buyTripleBox':
+      return watch.kind === 'doubleBox' ? null : command;
+    case 'extendStation':
+      return command;
+    case 'setProcurementTarget':
+    case 'buyDrone':
+    case 'buyBay':
     case 'refundBay':
     case 'refundStation':
-      return command;
+      return watch.kind === 'landingPad' && watch.station === command.station ? null : command;
   }
 }
 
@@ -66,6 +101,29 @@ interface Twin {
   readonly watch: EffectWatch;
   /** 不购买的一份：购买之前复制，之后与主状态逐步同推。 */
   readonly state: SimState;
+  readonly omittedDrones: Set<number>;
+}
+
+/** 省去起降点之后保留它的编号，后续站点仍能沿用主局的命令。 */
+function omitPad(copy: SimState, main: SimState, station: number): void {
+  const original = main.stations[station];
+  const details = main.campaign?.stations[station];
+  if (original === undefined || details === undefined || copy.campaign === null) return;
+  copy.stations.push({ ...original, removed: true, bays: 0, occupied: 0, queue: [] });
+  copy.campaign.stations.push(structuredClone(details));
+  copy.stats.landWait.push([]);
+  copy.stats.bayEmpty.push([]);
+  copy.stats.bayTotal.push([]);
+}
+
+/** 省去只为了该起降点购买的无人机，同时保留编号。 */
+function omitPadDrone(twin: Twin, main: SimState): void {
+  const drone = main.drones[main.drones.length - 1];
+  const purchase = drone === undefined ? undefined : main.campaign?.drones[drone.id];
+  if (drone === undefined || purchase === undefined || twin.state.campaign === null) return;
+  twin.state.drones.push({ ...drone, removed: true, station: -1, route: [], onboard: [] });
+  twin.state.campaign.drones.push({ ...purchase });
+  twin.omittedDrones.add(drone.id);
 }
 
 /** 购买之前复制出来的状态，购买成功之后交给 afterCommand 开成副本。 */
@@ -83,7 +141,7 @@ export interface TwinSet {
   copyBefore(main: SimState, command: Command): TwinCopy | null;
   /**
    * 命令在主状态里成功之后调用：先把它做给已有的副本，在副本里失败了就丢掉那个副本，再用 copyBefore 的结果给这次购买开一个新副本。
-   * 多于 MAX_TWINS 个时丢掉最早的。购买前没有数的跟踪（购买之后的第一次日结就会删掉，写不出一行）不开副本。
+   * 多于 MAX_TWINS 个时丢掉最早的。没有足够信息确定统计时段的跟踪不开副本。
    */
   afterCommand(main: SimState, command: Command, copy: TwinCopy | null): void;
   /** 主状态推进一步之前调用：丢掉和主状态不在同一步的副本（主状态被会话层之外的代码推进过）。 */
@@ -118,6 +176,8 @@ export function createTwins(options: TwinsOptions = {}): TwinSet {
   /** 把命令做给一个副本，返回这个副本还能不能用。 */
   function forward(twin: Twin, main: SimState, command: Command): boolean {
     const mine = twinCommand(twin.watch, command);
+    if (mine === null && command.type === 'buyDrone') omitPadDrone(twin, main);
+    if (command.type === 'refundDrone' && twin.omittedDrones.has(command.drone)) return true;
     if (mine === null || replayOnCopy(twin.state, main, mine)) return true;
     // 点击订单插队：这张订单在副本里可能已经派出，失败了不算副本和主状态对不上
     return mine.type === 'prioritizeOrder';
@@ -136,8 +196,9 @@ export function createTwins(options: TwinsOptions = {}): TwinSet {
       const watches = main.campaign?.effectWatches ?? [];
       if (copy === null || watches.length !== copy.watches + 1) return;
       const watch = watches[watches.length - 1] as EffectWatch;
-      if (watch.before === null) return;
-      twins.push({ watch, state: copy.state });
+      if (!canTrackEffect(watch)) return;
+      if (watch.kind === 'landingPad' && watch.station !== null) omitPad(copy.state, main, watch.station);
+      twins.push({ watch, state: copy.state, omittedDrones: new Set() });
       if (twins.length > MAX_TWINS) twins = twins.slice(twins.length - MAX_TWINS);
     },
 

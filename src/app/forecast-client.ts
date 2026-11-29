@@ -6,10 +6,10 @@
 //
 // 这个文件里的 new Worker(new URL('./forecast-worker.ts', import.meta.url), { type: 'module' }) 是 Vite 认的写法，构建时把线程的代码打成单独的文件。
 // 为了在没有 DOM 类型的配置下也能通过类型检查，Worker 在这里用结构类型声明，运行时取的是全局的 Worker。
-import type { Command, SimState } from '../core/index.ts';
+import type { SimState } from '../core/index.ts';
 import { hardwareThreads } from './browser.ts';
 import { DEFAULT_SEQUENCES, mergeForecast } from './forecast.ts';
-import type { ForecastParams, ForecastPart, ForecastResult, ForecastUnavailable } from './forecast.ts';
+import type { ForecastAction, ForecastParams, ForecastPart, ForecastResult, ForecastUnavailable } from './forecast.ts';
 import type { ForecastReply, ForecastRequest } from './forecast-worker.ts';
 
 /** 并行的线程数上限。 */
@@ -57,7 +57,7 @@ export interface ForecastHandle {
 
 export interface ForecastClient {
   /** 开始一次推演，取消还没出结果的上一次。序列数和盐见 ForecastParams，缺省取默认值。 */
-  request(state: SimState, option: Command, params?: Pick<ForecastParams, 'sequences' | 'salt'>): ForecastHandle;
+  request(state: SimState, option: ForecastAction, params?: Pick<ForecastParams, 'sequences' | 'salt'>): ForecastHandle;
   /** 取消现在跑着的推演，没有则什么也不做。 */
   cancel(): void;
   /** 关掉全部后台线程，取消现在跑着的推演。之后再请求会重新创建线程。 */
@@ -197,7 +197,7 @@ export function createForecastClient(options: ForecastClientOptions = {}): Forec
 let shared: ForecastClient | null = null;
 
 /** 界面用的入口：共用一个客户端，同一时刻只跑一个推演。 */
-export function requestForecast(state: SimState, option: Command, params?: Pick<ForecastParams, 'sequences' | 'salt'>): ForecastHandle {
+export function requestForecast(state: SimState, option: ForecastAction, params?: Pick<ForecastParams, 'sequences' | 'salt'>): ForecastHandle {
   shared ??= createForecastClient();
   return shared.request(state, option, params);
 }

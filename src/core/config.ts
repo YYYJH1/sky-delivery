@@ -1,4 +1,5 @@
 // 配置：默认值、合并与检查。
+import { isCityId } from './cities.ts';
 import { DEFAULT_CHARGE_TIME, DEFAULT_GATE_INTERVAL } from './constants.ts';
 import type { GameMode, LayoutId, ReturnRule, RuleSet, ScenarioId, SimConfig } from './types.ts';
 
@@ -25,6 +26,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   orderEndStep: null,
   mode: 'sandbox',
   returnRule: 'home',
+  keepHistory: false,
 };
 
 export type ConfigOverrides = Partial<Omit<SimConfig, 'rules'>> & { rules?: Partial<RuleSet> };
@@ -38,6 +40,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     rules: { ...DEFAULT_CONFIG.rules, ...rules },
   };
   validateConfig(config);
+  if (config.city === undefined || config.city === 'original') delete config.city;
   return config;
 }
 
@@ -51,6 +54,7 @@ export function validateConfig(config: SimConfig): void {
   if (!SCENARIOS.includes(config.scenario)) throw new RangeError(`unknown scenario ${config.scenario}`);
   if (!LAYOUTS.includes(config.layout)) throw new RangeError(`unknown layout ${config.layout}`);
   if (!MODES.includes(config.mode)) throw new RangeError(`unknown mode ${String(config.mode)}`);
+  if (config.city !== undefined && (!isCityId(config.city) || config.mode !== 'campaign')) throw new RangeError(`invalid campaign city ${String(config.city)}`);
   if (!RETURN_RULES.includes(config.returnRule)) throw new RangeError(`unknown return rule ${String(config.returnRule)}`);
   if (config.scenario === 'oldStreet' && config.layout !== 'default' && config.layout !== 'single') {
     throw new RangeError('the old-street-only scenario has a single station: layout must be default or single');
@@ -62,6 +66,7 @@ export function validateConfig(config: SimConfig): void {
   requireInt('capacity', config.capacity, 1);
   if (typeof config.constantRate !== 'boolean') throw new RangeError('constantRate must be true or false');
   if (typeof config.noonDestinations !== 'boolean') throw new RangeError('noonDestinations must be true or false');
+  if (typeof config.keepHistory !== 'boolean') throw new RangeError('keepHistory must be true or false');
   if (!(config.peakRate >= 0) || !Number.isFinite(config.peakRate)) throw new RangeError('peakRate must be a finite number >= 0');
   if (!(config.gateInterval >= 0.1)) throw new RangeError('gateInterval must be at least 0.1 seconds');
   if (!(config.chargeTime > 0)) throw new RangeError('chargeTime must be positive');

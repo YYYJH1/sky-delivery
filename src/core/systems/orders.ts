@@ -1,4 +1,4 @@
-// 订单：按步产生和创建。
+// 订单：按步产生和创建，按编号取订单。
 import {
   AMOUNT_BASE,
   AMOUNT_PER_DISTANCE,
@@ -67,6 +67,8 @@ export interface OrderSpec {
   portion: number;
   prepSteps: number; // 出餐需要的步数
   tOrder?: number; // 缺省为当前步
+  line?: number; // 缺省为普通订单
+  amountMultiplier?: number;
 }
 
 /** 离 (x, y) 最近的、还在使用的站。距离相同取编号小的。 */
@@ -84,7 +86,15 @@ export function nearestStation(state: SimState, x: number, y: number): number {
   return best;
 }
 
-/** 创建一张订单，放进待派队列和退单检查队列。 */
+/**
+ * 按编号取订单。编号不一定等于订单在 state.orders 里的下标：数组第一张订单的编号是 state.orderBase，
+ * 编号为 id 的订单在 state.orders[id - state.orderBase]。编号不在数组里（还没有出现，或者已经移出）时返回 undefined。
+ */
+export function orderById(state: SimState, id: number): Order | undefined {
+  return state.orders[id - state.orderBase];
+}
+
+/** 创建一张订单，放进待派队列和退单检查队列。编号是 state.orderBase 加上数组里已有的张数，所以编号始终唯一，按下单的先后递增。 */
 export function addOrder(state: SimState, spec: OrderSpec): Order {
   const merchant = state.world.merchants[spec.merchant];
   const building = state.world.buildings[spec.building];
@@ -92,14 +102,15 @@ export function addOrder(state: SimState, spec: OrderSpec): Order {
   const tOrder = spec.tOrder ?? state.step;
   const dMB = dist(merchant.x, merchant.y, building.x, building.y);
   const order: Order = {
-    id: state.orders.length,
+    id: state.orderBase + state.orders.length,
+    line: spec.line ?? -1,
     tOrder,
     merchant: spec.merchant,
     building: spec.building,
     district: building.district,
     portion: spec.portion,
     units: 0,
-    amount: (AMOUNT_BASE + AMOUNT_PER_DISTANCE * dMB) * (spec.portion === 2 ? BIG_ORDER_MULTIPLIER : 1),
+    amount: (AMOUNT_BASE + AMOUNT_PER_DISTANCE * dMB) * (spec.portion === 2 ? BIG_ORDER_MULTIPLIER : 1) * (spec.amountMultiplier ?? 1),
     dMB,
     prepDone: tOrder + spec.prepSteps,
     home: nearestStation(state, merchant.x, merchant.y),

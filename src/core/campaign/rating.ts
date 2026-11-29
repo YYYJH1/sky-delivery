@@ -3,7 +3,8 @@
 // 比较用整数算：准时率不小于 N% 写成 100 × 准时数 不小于 N × 有结果数，不用小数，边界上不会有舍入误差。
 // 显示用的百分数一律下取整：显示的数字达到要求线，真实的比率一定也达到，不会出现「59.6% 显示成 60%」的矛盾。
 import { STARS_V1 } from '../../content/stars_v1.ts';
-import { DAY_STEPS, PROMISE_STEPS } from '../constants.ts';
+import { DAY_STEPS } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
 import type { DayLineKind, Order, SimState } from '../types.ts';
 import type { StarRuleV1 } from '../../content/table_types.ts';
 
@@ -42,7 +43,7 @@ export function tallyResults(state: SimState, from: number, to: number): ResultC
     const c = out[o.district] as ResultCounts;
     c.n += 1;
     if (o.tDeliver < 0) c.cancelled += 1;
-    else if (o.tDeliver - o.tOrder <= PROMISE_STEPS) c.onTime += 1;
+    else if (o.tDeliver - o.tOrder <= orderPromiseSteps(o)) c.onTime += 1;
     else c.late += 1;
   }
   return out;

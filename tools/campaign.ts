@@ -13,7 +13,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { DAY_STEPS, PROMISE_STEPS, UNLOCK_KEYS, applyCommand, createState, makeConfig, quoteCommand, step } from '../src/core/index.ts';
+import { DAY_STEPS, PROMISE_STEPS, UNLOCK_KEYS, applyCommand, createState, makeConfig, orderById, quoteCommand, step } from '../src/core/index.ts';
 import type { Command, CommandResult, ConfigOverrides, DayRecord, PeakRecord, PriceKind, SimState } from '../src/core/index.ts';
 import { fixed, formatTable, jsonReplacer, parseSeeds } from './headless-lib.ts';
 
@@ -209,7 +209,8 @@ function buildReport(final: SimState, days: number): DayReport[] {
 
 /** 从开局运行若干游戏日。clickDelay 是开局订单出现之后脚本隔多少步点击。 */
 export function runCampaign(overrides: ConfigOverrides, days: number, commands: readonly ScheduledCommand[], clickDelay: number): { state: SimState; run: SeedRun } {
-  const state = createState({ ...overrides, mode: 'campaign' });
+  // 结束后用完整历史重算每天的订单和开局的五张订单。
+  const state = createState({ ...overrides, mode: 'campaign', keepHistory: true });
   const log: CommandLog[] = [];
   const balances: number[] = [];
   const stationsAt: StationRow[][] = [];
@@ -250,7 +251,7 @@ export function runCampaign(overrides: ConfigOverrides, days: number, commands: 
     const campaign = state.campaign;
     if (campaign !== null && !campaign.opening.done) {
       for (const id of campaign.opening.orders) {
-        const order = state.orders[id];
+        const order = orderById(state, id);
         if (order !== undefined && order.manualAt < 0 && state.step >= order.tOrder + clickDelay) {
           applyCommand(state, { type: 'prioritizeOrder', order: id });
         }
@@ -266,8 +267,8 @@ export function runCampaign(overrides: ConfigOverrides, days: number, commands: 
   }
   const campaign = state.campaign;
   const opening = {
-    orderSteps: (campaign?.opening.orders ?? []).map((id) => (state.orders[id] as { tOrder: number }).tOrder),
-    deliveredSteps: (campaign?.opening.orders ?? []).map((id) => (state.orders[id] as { tDeliver: number }).tDeliver),
+    orderSteps: (campaign?.opening.orders ?? []).map((id) => orderById(state, id)!.tOrder),
+    deliveredSteps: (campaign?.opening.orders ?? []).map((id) => orderById(state, id)!.tDeliver),
     doneStep,
   };
   const rows: DayRow[] = Array.from({ length: days }, (_, d) => ({

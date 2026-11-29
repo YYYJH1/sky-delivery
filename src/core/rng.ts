@@ -25,6 +25,11 @@ export function createRng(seed: number): RngState {
   return r;
 }
 
+/** 业务单独使用一条由开局种子派生的序列。 */
+export function createBusinessRng(seed: number): RngState {
+  return createRng(seed + 200000);
+}
+
 /** 下一个 32 位无符号整数。 */
 export function nextU32(r: RngState): number {
   const t = (((r.a + r.b) | 0) + r.d) | 0;

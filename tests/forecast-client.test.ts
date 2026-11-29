@@ -1,15 +1,16 @@
 // 推演的后台线程和给界面用的接口：用假的线程在线程之外驱动，核对消息格式、分段合成、取消和顶替、出错。
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { forecast, forecastPartRuns, mergeForecast } from '../src/app/index.ts';
+import { advanceTo, forecast, forecastEndStep, forecastPartRuns, mergeForecast, openCopy, sequenceSeed } from '../src/app/index.ts';
 import type { ForecastDone, ForecastResult } from '../src/app/index.ts';
 import { hardwareThreads, workerEnv } from '../src/app/browser.ts';
 import { ForecastCancelled, MAX_FORECAST_WORKERS, createForecastClient, defaultWorkerCount, splitRange, workerCountFor } from '../src/app/forecast-client.ts';
 import type { WorkerLike } from '../src/app/forecast-client.ts';
 import { createForecastHost } from '../src/app/forecast-worker.ts';
 import type { ForecastReply, ForecastRequest, ForecastRunRequest } from '../src/app/forecast-worker.ts';
+import { FORECAST_V1, applyCommand } from '../src/core/index.ts';
 import type { Command, SimState } from '../src/core/index.ts';
 import { playGame } from '../tools/autoplay-lib.ts';
-import { campaignOf } from './campaign-helpers.ts';
+import { campaignOf, quietState } from './campaign-helpers.ts';
 
 let state: SimState;
 const BOX: Command = { type: 'buyDoubleBox' };
@@ -69,12 +70,12 @@ const done = (r: ForecastResult): ForecastDone => {
 
 describe('分段', () => {
   it('把序列编号分成连续的、长度相差不超过 1 的几段', () => {
-    expect(splitRange(16, 4)).toEqual([{ from: 0, to: 4 }, { from: 4, to: 8 }, { from: 8, to: 12 }, { from: 12, to: 16 }]);
-    expect(splitRange(16, 3)).toEqual([{ from: 0, to: 6 }, { from: 6, to: 11 }, { from: 11, to: 16 }]);
+    expect(splitRange(32, 4)).toEqual([{ from: 0, to: 8 }, { from: 8, to: 16 }, { from: 16, to: 24 }, { from: 24, to: 32 }]);
+    expect(splitRange(32, 3)).toEqual([{ from: 0, to: 11 }, { from: 11, to: 22 }, { from: 22, to: 32 }]);
     expect(splitRange(3, 4)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 3 }]);
-    expect(splitRange(16, 1)).toEqual([{ from: 0, to: 16 }]);
+    expect(splitRange(32, 1)).toEqual([{ from: 0, to: 32 }]);
     expect(splitRange(1, 4)).toEqual([{ from: 0, to: 1 }]);
-    for (const total of [1, 2, 7, 16, 33, 64]) {
+    for (const total of [1, 2, 7, 16, 33, 64, FORECAST_V1.sequences]) {
       for (const n of [1, 2, 3, 4, 8]) {
         const parts = splitRange(total, n);
         expect(parts[0]?.from).toBe(0);
@@ -245,10 +246,10 @@ describe('给界面用的接口', () => {
     client.dispose();
   });
 
-  it('默认 16 套序列', async () => {
+  it('默认取内容表里的套数', async () => {
     const { client } = fakeClient(1);
     const result = await client.request(state, GATE).promise;
-    expect(done(result).sequences).toBe(16);
+    expect(done(result).sequences).toBe(FORECAST_V1.sequences);
     client.dispose();
   }, 60_000);
 
@@ -260,6 +261,53 @@ describe('给界面用的接口', () => {
     expect(made.map((w) => (w.received[0] as ForecastRunRequest).from)).toEqual([0, 3, 5]);
     expect(made.map((w) => (w.received[0] as ForecastRunRequest).to)).toEqual([3, 5, 7]);
     client.dispose();
+  });
+
+  it('跨线程发送扩机选项，合并结果与同步计算相同', async () => {
+    const source = quietState();
+    const option = { type: 'expandFleet', station: 0 } as const;
+    const { client, made } = fakeClient(2);
+    try {
+      const result = await client.request(source, option, { sequences: 3 }).promise;
+      expect(done(result)).toEqual(forecast(source, option, { sequences: 3 }));
+      expect(made.map((worker) => worker.received[0])).toMatchObject([{ option, from: 0, to: 2 }, { option, from: 2, to: 3 }]);
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('换策略的片区准时单数差来自两场小结，合并不同长度的分段后与直接推演相同', async () => {
+    const option: Command = { type: 'setRules', rules: { select: 'fifo' }, peak: 'noon' };
+    const sequences = 4;
+    const firstRecord = campaignOf(state).peaks.length;
+    const end = forecastEndStep(state.step);
+    const districtTotals = new Map([[0, 0], [1, 0]]);
+    for (let index = 0; index < sequences; index++) {
+      const seed = sequenceSeed(state, index);
+      const baseline = openCopy(state, seed);
+      const changed = openCopy(state, seed);
+      expect(applyCommand(changed, option).ok).toBe(true);
+      for (const [copy, sign] of [[baseline, -1], [changed, 1]] as const) {
+        advanceTo(copy, end);
+        for (const record of campaignOf(copy).peaks.slice(firstRecord)) {
+          for (const row of record.districts) {
+            districtTotals.set(row.district, (districtTotals.get(row.district) ?? 0) + sign * row.onTime);
+          }
+        }
+      }
+    }
+
+    const expected = Array.from(districtTotals, ([district, total]) => ({ district, meanOnTime: total / sequences }));
+    expect(districtTotals.get(0)).toBeGreaterThan(0);
+    expect(districtTotals.get(1)).toBeLessThan(0);
+    const serial = done(forecast(state, option, { sequences }));
+    expect(serial.districtOnTime).toEqual(expected);
+    const { client } = fakeClient(3);
+    try {
+      expect(await client.request(state, option, { sequences }).promise).toEqual(serial);
+    } finally {
+      client.dispose();
+    }
   });
 
   it('序列数少于线程数时，只用需要的线程', async () => {

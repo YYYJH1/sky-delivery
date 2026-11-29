@@ -1,12 +1,12 @@
 // 命令失败的原因代码到词表的对照。核心返回英文的原因代码，界面按这张表去词表 STR.reasons 里取提示。
 // 正常操作碰不到的代码统一对到词表的 generic，见 REASON_KEYS 里的注释。
 // 纯函数，不碰 DOM 和状态。
-import { MAP_V1 } from '../content/map_v1.ts';
+import type { CityId } from '../content/cities_v1.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { UNLOCKS_V1 } from '../content/unlocks_v1.ts';
 import { DISTRICTS, districtName, reasonText, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex, ReasonKey } from '../content/strings.zh.ts';
-import { bayCap, quoteCommand } from '../core/index.ts';
+import { landingPadLimit, quoteCommand, stationBayCap, mapForCity } from '../core/index.ts';
 import type { Command, CommandFailure, SimState } from '../core/index.ts';
 
 /** 词表里正常操作碰不到的原因共用的一条。 */
@@ -24,10 +24,23 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   bayTotalFull: 'bayTotalFull',
   bayLimit: 'bayLimitReached',
   stationLimit: 'stationLimitReached',
+  landingPadLimit: 'landingPadLimitReached',
   roofTaken: 'rooftopTaken',
   districtClosed: 'districtClosed',
   needStars: 'needThreeStars',
   needTwoStations: 'needTwoStations',
+  mechanicUnavailable: 'mechanicUnavailable',
+  mechanicRequired: 'mechanicRequired',
+  procurementUnavailable: 'procurementUnavailable',
+  procurementRequired: 'procurementRequired',
+  procurementTargetInvalid: 'procurementTargetInvalid',
+  procurementReserveInvalid: 'procurementReserveInvalid',
+  milestoneRewardUnavailable: 'milestoneRewardUnavailable',
+  dispatcherUnavailable: 'dispatcherUnavailable',
+  dispatchPlanInvalid: 'dispatchPlanInvalid',
+  neighborhoodLocked: 'neighborhoodLocked',
+  decorationLocked: 'decorationLocked',
+  upgradeLevelLocked: 'upgradeLevelLocked',
   alreadyOwned: 'alreadyOwned',
   notBoughtToday: 'refundOnlyToday',
   droneBusy: 'droneBusy',
@@ -35,12 +48,24 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   stationNotEmpty: 'stationDronesAway',
   priceTagsLocked: 'priceTagsLocked',
   doubleBoxLocked: 'doubleBoxLocked',
+  postEndingLocked: 'postEndingLocked',
+  needDoubleBox: 'needDoubleBox',
+  roofNotNearby: 'roofNotNearby',
   districtHidden: 'districtHidden',
   ruleLocked: 'ruleLocked',
   orderNotWaiting: 'orderNotWaiting',
   gateMax: 'gateMax',
   alreadyOpen: 'alreadyOpen',
   noForecastCharge: 'noForecastCharge',
+  businessTierLocked: 'businessTierLocked',
+  businessSpecialistLocked: 'businessSpecialistLocked',
+  largeOrderUnavailable: 'largeOrderUnavailable',
+  businessNotSigned: 'businessNotSigned',
+  businessSlotsFull: 'businessSlotsFull',
+  businessUnavailable: 'businessUnavailable',
+  businessShopsClosed: 'businessShopsClosed',
+  businessTrialPending: 'businessTrialPending',
+  businessChangePending: 'businessChangePending',
   noRuleSets: GENERIC_REASON,
   alreadyRefunded: GENERIC_REASON,
   unknownTarget: GENERIC_REASON,
@@ -59,6 +84,7 @@ export interface FailureContext {
   readonly roofFull?: boolean;
   /** 片区序号，片区没开通时用。 */
   readonly district?: number;
+  readonly city?: CityId;
   /** 一笔钱的数，价签还没开放时写要攒到多少，取自内容表。 */
   readonly amount?: number;
 }
@@ -86,8 +112,10 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('bayLimitReached', { limit: need(context.limit, 'limit') });
     case 'stationLimit':
       return reasonText('stationLimitReached', { limit: need(context.limit, 'limit') });
+    case 'landingPadLimit':
+      return reasonText('landingPadLimitReached', { limit: need(context.limit, 'limit') });
     case 'districtClosed':
-      return reasonText('districtClosed', { district: districtName(need(context.district, 'district') as DistrictIndex) });
+      return reasonText('districtClosed', { district: districtName(need(context.district, 'district') as DistrictIndex, context.city) });
     case 'needStars': {
       const district = need(context.district, 'district');
       const previous = DISTRICTS[district - 1];
@@ -98,6 +126,19 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('rooftopTaken');
     case 'needTwoStations':
       return reasonText('needTwoStations');
+    case 'mechanicUnavailable':
+    case 'mechanicRequired':
+    case 'procurementUnavailable':
+    case 'procurementRequired':
+    case 'procurementTargetInvalid':
+    case 'procurementReserveInvalid':
+    case 'milestoneRewardUnavailable':
+    case 'dispatcherUnavailable':
+    case 'dispatchPlanInvalid':
+    case 'neighborhoodLocked':
+    case 'decorationLocked':
+    case 'upgradeLevelLocked':
+      return reasonText(code);
     case 'alreadyOwned':
       return reasonText('alreadyOwned');
     case 'notBoughtToday':
@@ -111,12 +152,15 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'priceTagsLocked':
       return reasonText('priceTagsLocked', { amount: need(context.amount, 'amount') });
     case 'doubleBoxLocked':
-      return reasonText('doubleBoxLocked');
+    case 'postEndingLocked':
+    case 'needDoubleBox':
+    case 'roofNotNearby':
+      return reasonText(code);
     case 'districtHidden': {
       const district = need(context.district, 'district');
       const show = UNLOCKS_V1.show.find((s) => s.district === district);
       if (show === undefined) throw new RangeError(`ui: district ${String(district)} has no show condition`);
-      return reasonText('districtHidden', { previous: districtName(show.after as DistrictIndex), star: starNumeral(show.star) });
+      return reasonText('districtHidden', { previous: districtName(show.after as DistrictIndex, context.city), star: starNumeral(show.star) });
     }
     case 'ruleLocked':
       return reasonText('ruleLocked');
@@ -128,6 +172,16 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('gateMax');
     case 'alreadyOpen':
       return reasonText('alreadyOpen');
+    case 'businessTierLocked':
+    case 'businessSpecialistLocked':
+    case 'largeOrderUnavailable':
+    case 'businessNotSigned':
+    case 'businessSlotsFull':
+    case 'businessUnavailable':
+    case 'businessShopsClosed':
+    case 'businessTrialPending':
+    case 'businessChangePending':
+      return reasonText(code);
     case 'noRuleSets':
     case 'alreadyRefunded':
     case 'unknownTarget':
@@ -163,21 +217,21 @@ export function failureContext(state: SimState, command: Command, code: CommandF
       const info = campaign?.stations[command.station];
       const station = state.stations[command.station];
       if (info === undefined || station === undefined) return {};
-      const roof = MAP_V1.roofs[info.roof];
-      if (roof === undefined) return {};
-      const limit = bayCap(roof.size);
+      const limit = stationBayCap(state, station.id);
       return { limit, roofFull: station.bays >= limit };
     }
     case 'stationLimit':
       return { limit: ECONOMY_V1.maxStations };
+    case 'landingPadLimit':
+      return { limit: landingPadLimit(state) };
     case 'districtClosed': {
-      if (command.type !== 'buildStation') return {};
-      const roof = MAP_V1.roofs[command.roof];
-      return roof === undefined ? {} : { district: roof.district };
+      if (command.type !== 'buildStation' && command.type !== 'buildLandingPad') return {};
+      const roof = mapForCity(state.config.city).roofs[command.roof];
+      return roof === undefined ? {} : { district: roof.district, ...(state.config.city === 'waterTown' ? { city: state.config.city } : {}) };
     }
     case 'needStars':
     case 'districtHidden':
-      return command.type === 'openDistrict' ? { district: command.district } : {};
+      return command.type === 'openDistrict' ? { district: command.district, ...(state.config.city === 'waterTown' ? { city: state.config.city } : {}) } : {};
     case 'priceTagsLocked':
       return { amount: UNLOCKS_V1.priceTagsBalance };
     default:

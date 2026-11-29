@@ -18,7 +18,7 @@ interface Rig {
   advanced: { calls: number[] };
 }
 
-function rig(options: { config?: ConfigOverrides; state?: SimState; store?: KeyValueStore; savedStep?: number | null; speed?: Speed } = {}): Rig {
+function rig(options: { config?: ConfigOverrides; state?: SimState; store?: KeyValueStore; savedStep?: number | null; speed?: Speed; challenge?: boolean } = {}): Rig {
   const state = options.state ?? createState(options.config ?? BUSY);
   const store = options.store ?? new MemoryStore();
   const reports: SaveReport[] = [];
@@ -37,7 +37,8 @@ function rig(options: { config?: ConfigOverrides; state?: SimState; store?: KeyV
     store,
     host,
     savedStep: options.savedStep,
-    loop: options.speed === undefined ? {} : { speed: options.speed },
+    autosave: !options.challenge,
+    loop: { speed: options.speed, catchUpWhenVisible: !options.challenge },
   });
   return { state, store, session, reports, aways, advanced };
 }
@@ -72,6 +73,24 @@ function expectedSaves(totalSteps: number): [AutosaveReason, number][] {
 }
 
 describe('自动保存的时机（会话）', () => {
+  it('挑战隐藏时停表，恢复时照常推进，页面关闭也不写经营档', async () => {
+    const r = rig({ challenge: true });
+    const now = playTo(r, 350);
+    r.session.noteChange();
+    r.session.hide(WALL + now);
+    expect(r.session.frame(now + 1_000, WALL + now + 1_000).steps).toBe(0);
+    expect(r.session.show(WALL + now + 1_000)).toEqual({ kind: 'resumed', hiddenMs: 1_000, catchUpSteps: 0 });
+    r.session.frame(now + 1_000, WALL + now + 1_000);
+    expect(r.session.frame(now + 1_100, WALL + now + 1_100).steps).toBe(1);
+    r.session.hide(WALL + now + 1_100);
+    expect(r.session.show(WALL + now + 121_100)).toEqual({ kind: 'resumed', hiddenMs: 120_000, catchUpSteps: 0 });
+    r.session.close(WALL + now + 121_100);
+    await r.session.flush();
+    expect(r.aways).toEqual([]);
+    expect(r.reports).toEqual([]);
+    expect(await r.store.keys('sky-delivery.')).toEqual([]);
+  });
+
   it('1 倍速运行 2 个游戏日：每 30 秒一次，高峰小结之后一次，日结之后一次，保存时间是当时的墙上时间', async () => {
     const r = rig();
     playTo(r, 2 * DAY_STEPS);

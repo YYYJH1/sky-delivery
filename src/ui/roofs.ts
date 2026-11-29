@@ -2,10 +2,9 @@
 // 屋顶的位置、大小和价格系数在内容表 map_v1 里，价格由核心的 quoteCommand 给出，屋顶在地图上画多大由城市生成决定（src/render/city.ts）。
 // 每块屋顶显示两行：大小、停机位上限、价格，以及飞到本片区的店和楼平均要几秒。
 // 纯函数，不碰 DOM。
-import { MAP_V1 } from '../content/map_v1.ts';
 import type { RoofSize } from '../content/table_types.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { SPEED, bayCap, quoteCommand } from '../core/index.ts';
+import { LANDING_PADS_V1, SPEED, bayCap, bayPrice, dronePrice, fleetFlightSpeed, nearbyRoof, quoteCommand, mapForCity } from '../core/index.ts';
 import type { CommandFailure, SimState } from '../core/index.ts';
 
 export interface Point {
@@ -51,6 +50,7 @@ export function roofFlight(
 
 /** 一块可以建站的候选屋顶。 */
 export interface CandidateRoof {
+  readonly kind?: 'buildLandingPad' | 'extendStation';
   /** 屋顶在地图 v1 里的下标，建站命令用它。 */
   readonly roof: number;
   readonly district: number;
@@ -68,30 +68,52 @@ export interface CandidateRoof {
 }
 
 /** 可以建站的候选屋顶：所在片区已开通，屋顶上还没有站。按地图 v1 里的顺序。 */
-export function candidateRoofs(state: SimState): CandidateRoof[] {
+export type BuildKind = 'buildStation' | 'buildLandingPad' | 'extendStation';
+
+export function candidateRoofs(state: SimState, kind: Exclude<BuildKind, 'extendStation'> = 'buildStation'): CandidateRoof[] {
   const campaign = state.campaign;
   if (campaign === null) return [];
   const { merchants, buildings } = state.world;
+  const speed = fleetFlightSpeed(state);
   const out: CandidateRoof[] = [];
-  MAP_V1.roofs.forEach((roof, index) => {
+  mapForCity(state.config.city).roofs.forEach((roof, index) => {
     const district = campaign.districts[roof.district];
     if (district === undefined || !district.open) return;
     if (campaign.roofStation[index] !== -1) return;
-    const quote = quoteCommand(state, { type: 'buildStation', roof: index });
+    const quote = quoteCommand(state, { type: kind, roof: index });
     out.push({
       roof: index,
+      ...(kind === 'buildLandingPad' ? { kind } : {}),
       district: roof.district,
       size: roof.size,
-      bayLimit: bayCap(roof.size),
+      bayLimit: kind === 'buildLandingPad' ? LANDING_PADS_V1.bayLimit : bayCap(roof.size, state.config.city),
       x: roof.x,
       y: roof.y,
       price: quote.price,
       ok: quote.ok,
       reason: quote.reason,
-      flight: roofFlight(roof, merchants, campaign.shopOpen, buildings),
+      flight: roofFlight(roof, merchants, campaign.shopOpen, buildings, speed),
     });
   });
   return out;
+}
+
+export function extensionCandidates(state: SimState, station: number): CandidateRoof[] {
+  const campaign = state.campaign;
+  const info = campaign?.stations[station];
+  if (campaign === null || campaign.ending === null || info === undefined || info.kind === 'landingPad' || info.extension !== undefined) return [];
+  const roofs = mapForCity(state.config.city).roofs;
+  const primary = roofs[info.roof];
+  if (primary === undefined) return [];
+  return roofs.flatMap((roof, index) => {
+    if (campaign.roofStation[index] !== -1 || !nearbyRoof(primary, roof)) return [];
+    const quote = quoteCommand(state, { type: 'extendStation', station, roof: index });
+    return [{
+      kind: 'extendStation', roof: index, district: roof.district, size: roof.size,
+      x: roof.x, y: roof.y, bayLimit: bayCap(roof.size, state.config.city),
+      ok: quote.ok, price: quote.price, reason: quote.reason, flight: { shops: null, buildings: null },
+    }];
+  });
 }
 
 /** 平均秒数写成一位小数。 */
@@ -104,7 +126,8 @@ export function secondsText(seconds: number): string {
  * 第二行是飞到本片区的店和楼平均几秒。片区里还没有开张的店时算不出平均秒数，只有第一行。
  */
 export function roofLines(c: CandidateRoof): string[] {
-  const lines = [fmt(STR.hud.roof.line, { size: STR.hud.roof.size[c.size], limit: c.bayLimit, price: c.price })];
+  const lines = [roofHeading(c)];
+  if (c.kind === 'extendStation') return [...lines, STR.hud.extension.traits[c.size]];
   if (c.flight.shops !== null && c.flight.buildings !== null) {
     lines.push(fmt(STR.hud.roof.distance, { shops: secondsText(c.flight.shops), buildings: secondsText(c.flight.buildings) }));
   }
@@ -116,9 +139,33 @@ export function roofLines(c: CandidateRoof): string[] {
  * 文字块窄一些，盖住的地图少一些。文字取自词表。
  */
 export function roofLabelLines(c: CandidateRoof): string[] {
-  const lines = [fmt(STR.hud.roof.line, { size: STR.hud.roof.size[c.size], limit: c.bayLimit, price: c.price })];
+  const lines = [roofHeading(c)];
+  if (c.kind === 'extendStation') return [...lines, STR.hud.extension.traits[c.size]];
   if (c.flight.shops !== null && c.flight.buildings !== null) {
     lines.push(fmt(STR.hud.roof.distanceShops, { seconds: secondsText(c.flight.shops) }), fmt(STR.hud.roof.distanceBuildings, { seconds: secondsText(c.flight.buildings) }));
   }
   return lines;
+}
+
+/** 扣除这个屋顶的建造费用后，还能添几架飞机。超过自带机位时一并扣除扩位费用。 */
+export function affordablePadFleet(roof: CandidateRoof, budget: number): number {
+  let remaining = budget - roof.price;
+  let fleet = 0;
+  while (fleet < roof.bayLimit) {
+    const next = fleet + 1;
+    const price = dronePrice(next) + (next > LANDING_PADS_V1.baysAtBuild ? bayPrice(next) : 0);
+    if (remaining < price) break;
+    remaining -= price;
+    fleet = next;
+  }
+  return fleet;
+}
+
+function roofHeading(c: CandidateRoof): string {
+  if (c.kind === 'extendStation') {
+    return fmt(STR.hud.extension.candidate, { size: STR.hud.roof.size[c.size], limit: c.bayLimit, price: c.price });
+  }
+  return c.kind === 'buildLandingPad'
+    ? fmt(STR.hud.pad.roof, { limit: c.bayLimit, price: c.price })
+    : fmt(STR.hud.roof.line, { size: STR.hud.roof.size[c.size], limit: c.bayLimit, price: c.price });
 }

@@ -18,7 +18,9 @@
 // - 取点的位置固定时，送点的位置从前往后试。取点和送点之间的某个点让载量超了或让已有订单推迟过多，更靠后的送点位置会包含同一个点，也不可行，不用再试。
 // - 同乘只与取点之前机上有几张订单、取点之后有没有别的取餐点有关（见 ridesWithOthers），不用生成路线就能判断。
 // - 只为最后选中的位置生成路线数组。
-import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, STEP_DIST, StopKind, TAKEOFF_STEPS } from '../constants.ts';
+import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, StopKind, TAKEOFF_STEPS } from '../constants.ts';
+import { fleetActionSteps, fleetStepDistance } from '../equipment.ts';
+import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
 import type { Drone, Order, RouteStop, SimState } from '../types.ts';
 import { dist } from '../world.ts';
@@ -106,12 +108,12 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
   switch (d.state) {
     case DroneState.Dock:
     case DroneState.TakeoffQueue:
-      return { t0: now + TAKEOFF_STEPS, locked: 0 }; // 要先起飞，不计起降口的排队
+      return { t0: now + fleetActionSteps(state, TAKEOFF_STEPS), locked: 0 }; // 要先起飞，不计起降口的排队
     case DroneState.Takeoff:
       return { t0: d.tEnd, locked: 0 };
     case DroneState.Prep: {
-      const order = state.orders[(route[0] as RouteStop).order] as Order;
-      return { t0: Math.max(now, order.prepDone) + PICK_STEPS, locked: 1 };
+      const order = orderById(state, (route[0] as RouteStop).order) as Order;
+      return { t0: Math.max(now, order.prepDone) + fleetActionSteps(state, PICK_STEPS), locked: 1 };
     }
     case DroneState.Pick:
     case DroneState.Drop:
@@ -124,9 +126,10 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
 /** 订单交给这架停在停机位上的飞机时的预计送达时刻。 */
 export function predictIdle(state: SimState, d: Drone, order: Order, now: number): number {
   const shop = state.world.merchants[order.merchant] as { x: number; y: number };
-  let t = now + TAKEOFF_STEPS + dist(d.x, d.y, shop.x, shop.y) / STEP_DIST;
+  const stepDistance = fleetStepDistance(state);
+  let t = now + fleetActionSteps(state, TAKEOFF_STEPS) + dist(d.x, d.y, shop.x, shop.y) / stepDistance;
   if (t < order.prepDone) t = order.prepDone;
-  return t + PICK_STEPS + order.dMB / STEP_DIST + DROP_STEPS;
+  return t + fleetActionSteps(state, PICK_STEPS) + order.dMB / stepDistance + fleetActionSteps(state, DROP_STEPS);
 }
 
 /**
@@ -137,6 +140,9 @@ export function predictIdle(state: SimState, d: Drone, order: Order, now: number
 function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], now: number): RouteTable {
   const { t0, locked } = routeStart(state, d, route, now);
   const { merchants, buildings } = state.world;
+  const stepDistance = fleetStepDistance(state);
+  const pickSteps = fleetActionSteps(state, PICK_STEPS);
+  const dropSteps = fleetActionSteps(state, DROP_STEPS);
   const capacity = state.capacity;
   const L = route.length;
   const S = L + 1;
@@ -157,7 +163,7 @@ function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], no
     tab[LOAD * S + k] = load;
     tab[ABOARD * S + k] = aboard;
     const stop = route[k] as RouteStop;
-    const order = state.orders[stop.order] as Order;
+    const order = orderById(state, stop.order) as Order;
     const pickup = stop.kind === StopKind.Pickup;
     const place = pickup ? (merchants[order.merchant] as { x: number; y: number }) : (buildings[order.building] as { x: number; y: number });
     const units = unitsOf(state, order);
@@ -170,12 +176,12 @@ function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], no
       const leg = dist(x, y, place.x, place.y);
       if (k > locked) tab[LEG * S + k] = leg;
       travel += leg;
-      t += leg / STEP_DIST;
+      t += leg / stepDistance;
       if (pickup) {
         if (t < order.prepDone) t = order.prepDone;
-        t += PICK_STEPS;
+        t += pickSteps;
       } else {
-        t += DROP_STEPS;
+        t += dropSteps;
       }
       x = place.x;
       y = place.y;
@@ -278,6 +284,9 @@ const scan = {
  */
 function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable): void {
   const { mx, my, bx, by, units, prepDone, capacity, pushLimit } = scan;
+  const stepDistance = fleetStepDistance(state);
+  const pickSteps = fleetActionSteps(state, PICK_STEPS);
+  const dropSteps = fleetActionSteps(state, DROP_STEPS);
   const L = table.length;
   const S = L + 1;
   const tab = table.tab;
@@ -293,9 +302,9 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
     if (!together && nextPick >= L) continue;
     let leg = dist(tab[X * S + i], tab[Y * S + i], mx, my);
     let travel = tab[TRAVEL * S + i] + leg;
-    let t = tab[TIME * S + i] + leg / STEP_DIST;
+    let t = tab[TIME * S + i] + leg / stepDistance;
     if (t < prepDone) t = prepDone;
-    t += PICK_STEPS;
+    t += pickSteps;
     let load = loadBefore + units;
     // 取点和送点之间走过原路线的第 i 到 j - 1 个点：travel、t、load 是走完这些点之后的量，(px, py) 是飞机的位置
     let px = mx;
@@ -305,26 +314,26 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
         // 送点插在第 j 个点之前，再沿原路线剩下的点（第 j 到 L - 1 个）走完
         let dl = dist(px, py, bx, by);
         let dTravel = travel + dl;
-        let dTime = t + dl / STEP_DIST;
-        dTime += DROP_STEPS;
+        let dTime = t + dl / stepDistance;
+        dTime += dropSteps;
         const arrival = dTime;
         let dLoad = load - units;
         let feasible = true;
         for (let s = j; s < L; s++) {
           dl = s === j ? dist(bx, by, tab[PX * S + s], tab[PY * S + s]) : tab[LEG * S + s];
           dTravel += dl;
-          dTime += dl / STEP_DIST;
+          dTime += dl / stepDistance;
           if (tab[PICK * S + s] === 1) {
             const prep = tab[PREP * S + s];
             if (dTime < prep) dTime = prep;
-            dTime += PICK_STEPS;
+            dTime += pickSteps;
             dLoad += tab[UNITS * S + s];
             if (dLoad > capacity) {
               feasible = false;
               break;
             }
           } else {
-            dTime += DROP_STEPS;
+            dTime += dropSteps;
             dLoad -= tab[UNITS * S + s];
             if (dTime - tab[DONE * S + s] > pushLimit) {
               feasible = false;
@@ -358,15 +367,15 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
       // 把原路线的第 j 个点放进取点和送点之间：载量超了或让已有订单推迟过多，更靠后的送点位置也不可行
       leg = j === i ? dist(mx, my, tab[PX * S + j], tab[PY * S + j]) : tab[LEG * S + j];
       travel += leg;
-      t += leg / STEP_DIST;
+      t += leg / stepDistance;
       if (tab[PICK * S + j] === 1) {
         const prep = tab[PREP * S + j];
         if (t < prep) t = prep;
-        t += PICK_STEPS;
+        t += pickSteps;
         load += tab[UNITS * S + j];
         if (load > capacity) break;
       } else {
-        t += DROP_STEPS;
+        t += dropSteps;
         load -= tab[UNITS * S + j];
         if (t - tab[DONE * S + j] > pushLimit) break;
       }

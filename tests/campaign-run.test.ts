@@ -164,6 +164,7 @@ function clickOpeningExcept(state: SimState, skip: number): void {
 describe('订单：每个开通的片区各自产生', () => {
   it('只有开通的片区产生订单：只开通老街时，订单都送往老街，店都是老街开张的店', () => {
     const state = runningState(11);
+    state.config.keepHistory = true;
     advance(state, 4 * DAY_STEPS);
     expect(state.orders.length).toBeGreaterThan(80);
     expect(state.orders.every((o) => o.district === 0)).toBe(true);
@@ -176,6 +177,7 @@ describe('订单：每个开通的片区各自产生', () => {
     const stars = [3, 2, 1];
     const days = 10;
     const state = runningState(7, stars, [true, true, true]);
+    state.config.keepHistory = true;
     advance(state, days * DAY_STEPS);
     for (const k of [0, 1, 2]) {
       // 三个片区从第 0 步起就开通，开业期从第 0 天算起
@@ -207,6 +209,7 @@ describe('订单：每个开通的片区各自产生', () => {
 
   it('送往写字楼区的订单里有来自老街的店的，比例与店的权重算出的相符，订单的店只从已开张的店里抽', () => {
     const state = runningState(7, [3, 2, 1], [true, true, true]);
+    state.config.keepHistory = true;
     advance(state, 10 * DAY_STEPS);
     const campaign = campaignOf(state);
     const office = state.orders.filter((o) => o.district === 1);

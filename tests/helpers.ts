@@ -46,6 +46,7 @@ export const AIRBORNE: number[] = [DroneState.Takeoff, DroneState.Fly, DroneStat
 /** 补全一张订单的全部字段，用于手工构造。 */
 export function makeOrder(partial: Partial<Order> & { id: number }): Order {
   return {
+    line: -1,
     tOrder: 0,
     merchant: 0,
     building: 0,

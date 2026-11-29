@@ -2,7 +2,9 @@
 // 每个阶段是一个读写同一个状态对象的函数。测试可以按这张表逐阶段推进。
 // 日程和便签两个阶段只在经营模式里做事，沙盒模式下什么也不做。
 import { campaignArrivals } from './campaign/arrivals.ts';
+import { businessArrivals, businessTrials } from './campaign/business.ts';
 import { dailyPhase } from './campaign/daily.ts';
+import { regularArrivals } from './campaign/neighborhood.ts';
 import { tipsPhase } from './campaign/tips.ts';
 import { DECIDE_EVERY } from './constants.ts';
 import { dispatchRound } from './dispatch/run.ts';
@@ -29,8 +31,18 @@ function dispatchPhaseLight(state: SimState): void {
 
 /** 产生订单：经营模式按内容表的片区规律和开局订单，沙盒模式按场景的到达曲线。 */
 function arrivalsPhase(state: SimState): void {
-  if (state.campaign !== null) campaignArrivals(state);
-  else generateArrivals(state);
+  if (state.campaign === null) {
+    generateArrivals(state);
+    return;
+  }
+  campaignArrivals(state);
+  businessArrivals(state);
+  regularArrivals(state);
+}
+
+function campaignTipsPhase(state: SimState): void {
+  tipsPhase(state);
+  businessTrials(state);
 }
 
 export const STEP_PHASES: readonly StepPhase[] = [
@@ -41,7 +53,7 @@ export const STEP_PHASES: readonly StepPhase[] = [
   { name: 'gates', run: runGates },
   { name: 'drones', run: tickDrones },
   { name: 'stats', run: recordStats },
-  { name: 'tips', run: tipsPhase },
+  { name: 'tips', run: campaignTipsPhase },
 ];
 
 /** 轻量副本用的阶段表：派单阶段换成轻量的，其余阶段与 STEP_PHASES 是同一批函数。 */

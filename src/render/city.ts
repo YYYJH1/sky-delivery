@@ -41,6 +41,7 @@ export interface CitySpec {
   readonly region: Rect;
   /** 片区的范围，下标是片区序号：0 老街，1 写字楼区，2 大学城。 */
   readonly districts: readonly Rect[];
+  readonly districtStyles?: readonly Style[];
   readonly river: readonly Vec[];
   readonly shops: readonly { readonly x: number; readonly y: number; readonly district: number }[];
   readonly homes: readonly { readonly x: number; readonly y: number; readonly district: number; readonly kind: HomeKind }[];
@@ -99,7 +100,7 @@ function clampToPoint(r: Reserved): void {
 
 function placeReserved(spec: CitySpec): Reserved[] {
   const items: Reserved[] = [];
-  const styleOf = (d: number): Style => DISTRICT_STYLES[d] ?? 'old';
+  const styleOf = (d: number): Style => spec.districtStyles?.[d] ?? DISTRICT_STYLES[d] ?? 'old';
   // 画面区域之外的点不画：它们离区域边缘太远，硬挪进最近的街区会压住别的屋顶
   const near = (x: number, y: number): boolean => contains(spec.region, x, y, 30);
   spec.roofs.forEach((p, i) => {
@@ -686,7 +687,7 @@ export function generateCity(spec: CitySpec): City {
         best = i;
       }
     });
-    return DISTRICT_STYLES[best] ?? 'old';
+    return spec.districtStyles?.[best] ?? DISTRICT_STYLES[best] ?? 'old';
   };
 
   const state: BuildState = { nextId: 0, buildings: [] };

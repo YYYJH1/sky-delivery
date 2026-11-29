@@ -73,6 +73,7 @@ function dayStub(day: number, fromStar: number): DayRecord {
     peaksCleared: 0,
     busy: null,
     effects: [],
+    business: [],
   };
 }
 

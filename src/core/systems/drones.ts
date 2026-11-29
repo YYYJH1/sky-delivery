@@ -9,9 +9,10 @@ import {
   PICK_STEPS,
   RANGE,
   STEPS_PER_SECOND,
-  STEP_DIST,
   StopKind,
 } from '../constants.ts';
+import { fleetActionSteps, fleetStepDistance } from '../equipment.ts';
+import { orderById } from './orders.ts';
 import { creditOrder, deliverOrder } from './settlement.ts';
 import { hasFreeBay, nearestFreeStation } from './stations.ts';
 import type { Drone, Order, RouteStop, SimState, Station } from '../types.ts';
@@ -54,7 +55,7 @@ export function isAvailable(d: Drone): boolean {
 }
 
 function orderOf(state: SimState, id: number): Order {
-  return state.orders[id] as Order;
+  return orderById(state, id) as Order;
 }
 
 /** 把一张待派订单交给一架停在停机位上的飞机：它进入起降口队列等起飞。 */
@@ -129,7 +130,8 @@ function move(state: SimState, d: Drone): void {
   const dx = d.tx - d.x;
   const dy = d.ty - d.y;
   const dist = Math.sqrt(dx * dx + dy * dy);
-  const reach = d.battery > 0 ? STEP_DIST : STEP_DIST * EMPTY_SPEED_FACTOR;
+  const distance = fleetStepDistance(state);
+  const reach = d.battery > 0 ? distance : distance * EMPTY_SPEED_FACTOR;
   let moved: number;
   let arrived: boolean;
   if (dist <= reach) {
@@ -164,11 +166,11 @@ function onArrive(state: SimState, d: Drone, t: number): void {
     const order = orderOf(state, stop.order);
     if (stop.kind === StopKind.Pickup) {
       order.tArrive = t;
-      if (t >= order.prepDone) beginPick(d, order, t);
+      if (t >= order.prepDone) beginPick(state, d, order, t);
       else d.state = DroneState.Prep;
     } else {
       d.state = DroneState.Drop;
-      d.tEnd = t + DROP_STEPS;
+      d.tEnd = t + fleetActionSteps(state, DROP_STEPS);
     }
   } else if (d.returning) {
     // 回到站点上空，进入起降口队列盘旋等待
@@ -181,9 +183,9 @@ function onArrive(state: SimState, d: Drone, t: number): void {
   }
 }
 
-function beginPick(d: Drone, order: Order, t: number): void {
+function beginPick(state: SimState, d: Drone, order: Order, t: number): void {
   d.state = DroneState.Pick;
-  d.tEnd = t + PICK_STEPS;
+  d.tEnd = t + fleetActionSteps(state, PICK_STEPS);
   order.tPick = t;
   order.status = OrderStatus.Picked;
 }
@@ -271,7 +273,7 @@ function tickDrone(state: SimState, d: Drone): void {
       case DroneState.Prep: {
         const order = orderOf(state, (d.route[0] as RouteStop).order);
         if (now >= order.prepDone) {
-          beginPick(d, order, now);
+          beginPick(state, d, order, now);
           continue;
         }
         hover(d);

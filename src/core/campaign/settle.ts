@@ -6,15 +6,18 @@
 // 3 记录，包括每个片区的一行、当天各时刻的运力占用和购买改装之后的效果
 // 4 靠日结判断的开放项：「调度策略」一栏最晚在第二天的日结时开放，片区的显示，「短程优先」，「{片区}优先」，价签
 // 5 结局：三个片区都到了四星
-import { MAP_V1 } from '../../content/map_v1.ts';
+import { mapForCity } from '../cities.ts';
 import { STARS_V1 } from '../../content/stars_v1.ts';
 import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
-import { DAY_STEPS, PROMISE_STEPS } from '../constants.ts';
+import { DAY_STEPS } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
 import type { DayDistrictRecord, DayRecord, Order, SimState } from '../types.ts';
+import { settleBusiness } from './business.ts';
 import { settleEffects } from './effects.ts';
 import { takeDayBusy } from './fleet.ts';
 import { refreshShops } from './map.ts';
 import { newShopAt } from './places.ts';
+import { recordServiceDay } from './progress.ts';
 import { MAX_ORDER_LIFE, decideStar, emptyCounts, pct, resultStep, tallyResults, windowOfDay } from './rating.ts';
 import type { ResultCounts } from './rating.ts';
 import { refreshUnlocks, showKeyOf, unlock } from './unlocks.ts';
@@ -38,7 +41,7 @@ function countDay(state: SimState, day: number): Pick<DayRecord, 'ordered' | 're
       pending += 1;
     } else if (r >= from && r < to) {
       if (o.tDeliver < 0) cancelled += 1;
-      else if (o.tDeliver - o.tOrder <= PROMISE_STEPS) onTime += 1;
+      else if (o.tDeliver - o.tOrder <= orderPromiseSteps(o)) onTime += 1;
       else late += 1;
     }
   }
@@ -86,14 +89,15 @@ export function settleDay(state: SimState, day: number): DayRecord {
     refreshShops(state);
     for (const line of lines) {
       if (line.kind !== 'starUp') continue;
-      MAP_V1.shops.forEach((shop, i) => {
-        if (shop.district === line.district && !shopsBefore[i] && campaign.shopOpen[i] === true) line.newShops.push(newShopAt(i));
+      mapForCity(state.config.city).shops.forEach((shop, i) => {
+        if (shop.district === line.district && !shopsBefore[i] && campaign.shopOpen[i] === true) line.newShops.push(newShopAt(i, state.config.city));
       });
     }
   }
 
   // 今天的高峰里判过目标的场数，和其中全部达标的场数
   const peaksOfDay = campaign.peaks.filter((p) => p.day === day);
+  const notice = campaign.business.expansion?.tomorrow;
   const record: DayRecord = {
     day,
     step: state.step,
@@ -104,8 +108,11 @@ export function settleDay(state: SimState, day: number): DayRecord {
     peaksCleared: peaksOfDay.filter((p) => p.cleared === true).length,
     busy: takeDayBusy(state), // 读出当天各时刻的占用，并把当天的计数清零
     effects: settleEffects(state), // 购买改装之后的几次日结里，写这项改装对应的指标现在的数值和不购买时的数值
+    business: settleBusiness(state, day),
+    ...(notice?.day === day + 1 ? { businessNotice: notice } : {}),
   };
   campaign.days.push(record);
+  recordServiceDay(campaign, record, state.config.city);
 
   // 靠日结判断的开放项。便签随开放项一起放出，顺序是：调度台、价签、写字楼区
   if (day >= UNLOCKS_V1.selectLatestDay) unlock(state, 'selectColumn');

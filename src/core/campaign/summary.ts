@@ -7,6 +7,7 @@
 // 记录里还有机队时间构成、回站飞行占比和各站的一行：数取自 campaign.tally 里当场高峰的计数（fleet.ts），生成记录时读出并清零。
 // 生成记录时数据员的推演次数加一次（内容表 FORECAST_V1），攒到上限为止。
 import { FORECAST_V1 } from '../../content/forecast_v1.ts';
+import { forecastChargeLimit } from './progress.ts';
 import { NOTES_V1 } from '../../content/notes_v1.ts';
 import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
 import { STEPS_PER_SECOND } from '../constants.ts';
@@ -14,7 +15,8 @@ import { peakSummary } from '../metrics.ts';
 import type { StationStats } from '../metrics.ts';
 import { dayOf, peakWindow, summaryStep } from '../systems/schedule.ts';
 import type { PeakName } from '../systems/schedule.ts';
-import type { ExtraSentence, MainSentence, Order, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStationRow, SimState } from '../types.ts';
+import type { ExtraSentence, MainSentence, MerchantWait, Order, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStationRow, SimState } from '../types.ts';
+import { isBusinessPeakOrder } from './business.ts';
 import { FLEET_CLASSES, resetPeakTally } from './fleet.ts';
 import { goalOf, judgeable, reachesLine } from './goals.ts';
 import { pct } from './rating.ts';
@@ -176,18 +178,25 @@ function backShare(back: number, counts: readonly number[]): number | null {
  * 这一场里已经送达的订单，按订单从哪座站起飞（order.departed）分组，起降排队（order.gateWait）的平均秒数，下标是站的编号。
  * 订单的范围和送达的截止与 peakSummary 相同：这一场下单的时段内下的单，到小结时刻之前送达的。没有这样的订单的站为 null。
  */
-function gateWaitSeconds(state: SimState, day: number, peak: PeakName): (number | null)[] {
+function peakWait(state: SimState, day: number, peak: PeakName): { gateWait: (number | null)[]; merchantWait: MerchantWait[] } {
   const { start, end } = peakWindow(day, peak);
   const cut = summaryStep(day, peak);
   const steps = new Array<number>(state.stations.length).fill(0);
   const delivered = new Array<number>(state.stations.length).fill(0);
+  const merchantWait = state.world.merchants.map(() => ({ steps: 0, orders: 0 }));
   for (const o of state.orders as readonly Order[]) {
-    if (o.tOrder < start || o.tOrder >= end || o.tDeliver < 0 || o.tDeliver >= cut) continue;
+    if ((o.tOrder < start || o.tOrder >= end) && !isBusinessPeakOrder(o, day, peak)) continue;
+    const merchant = merchantWait[o.merchant];
+    if (merchant !== undefined && o.tAssign >= 0 && o.tAssign < cut) {
+      merchant.steps += o.tAssign - o.tOrder;
+      merchant.orders += 1;
+    }
+    if (o.tDeliver < 0 || o.tDeliver >= cut) continue;
     if (o.departed < 0 || o.departed >= steps.length) continue;
     steps[o.departed] = (steps[o.departed] as number) + o.gateWait;
     delivered[o.departed] = (delivered[o.departed] as number) + 1;
   }
-  return steps.map((total, i) => ((delivered[i] as number) > 0 ? total / (delivered[i] as number) / STEPS_PER_SECOND : null));
+  return { gateWait: steps.map((total, i) => ((delivered[i] as number) > 0 ? total / (delivered[i] as number) / STEPS_PER_SECOND : null)), merchantWait };
 }
 
 /** 各站的一行、机队时间构成、回站飞行占比，以及便签要用的原始计数：计数覆盖的步数，和各行的站至少有 1 架无人机排队的步数（下标与 stations 对齐）。 */
@@ -197,6 +206,7 @@ interface StationRows {
   stations: PeakStationRow[];
   steps: number;
   queueSteps: number[];
+  merchantWait: MerchantWait[];
 }
 
 /**
@@ -209,7 +219,7 @@ function stationRows(state: SimState, day: number, peak: PeakName, stats: readon
   const campaign = state.campaign;
   if (campaign === null) throw new Error('peak records are only for the campaign mode');
   const tally = campaign.tally.peak;
-  const gateWait = gateWaitSeconds(state, day, peak);
+  const { gateWait, merchantWait } = peakWait(state, day, peak);
   const all = new Array<number>(FLEET_CLASSES).fill(0);
   let back = 0;
   const stations: PeakStationRow[] = [];
@@ -233,7 +243,7 @@ function stationRows(state: SimState, day: number, peak: PeakName, stats: readon
   }
   const steps = tally.steps;
   resetPeakTally(state);
-  return { fleet: fleetShares(all), fleetBack: backShare(back, all), stations, steps, queueSteps };
+  return { fleet: fleetShares(all), fleetBack: backShare(back, all), stations, steps, queueSteps, merchantWait };
 }
 
 // ---- 记录 ----
@@ -277,6 +287,8 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
   const cleared = judged.length === 0 ? null : judged.every((row) => row.met === true) && s.nCancelled === 0;
 
   // 各站的一行和机队时间构成，读出当场高峰的计数，读完清零
+  const tally = campaign.tally.peak;
+  const handlingSeconds = nDelivered > 0 && tally.steps > 0 ? tally.handlingSteps / STEPS_PER_SECOND / nDelivered : null;
   const rows = stationRows(state, day, peak, s.stations);
   const input: SentenceInput = {
     nOrders: s.nOrders,
@@ -311,6 +323,9 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
     revenue: s.revenue,
     districts,
     segments,
+    roadSeconds: input.segments?.road ?? null,
+    handlingSeconds,
+    merchantWait: rows.merchantWait,
     select: state.rules.select,
     early: s.early.count,
     changedMidPeak: s.early.changedMidPeak,
@@ -324,7 +339,7 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
   };
   campaign.peaks.push(record);
   // 推演次数从开局起就累积，不看数据员到岗没有：到岗时已经有几次可用
-  campaign.forecast.charges = Math.min(FORECAST_V1.maxCharges, campaign.forecast.charges + FORECAST_V1.chargesPerPeak);
+  campaign.forecast.charges = Math.min(forecastChargeLimit(state), campaign.forecast.charges + FORECAST_V1.chargesPerPeak);
 
   if (s.nOrders > 0 && 100 * s.nLate > UNLOCKS_V1.selectLateAbove * s.nOrders) unlock(state, 'selectColumn');
   // 「起降口忙不过来」的便签。排队的步数乘 100 大于内容表的百分数乘这一场的步数，整数运算，没有浮点误差。

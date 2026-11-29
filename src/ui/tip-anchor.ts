@@ -38,6 +38,13 @@ export function tipTarget(id: string): TipTarget | null {
       return { kind: 'part', part: 'tag-upgrades' };
     case 'openOffice':
       return { kind: 'part', part: 'open-tag-1' };
+    case 'businessOpened':
+    case 'businessTrialPassed':
+    case 'businessTrialFailed':
+    case 'businessTierUnlocked':
+    case 'businessDowngraded':
+    case 'businessPaused':
+      return { kind: 'part', part: 'tag-business' };
     default:
       return null;
   }
@@ -126,7 +133,7 @@ const RINGS: readonly number[] = [24, 48, 90];
  * 在目标旁边给一张 w 乘 h 的便签挑位置：先试目标的下方、上方、右边、左边，再试离开一段的八个方向，
  * 取第一个不压住目标和 avoid 的，也尽量不压 soft。位置夹在 bounds 里面。返回便签左上角在窗口里的位置。
  */
-export function placeTip(w: number, h: number, anchor: Rect, avoid: readonly Rect[], soft: readonly Rect[], bounds: Rect, gap = 10): { left: number; top: number } {
-  const placed = placeLabels([{ id: 0, anchor, w, h }], [anchor, ...avoid], bounds, gap, RINGS, soft)[0];
+export function placeTip(w: number, h: number, anchor: Rect, avoid: readonly Rect[], soft: readonly Rect[], bounds: Rect, gap = 10, rings = RINGS): { left: number; top: number } {
+  const placed = placeLabels([{ id: 0, anchor, w, h }], [anchor, ...avoid], bounds, gap, rings, soft)[0];
   return placed === undefined ? { left: anchor.x + anchor.w + gap, top: anchor.y } : { left: placed.x, top: placed.y };
 }

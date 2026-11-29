@@ -2,11 +2,12 @@
 // 老街的住宅楼是「{n} 号院」，写字楼区的写字楼是「{字母}座」，大学城的宿舍楼是「{n} 号宿舍楼」，
 // 编号在各片区内从 1 或 A 开始。订单悬停时写成「{片区} {楼名}」，例如「老街 7 号院」。
 // 纯函数，不碰 DOM 和状态。
+import type { CityId } from '../content/cities_v1.ts';
 import { MAP_V1 } from '../content/map_v1.ts';
 import type { BuildingKind } from '../content/table_types.ts';
 import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { STEPS_PER_SECOND } from '../core/index.ts';
+import { STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
 
 /** 第 n 个字母（n 从 0 起）：0 是 A，25 是 Z，26 是 AA，27 是 AB。 */
 export function letterOf(n: number): string {
@@ -34,8 +35,8 @@ export function buildingName(kind: BuildingKind, ordinal: number): string {
 }
 
 /** 订单悬停里的写法：片区加楼名。 */
-export function placeName(district: number, name: string): string {
-  return fmt(STR.hud.buildingName.place, { district: districtName(district as DistrictIndex), name });
+export function placeName(district: number, name: string, city?: CityId): string {
+  return fmt(STR.hud.buildingName.place, { district: districtName(district as DistrictIndex, city), name });
 }
 
 export interface BuildingSpec {
@@ -64,11 +65,25 @@ export const MAP_BUILDING_PLACES: readonly string[] = MAP_V1.buildings.map((b, i
   placeName(b.district, MAP_BUILDING_NAMES[i] as string),
 );
 
+const WATER_BUILDINGS = mapForCity('waterTown').buildings;
+const WATER_BUILDING_NAMES = buildingNames(WATER_BUILDINGS);
+const WATER_BUILDING_PLACES = WATER_BUILDINGS.map((building, index) =>
+  placeName(building.district, WATER_BUILDING_NAMES[index]!, 'waterTown'),
+);
+
+export function placeOfBuilding(building: number, city?: CityId): string {
+  return (city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES)[building] ?? String(building + 1);
+}
+
 /** 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。 */
-export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number }, nowSteps: number): string {
-  const place = MAP_BUILDING_PLACES[order.building];
+export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true }, nowSteps: number, city?: CityId): string {
+  const places = city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES;
+  const place = places[order.building];
   const shop = SHOPS[order.merchant];
   if (place === undefined || shop === undefined) throw new RangeError(`ui: order points at an unknown shop or building (${String(order.merchant)}, ${String(order.building)})`);
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
-  return fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
+  const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
+  if (order.regular === true) return fmt(STR.cityLife.regularTag, { order: text });
+  const line = order.line === undefined ? undefined : STR.business.lines[order.line];
+  return line === undefined ? text : fmt(STR.business.orderHover, { line, order: text });
 }

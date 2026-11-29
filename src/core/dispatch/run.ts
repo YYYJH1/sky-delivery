@@ -5,8 +5,10 @@
 // 实际派单和比较名单都由 planRound 在一份试算上算出一串动作，选飞机和插入的办法是同一段代码。
 // 实际派单再执行这串动作，名单只取动作里的订单编号。
 // 只读结果的副本（推演、小结的对照、效果记录里不购买的副本）用轻量派单，不算比较名单，见 dispatchRound 的 light 参数。
-import { HOVER_MARGIN, RESERVE, SPEED } from '../constants.ts';
+import { HOVER_MARGIN, RESERVE } from '../constants.ts';
+import { fleetFlightSpeed } from '../equipment.ts';
 import { assignToDockedDrone, insertIntoRoute, isAvailable } from '../systems/drones.ts';
+import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
 import type { Building, Drone, Merchant, Order, RouteStop, SimState } from '../types.ts';
 import { dist } from '../world.ts';
@@ -35,7 +37,7 @@ export interface Round {
 export function dispatchable(state: SimState): number[] {
   const { campaign } = state;
   if (campaign !== null && !campaign.opening.done) {
-    return state.pending.filter((id) => (state.orders[id] as Order).manualAt >= 0);
+    return state.pending.filter((id) => (orderById(state, id) as Order).manualAt >= 0);
   }
   return state.pending.slice();
 }
@@ -43,12 +45,13 @@ export function dispatchable(state: SimState): number[] {
 /** 整理本轮的候选情况。不修改状态。 */
 export function buildRound(state: SimState): Round {
   const now = state.step;
+  const speed = fleetFlightSpeed(state);
   const zone = getZoneRule(state.rules.zone);
   const free = state.drones.filter(isAvailable);
   const pend = dispatchable(state);
   const nf = free.length;
   const nw = pend.length;
-  const orders = pend.map((id) => state.orders[id] as Order);
+  const orders = pend.map((id) => orderById(state, id) as Order);
   const fly = new Float64Array(nf * nw);
   const ret = new Float64Array(nf * nw); // 楼回飞机归属站的距离
   const ok = new Uint8Array(nf * nw);
@@ -73,7 +76,7 @@ export function buildRound(state: SimState): Round {
         ok[i * nw + k] = 1;
         useful[i] = 1;
         any = true;
-        const t = toShop / SPEED;
+        const t = toShop / speed;
         if (t < (flyTime[k] as number)) flyTime[k] = t;
       }
     }
@@ -95,7 +98,7 @@ export function buildRound(state: SimState): Round {
         const order = orders[k] as Order;
         for (let i = 0; i < nf; i++) {
           if (!ok[i * nw + k]) continue;
-          const t = (fly[i * nw + k] as number) / SPEED + (order.dMB + (ret[i * nw + k] as number)) / SPEED;
+          const t = (fly[i * nw + k] as number) / speed + (order.dMB + (ret[i * nw + k] as number)) / speed;
           if (t < (result[k] as number)) result[k] = t;
         }
       }
@@ -141,6 +144,7 @@ export function canPool(state: SimState): boolean {
 export function planRound(round: Round, sequence: readonly number[]): PlanItem[] {
   const { ctx, free, orders, fly, ok, available } = round;
   const { state, now } = ctx;
+  const speed = fleetFlightSpeed(state);
   const nf = free.length;
   const nw = orders.length;
   const pooling = canPool(state);
@@ -168,7 +172,7 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
       let bestTime = Infinity;
       for (let i = 0; i < nf; i++) {
         if (!ok[i * nw + k] || used[i]) continue;
-        const t = (fly[i * nw + k] as number) / SPEED;
+        const t = (fly[i * nw + k] as number) / speed;
         if (t < bestTime) {
           bestTime = t;
           best = i;
@@ -254,7 +258,7 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
 
   // 按方案派单：交给空闲飞机，或者插进已有任务的飞机的路线
   for (const item of plan) {
-    const order = state.orders[ctx.pendingIds[item.k] as number] as Order;
+    const order = orderById(state, ctx.pendingIds[item.k] as number) as Order;
     if ('route' in item) insertIntoRoute(state, state.drones[item.droneId] as Drone, order, item.route);
     else assignToDockedDrone(state, free[item.drone] as Drone, order);
     result.dispatched.push(order.id);

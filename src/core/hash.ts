@@ -107,6 +107,8 @@ function hashConfig(h: Hasher, c: SimConfig): void {
   h.num(c.orderEndStep ?? -1);
   h.str(c.mode);
   h.str(c.returnRule);
+  h.bool(c.keepHistory); // 存档格式 5 加的字段
+  if (c.city !== undefined && c.city !== 'original') h.str(c.city);
 }
 
 function hashStation(h: Hasher, s: Station): void {
@@ -148,7 +150,9 @@ function hashDrone(h: Hasher, d: Drone): void {
 }
 
 function hashOrder(h: Hasher, o: Order): void {
+  if (o.regular === true) h.bool(true);
   h.num(o.id);
+  h.num(o.line);
   h.num(o.tOrder);
   h.num(o.merchant);
   h.num(o.building);
@@ -219,7 +223,16 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   h.num(c.stations.length);
   for (const s of c.stations) {
     h.num(s.roof);
+    if (s.kind === 'landingPad') h.str(s.kind);
     h.num(s.gateLevel);
+    if (s.gatePaid !== undefined) h.num(s.gatePaid);
+    if (s.decoration !== undefined) h.str(s.decoration);
+    if (s.extension !== undefined) {
+      h.str('extension');
+      h.num(s.extension.roof);
+      h.num(s.extension.purchase.day);
+      h.num(s.extension.purchase.paid);
+    }
     h.num(s.built.day);
     h.num(s.built.paid);
     h.num(s.bays.length);
@@ -253,6 +266,10 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   h.value(c.tally);
   h.value(c.forecast);
   h.value(c.effectWatches);
+  h.value(c.business);
+  h.value(c.progress);
+  if (c.dispatcher !== undefined) h.value(c.dispatcher);
+  if (c.neighborhood !== undefined) h.value(c.neighborhood);
 }
 
 /** 整个模拟状态的哈希，16 位十六进制。静态地图只用创建时算好的摘要。 */
@@ -264,7 +281,7 @@ export function hashState(state: SimState): string {
   h.str(state.rules.select);
   h.str(state.rules.zone);
   h.str(state.rules.pool);
-  for (const r of [state.rng.orders, state.rng.dispatch]) {
+  for (const r of [state.rng.orders, state.rng.dispatch, state.rng.business]) {
     h.num(r.a);
     h.num(r.b);
     h.num(r.c);
@@ -279,7 +296,12 @@ export function hashState(state: SimState): string {
   h.nums(state.pending);
   h.nums(state.openQueue);
   hashStats(h, state.stats);
+  // 存档格式 5 加的字段：第一张订单的编号，按秒记的表的起点
+  h.num(state.orderBase);
+  h.num(state.secondBase);
   h.num(state.capacity);
+  h.value(state.equipment);
+  h.value(state.procurement);
   h.str(state.returnRule);
   h.bool(state.campaign !== null);
   if (state.campaign !== null) hashCampaign(h, state.campaign);

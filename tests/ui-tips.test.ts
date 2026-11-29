@@ -26,8 +26,8 @@ describe('便签的文字', () => {
     expect(tipText({ id: 'gateBusy', step: 0, station: 2, read: false })).toBe(fmt(STR.tips.gateBusy, { station: '三' }));
   });
 
-  it('核心的八个便签编号都有文字，没有没填的参数', () => {
-    expect(TIP_IDS).toHaveLength(8);
+  it('核心的便签编号和词表一一对应，每条文字都填入参数', () => {
+    expect([...TIP_IDS].sort()).toEqual(Object.keys(STR.tips).sort());
     for (const id of TIP_IDS) {
       const text = tipText({ id, step: 0, station: 1, read: false });
       expect(text.length).toBeGreaterThan(4);

@@ -1,7 +1,8 @@
 // 把核心的状态换成画面要画的东西：等待中的订单怎么挂在票杆上，停机位怎么分，等降落的飞机怎么盘旋，航线的尾迹，
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
-import { DroneState, OrderStatus, PROMISE_STEPS, StopKind, isUnlocked, showKeyOf } from '../core/index.ts';
+import { PAD_COLOR_INDEX } from '../content/palette.ts';
+import { DroneState, EXTENSION_TRAITS, OrderStatus, PROMISE_STEPS, StopKind, bayCap, extensionRoof, isLandingPad, isUnlocked, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
 import type { Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -21,15 +22,15 @@ export const MAX_TICKETS_PER_RAIL = 5;
 export type TicketState = 'ok' | 'urgent' | 'late';
 
 /** 下单后经过的步数对应的小票状态：不到 22 秒正常，22 到 30 秒（含）快超时，超过 30 秒已超时。 */
-export function ticketState(ageSteps: number): TicketState {
-  if (ageSteps > PROMISE_STEPS) return 'late';
-  if (ageSteps >= URGENT_AGE_STEPS) return 'urgent';
+export function ticketState(ageSteps: number, promiseSteps = PROMISE_STEPS): TicketState {
+  if (ageSteps > promiseSteps) return 'late';
+  if (ageSteps >= promiseSteps - (PROMISE_STEPS - URGENT_AGE_STEPS)) return 'urgent';
   return 'ok';
 }
 
 /** 计时条的格数：离 30 秒承诺还剩多少，0 到 10。剩下的时间不为零就至少一格。 */
-export function ticketBar(ageSteps: number): number {
-  const left = 1 - ageSteps / PROMISE_STEPS;
+export function ticketBar(ageSteps: number, promiseSteps = PROMISE_STEPS): number {
+  const left = 1 - ageSteps / promiseSteps;
   if (left <= 0) return 0;
   return Math.max(1, Math.min(TICKET_BAR_CELLS, Math.ceil(left * TICKET_BAR_CELLS)));
 }
@@ -39,6 +40,7 @@ export interface WaitingTicket {
   readonly age: number;
   readonly state: TicketState;
   readonly bar: number;
+  readonly businessLine?: number;
 }
 
 export interface ShopTickets {
@@ -77,7 +79,13 @@ export function waitingTickets(state: SimState, nowSteps: number, from = 0): Sho
     if (o.status !== OrderStatus.Pending && o.status !== OrderStatus.Assigned) continue;
     const age = Math.max(0, nowSteps - o.tOrder);
     const list = groups.get(o.merchant) ?? [];
-    list.push({ order: o.id, age, state: ticketState(age), bar: ticketBar(age) });
+    list.push({
+      order: o.id,
+      age,
+      state: ticketState(age, orderPromiseSteps(o)),
+      bar: ticketBar(age, orderPromiseSteps(o)),
+      ...(o.line >= 0 ? { businessLine: o.line } : {}),
+    });
     groups.set(o.merchant, list);
   }
   const out: ShopTickets[] = [];
@@ -346,6 +354,26 @@ export function clerkStation(state: SimState): number | null {
   return station === undefined ? null : station.id;
 }
 
+/** 机务员优先站在第二座仍营业的站点，只剩一座时回到该站。 */
+export function mechanicStation(state: SimState): number | null {
+  if (!state.equipment.mechanicHired) return null;
+  const live = state.stations.filter((s) => !s.removed);
+  return (live[1] ?? live[0])?.id ?? null;
+}
+
+/** 采购员优先在第三个仍营业的普通站点，站点退回后移到余下编号最高的站点。 */
+export function procurementStation(state: SimState): number | null {
+  if (state.campaign === null || !state.procurement.hired) return null;
+  const live = state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id));
+  return (live[2] ?? live[live.length - 1])?.id ?? null;
+}
+
+export function specialistStation(state: SimState): number | null {
+  if (state.campaign?.business.expansion?.specialistHired !== true) return null;
+  const live = state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id));
+  return (live[3] ?? live[live.length - 1])?.id ?? null;
+}
+
 /** 一座站起降口的等级，1 到 GATE_MAX_LEVEL。经营模式取 campaign.stations 里这座站的 gateLevel，沙盒模式没有升级，一律按一级。 */
 export function gateLevelOf(state: SimState, station: number): number {
   const level = state.campaign?.stations[station]?.gateLevel;
@@ -553,7 +581,7 @@ export function activeMarks(state: SimState, nowSteps: number, from = 0): Mark[]
       const age = nowSteps - o.tDeliver;
       const b = state.world.buildings[o.building];
       if (age >= 0 && age < DELIVERY_MARK_STEPS && b !== undefined) {
-        out.push({ kind: o.tDeliver - o.tOrder <= PROMISE_STEPS ? 'ontime' : 'late', x: b.x, y: b.y, alpha: fadeAlpha(age, DELIVERY_MARK_STEPS), shop: -1 });
+        out.push({ kind: o.tDeliver - o.tOrder <= orderPromiseSteps(o) ? 'ontime' : 'late', x: b.x, y: b.y, alpha: fadeAlpha(age, DELIVERY_MARK_STEPS), shop: -1 });
       }
     } else if (o.tCancel >= 0) {
       const age = nowSteps - o.tCancel;
@@ -579,7 +607,7 @@ export function destinations(state: SimState): Destination[] {
     if (d.removed || d.onboard.length === 0) continue;
     const stop = d.route.find((r) => r.kind === StopKind.Drop);
     if (stop === undefined) continue;
-    const order = state.orders[stop.order] as Order;
+    const order = orderById(state, stop.order) as Order;
     const b = state.world.buildings[order.building];
     if (b === undefined) continue;
     out.push({ x: b.x, y: b.y, active: d.state === DroneState.Fly || d.state === DroneState.Drop });
@@ -609,8 +637,31 @@ export const DEFAULT_ROOF: readonly [number, number] = [124, 96];
 export function stationRoofRect(stationRoofs: ReadonlyMap<number, StationRoof>, state: SimState, station: number, roofIndex: number | null): { rect: Rect; center: Vec } {
   const s = state.stations[station] as { x: number; y: number };
   const roof = roofIndex === null ? undefined : stationRoofs.get(roofIndex);
-  if (roof !== undefined) return { rect: roof.rect, center: { x: s.x, y: s.y } };
-  return { rect: { x: s.x - DEFAULT_ROOF[0] / 2, y: s.y - DEFAULT_ROOF[1] / 2, w: DEFAULT_ROOF[0], h: DEFAULT_ROOF[1] }, center: { x: s.x, y: s.y } };
+  const center = { x: s.x, y: s.y };
+  const rect = roof?.rect ?? { x: s.x - DEFAULT_ROOF[0] / 2, y: s.y - DEFAULT_ROOF[1] / 2, w: DEFAULT_ROOF[0], h: DEFAULT_ROOF[1] };
+  if (!isLandingPad(state, station)) return { rect, center };
+  const inset = 0.14;
+  return { rect: { x: rect.x + rect.w * inset, y: rect.y + rect.h * inset, w: rect.w * 0.72, h: rect.h * 0.72 }, center };
+}
+
+/** 共用起降口的第二块屋顶。停机位按主屋顶和扩建屋顶分别布置。 */
+export function stationRoofSections(roofRects: ReadonlyMap<number, StationRoof>, state: SimState, station: Station, primary: Rect, limit: number) {
+  const extension = state.campaign?.stations[station.id]?.extension;
+  const roof = extensionRoof(state, station.id);
+  const rect = extension === undefined ? undefined : roofRects.get(extension.roof)?.rect;
+  const home = { rect: primary, bays: station.bays, limit, annex: false };
+  if (roof === undefined || rect === undefined) return [home];
+  const extraLimit = bayCap(roof.size, state.config.city);
+  const primaryLimit = stationBayCap(state, station.id) - extraLimit;
+  const primaryBays = Math.min(primaryLimit, station.bays - EXTENSION_TRAITS[roof.size].installedBays);
+  return [
+    { ...home, bays: primaryBays, limit: primaryLimit },
+    { rect, bays: station.bays - primaryBays, limit: extraLimit, annex: true },
+  ];
+}
+
+export function stationPaletteIndex(state: SimState, station: number): number {
+  return isLandingPad(state, station) ? PAD_COLOR_INDEX : Math.max(0, station) % PAD_COLOR_INDEX;
 }
 
 /** 城市里的候选屋顶，按候选屋顶的序号（地图里 roofs 的下标）取。 */

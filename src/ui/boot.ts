@@ -2,11 +2,16 @@
 // 读到备份和存档全坏了都要告诉玩家。坏档不删，存档模块已经把它隔离成带时间的副本。
 // 读到存档之后结算离开期间的进账：离开的秒数是现在的墙上时间减存档的保存时间，
 // 系统时间被调回过去时算成 0，不发放。
+// 读到存档之后还要把状态里的效果跟踪全部删掉：日结的效果行里「不购买时」的数来自会话层持有的副本，副本不进存档，读档之后不在，
+// 留着跟踪，读档之后的日结就有的写效果行、有的不写。页面载入时从存档读入，导入存档之后页面重新载入，都经过这里。
+// 打开页面要显示的提示（读到备份、离线收益、删掉的效果跟踪）由 bootNotes 排成一个列表。
 // 不碰 DOM 和系统时钟，时间和存储都由调用方传入。
 import { awaySecondsSince } from '../app/index.ts';
-import { createState, settleAway } from '../core/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
+import { STR, fmt } from '../content/strings.zh.ts';
+import { createState, dropEffectWatches, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
-import { decodeSaveCode, loadGame } from '../save/index.ts';
+import { SLOTS, citySlotOptions, decodeSaveCode, loadGame, slotKey } from '../save/index.ts';
 import type { KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
 
 export type BootNotice =
@@ -26,18 +31,21 @@ export interface BootResult {
   readonly contentChanged: boolean;
   /** 离开期间的进账，已经加进了 state 的余额。没有进账，或者是新开局时为 null。读档的状态变了，调用方要让会话记一次改变。 */
   readonly away: AwayRecord | null;
+  /** 读档时从 state 里删掉的效果跟踪有几条（核心的 dropEffectWatches）。存档里没有跟踪，或者是新开局时为 0。读档的状态变了，调用方要让会话记一次改变。 */
+  readonly effectsDropped: number;
 }
 
 export interface BootOptions {
   /** 新开局的订单种子。 */
   readonly seed: number;
+  readonly city?: CityId;
   /** 存档的键前缀等，原样传给存档模块。 */
   readonly save?: SlotOptions;
 }
 
 /** 新的一局经营模式。 */
-export function newCampaign(seed: number): SimState {
-  return createState({ mode: 'campaign', seed });
+export function newCampaign(seed: number, city?: CityId): SimState {
+  return createState({ mode: 'campaign', seed, city });
 }
 
 /** 一个随机的订单种子，随机数由调用方传入。 */
@@ -46,25 +54,77 @@ export function randomSeed(random: () => number): number {
 }
 
 export async function boot(store: KeyValueStore, wallMs: number, options: BootOptions): Promise<BootResult> {
-  const loaded = await loadGame(store, wallMs, options.save);
+  const save = options.save ?? (options.city === undefined ? undefined : citySlotOptions(options.city));
+  const loaded = await loadGame(store, wallMs, save);
   const state = loaded.state;
   if ((loaded.status === 'ok' || loaded.status === 'restored') && state !== null && state.campaign !== null) {
     const savedAt = loaded.save?.savedAt ?? wallMs;
     const notice: BootNotice | null = loaded.status === 'restored' ? { kind: 'restored', savedAt } : null;
     // 读到的是备份时，离开的时间从备份的保存时间算起，比实际离开的时间长一点，上限照样管用
     const away = settleAway(state, awaySecondsSince(savedAt, wallMs));
-    return { state, savedStep: state.step, notice, status: loaded.status, contentChanged: loaded.save?.contentChanged ?? false, away };
+    const effectsDropped = dropEffectWatches(state);
+    return { state, savedStep: state.step, notice, status: loaded.status, contentChanged: loaded.save?.contentChanged ?? false, away, effectsDropped };
   }
   // 存档里是别的模式的状态，当作读不出来
   const bad = loaded.status === 'corrupt' || loaded.status === 'ok' || loaded.status === 'restored';
   return {
-    state: newCampaign(options.seed),
+    state: newCampaign(options.seed, options.city),
     savedStep: null,
     notice: bad ? { kind: 'allBad' } : null,
     status: loaded.status,
     contentChanged: false,
     away: null,
+    effectsDropped: 0,
   };
+}
+
+export interface CityBoot {
+  readonly city: CityId;
+  readonly booted: BootResult;
+  readonly waterTownReached: boolean;
+  readonly save: SlotOptions;
+}
+
+export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string): Promise<CityBoot> {
+  const originalSave = citySlotOptions('original', namespace);
+  const waterSave = citySlotOptions('waterTown', namespace);
+  if (requested === 'waterTown') {
+    const water = await boot(store, wallMs, { seed, city: requested, save: waterSave });
+    if (water.savedStep !== null) return { city: requested, booted: water, waterTownReached: true, save: waterSave };
+    const original = await boot(store, wallMs, { seed, save: originalSave });
+    if (original.state.campaign?.ending) return { city: requested, booted: water, waterTownReached: true, save: waterSave };
+    return { city: 'original', booted: original, waterTownReached: false, save: originalSave };
+  }
+  const original = await boot(store, wallMs, { seed, save: originalSave });
+  let waterTownReached = original.state.campaign?.ending != null;
+  if (!waterTownReached) {
+    try {
+      const keys = await store.keys(waterSave.namespace);
+      if (SLOTS.some((slot) => keys.includes(slotKey(slot, waterSave.namespace)))) {
+        const water = await loadGame(store, wallMs, waterSave);
+        waterTownReached = water.state?.campaign != null;
+      }
+    } catch {
+      // 存储不可用时，照常打开原城。
+    }
+  }
+  return { city: 'original', booted: original, waterTownReached, save: originalSave };
+}
+
+function noticeText(notice: BootNotice): string {
+  return notice.kind === 'restored' ? fmt(STR.system.saveCorrupt, { savedAt: formatSavedAt(notice.savedAt) }) : STR.system.saveAllBad;
+}
+
+/**
+ * 打开页面时要显示的提示，每条是完整的一句，按这个顺序：读到备份或存档全坏了，离开期间的进账，删掉了效果跟踪。
+ * 有几条就几条，界面把它们接在一起显示。没有要说的时为空数组。
+ */
+export function bootNotes(result: BootResult): string[] {
+  const notes: string[] = [];
+  if (result.notice !== null) notes.push(noticeText(result.notice));
+  if (result.away !== null) notes.push(fmt(STR.system.awayIncome, { amount: result.away.amount }));
+  if (result.effectsDropped > 0) notes.push(STR.system.effectsDropped);
+  return notes;
 }
 
 export type ImportResult =
@@ -74,7 +134,7 @@ export type ImportResult =
 
 /**
  * 菜单里粘贴的导出码读成游戏状态。旧版本导出的码照样能读：先迁移再校验，和读存档用同一套。
- * 只读不写，调用方读得进来才去换掉现在的存档。
+ * 只读不写，调用方读得进来才去换掉现在的存档。状态原样读出，效果跟踪也在里面：存进存档、页面重新载入之后，经 boot 读档时才删掉。
  */
 export async function readImport(code: string): Promise<ImportResult> {
   const parsed = await decodeSaveCode(code);

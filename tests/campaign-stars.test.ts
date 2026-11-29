@@ -213,7 +213,7 @@ describe('统计范围：最近两个游戏日里完成的订单，按结果产�
   });
 
   it('只扫最近的订单也和扫全部订单一样：跑四天，每隔一段时间与暴力统计对一次', () => {
-    const state = campaignState({ seed: 31 });
+    const state = campaignState({ seed: 31, keepHistory: true });
     const naive = (from: number, to: number): ResultCounts[] => {
       const out = state.world.districts.map(() => ({ n: 0, onTime: 0, late: 0, cancelled: 0 }));
       for (const o of state.orders) {
@@ -520,7 +520,7 @@ describe('日结的执行时机', () => {
   });
 
   it('跑几天的日结记录：每天一条，下标就是游戏日，三项之和等于完成的订单数，进账与按送达订单重算的相同', () => {
-    const state = campaignState({ seed: 44 });
+    const state = campaignState({ seed: 44, keepHistory: true });
     for (let i = 0; i < 4 * DAY_STEPS + 1; i++) {
       clickOpening(state);
       step(state);

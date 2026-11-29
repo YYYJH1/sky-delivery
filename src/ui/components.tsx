@@ -4,28 +4,45 @@
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
 // 物件是纸做的：小票是点阵字加锯齿的下沿，纸条是纸白底加蓝黑细边，价签切角打孔，都配一张代码画的背景图（Sheet）。
 import { Fragment } from 'preact';
+import { useRef } from 'preact/hooks';
 import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.zh.ts';
 import { BoardPanel } from './board-panel.tsx';
+import { BusinessPanel } from './business-panel.tsx';
+import { ChallengePanel } from './challenge-panel.tsx';
+import { challengeIds, challengeUnlocked } from './challenge-mode.ts';
+import { DispatcherPanel } from './dispatcher-panel.tsx';
 import type { BuyLine, StationRecent } from './card.ts';
 import { chargesText, upgradeForecast } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton, ForecastSheet } from './forecast-panel.tsx';
 import { cardPlacement } from './map-layout.ts';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
-import { PEAK_BANDS, TICK_MARKS } from './schedule.ts';
+import { ProcurementPanel } from './procurement-panel.tsx';
+import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
 import { MarkUnderline, Sheet, TagText } from './sheets.tsx';
 import {
   actions,
   anchor,
   blocked,
+  buildKind,
   buildMode,
+  businessOpen,
   cardHeight,
+  challengeAvailable,
+  challengePanel,
+  challengeRecords,
+  cityTravel,
+  dispatcherOpen,
   exportCode,
   importOpen,
   mapFailed,
   menuOpen,
+  miniWindowAvailable,
+  procurementOpen,
+  roofForecast,
   roofLabels,
   run,
+  serviceOpen,
   selected,
   soundOn,
   toast,
@@ -46,6 +63,7 @@ import type { StationCard, UiData } from './view-model.ts';
 const SPLIT = String.fromCodePoint(0x3000);
 
 export function Ticket({ d }: { d: UiData }) {
+  const challenge = challengePanel.value !== null;
   const parts = fmt(STR.hud.ticket, { balance: d.balance, earned: d.earned }).split(SPLIT);
   return (
     <div class="corner tl">
@@ -57,8 +75,95 @@ export function Ticket({ d }: { d: UiData }) {
           </Fragment>
         ))}
       </Sheet>
-      <LivePanel d={d} />
+      {challenge ? null : <button class="service-button block paper" type="button" data-part="service-score" aria-expanded={serviceOpen.value} onClick={actions.clickService}>
+        <span>{d.service.score}</span>
+        {d.service.pending > 0 ? <small>{fmt(STR.service.ready, { count: d.service.pending })}</small> : null}
+      </button>}
+      {challenge ? null : serviceOpen.value ? <ServicePanel d={d} /> : <LivePanel d={d} />}
     </div>
+  );
+}
+
+function ServicePanel({ d }: { d: UiData }) {
+  const view = d.service;
+  const scroll = useRef<HTMLDivElement>(null);
+  const report = useRef<HTMLElement>(null);
+  const regulars = useRef<HTMLElement>(null);
+
+  function jumpTo(event: MouseEvent, section: HTMLElement | null): void {
+    event.preventDefault();
+    if (scroll.current === null || section === null) return;
+    scroll.current.scrollTop = section.offsetTop;
+    section.focus({ preventScroll: true });
+  }
+
+  return (
+    <Sheet kind="strip" seed={32} class="block paper service-page" part="service-page" attrs={{ role: 'region', 'aria-label': STR.service.page }}>
+      <div class="business-head">
+        <strong class="business-title">{STR.service.page}</strong>
+        <button type="button" class="business-action" onClick={actions.clickService}>{STR.service.close}</button>
+      </div>
+      {d.report === null && d.neighborhood === null ? null : (
+        <nav class="service-jumps" aria-label={STR.service.page}>
+          {d.report === null ? null : (
+            <a class="link" href="#service-weekly-report" data-part="service-jump-report" onClick={(event) => jumpTo(event, report.current)}>{STR.report.jump}</a>
+          )}
+          {d.neighborhood === null ? null : (
+            <a class="link" href="#service-neighborhood" data-part="service-jump-regulars" onClick={(event) => jumpTo(event, regulars.current)}>{STR.cityLife.regulars}</a>
+          )}
+        </nav>
+      )}
+      <div class="service-scroll" data-part="service-scroll" ref={scroll}>
+        <p>{view.next}</p>
+        {view.discounts > 0 ? <p>{fmt(STR.service.discounts, { count: view.discounts })}</p> : null}
+        {view.milestones.length > 0 ? (
+          <section class="service-list">
+            <strong>{STR.service.milestones}</strong>
+            {view.milestones.map((item) => (
+              <div class="service-row" key={item.id} data-part={`milestone-${item.id}`}>
+                <div>{item.title} <small>{item.date}</small></div>
+                {item.reward === null ? item.options.map((option) => (
+                  <button key={option.label} type="button" class="business-action" data-part={`reward-${item.id}-${option.command.reward}`} onClick={() => actions.claimService(option.command)}>
+                    {option.label}
+                  </button>
+                )) : <span class="service-earned">{item.reward}</span>}
+              </div>
+            ))}
+          </section>
+        ) : null}
+        <section class="service-list">
+          <strong>{STR.service.recent}</strong>
+          {view.days.length === 0 ? <div>{STR.service.firstDay}</div> : view.days.map((day) => <div key={day}>{day}</div>)}
+        </section>
+        {d.report === null ? null : (
+          <section class="service-list" id="service-weekly-report" data-part="weekly-report" ref={report} tabIndex={-1} aria-labelledby="service-weekly-report-title">
+            <strong id="service-weekly-report-title">{STR.report.title}</strong>
+            {d.report.period === null ? null : <div>{d.report.period} {d.report.totals}</div>}
+            {d.report.change === null ? null : <div>{d.report.change}</div>}
+            <div class="report-districts" data-part="district-achievements">
+              <strong>{STR.report.district}</strong>
+              {d.report.achievements.map((district) => <details key={district.name}>
+                <summary>{district.name}</summary>
+                {district.lines.map((achievement) => <div key={achievement.text}>{achievement.text}
+                  <small>{achievement.day === undefined ? STR.report.open : fmt(STR.report.date, { day: achievement.day })}</small>
+                </div>)}
+              </details>)}
+            </div>
+          </section>
+        )}
+        {d.neighborhood === null ? null : (
+          <section class="service-list" id="service-neighborhood" data-part="neighborhood" ref={regulars} tabIndex={-1} aria-labelledby="service-neighborhood-title">
+            <strong id="service-neighborhood-title">{STR.cityLife.regulars}</strong>
+            <p>{d.neighborhood.intro}</p>
+            {!d.neighborhood.enabled ? (
+              <button type="button" class="business-action" data-part="enable-regulars"
+                onClick={() => actions.runNeighborhood({ type: 'enableRegulars' })}>{STR.cityLife.enable}</button>
+            ) : d.neighborhood.entries.length === 0 ? <p>{STR.cityLife.none}</p>
+              : d.neighborhood.entries.map((entry) => <p key={entry}>{entry}</p>)}
+          </section>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
@@ -96,11 +201,24 @@ const BUSY_MARGIN = 2;
 export function Schedule({ d }: { d: UiData }) {
   const markerX = d.dayFraction * RULER_WIDTH;
   const busy = d.busy;
+  const market = d.marketBand;
   const height = busy === null ? RULER_HEIGHT : BUSY_TOP + BUSY_HEIGHT + BUSY_MARGIN;
+  const businessMarks = d.businessPanel?.lines.flatMap((line) => line?.mark == null ? [] : [{ line: line.line, ...line.mark }]) ?? [];
+  const expansion = d.businessPanel?.expansion;
+  const eventMark = expansion?.eventMark;
+  const largeMark = expansion?.offer?.marker;
+  const mealBatches = challengePanel.value?.mealBatches ?? [];
   return (
     <div class="corner tc">
       <Sheet kind="strip" seed={13} class="block paper schedule" part="schedule">
-        <div class="clock">{fmt(STR.hud.schedule.dayTime, { day: d.day, time: d.clock })}</div>
+        <div class="clock">
+          {fmt(STR.hud.schedule.dayTime, { day: d.day, time: d.clock })}
+          {market === null ? null : (
+            <div class="market-clock" data-part="schedule-water-market-text">
+              {fmt(STR.hud.schedule.marketWindow, { start: market.start, end: market.end })}
+            </div>
+          )}
+        </div>
         <div class="ruler-box">
           <svg class="ruler" width={RULER_WIDTH} height={height} viewBox={`0 0 ${RULER_WIDTH} ${height}`}>
             <defs>
@@ -122,6 +240,12 @@ export function Schedule({ d }: { d: UiData }) {
                 </text>
               </g>
             ))}
+            {market === null ? null : (
+              <g data-part="schedule-water-market">
+                <title>{fmt(STR.hud.schedule.marketPeak, { start: market.start, end: market.end })}</title>
+                <rect class="water-market-band" x={market.from * RULER_WIDTH} y="18" width={(market.to - market.from) * RULER_WIDTH} height="4" />
+              </g>
+            )}
             <line class="ruler-line" x1="0" y1="33" x2={RULER_WIDTH} y2="33" />
             {TICK_MARKS.map((t) => (
               <g key={t.hour}>
@@ -131,6 +255,29 @@ export function Schedule({ d }: { d: UiData }) {
                 </text>
               </g>
             ))}
+            {businessMarks.map((mark) => (
+              <g key={mark.line} data-part={mark.line === 0 ? 'business-schedule' : `business-schedule-${mark.line}`}>
+                {mark.endAt === undefined
+                  ? <line class="business-tick" x1={mark.at * RULER_WIDTH} y1="18" x2={mark.at * RULER_WIDTH} y2="33" />
+                  : <line class="business-tick" x1={mark.at * RULER_WIDTH} y1="25" x2={mark.endAt * RULER_WIDTH} y2="25" />}
+                <text class="band-name" x={(mark.at + (mark.endAt ?? mark.at)) * RULER_WIDTH / 2} y={mark.line > 3 ? 46 : 13} text-anchor="middle">{mark.text}</text>
+              </g>
+            ))}
+            {mealBatches.map((batch) => {
+              const x = dayFraction(batch.step) * RULER_WIDTH;
+              return <g key={batch.batchNumber} data-part={`schedule-meal-${batch.batchNumber}`}>
+                <title>{fmt(STR.challenge.mealBatch, { batchNumber: batch.batchNumber, time: clockText(batch.step), count: batch.count })}</title>
+                <line class="business-tick" x1={x} y1="18" x2={x} y2="33" />
+              </g>;
+            })}
+            {eventMark == null ? null : <line data-part="business-event-mark" class="business-tick"
+              x1={eventMark.at * RULER_WIDTH} y1="30" x2={eventMark.endAt * RULER_WIDTH} y2="30" />}
+            {largeMark == null ? null : (
+              <g data-part="business-large-mark">
+                <line class="business-tick" x1={largeMark * RULER_WIDTH} y1="18" x2={largeMark * RULER_WIDTH} y2="32" />
+                <text class="band-name" x={largeMark * RULER_WIDTH} y="46" text-anchor="middle">{STR.business.lines.at(-1)}</text>
+              </g>
+            )}
             <line class="now-line" x1={markerX} y1="17" x2={markerX} y2="35" />
             <polygon class="now-mark" points={`${markerX - 6},46 ${markerX + 6},46 ${markerX},35`} />
             {busy === null ? null : (
@@ -163,6 +310,11 @@ export function Schedule({ d }: { d: UiData }) {
             </div>
           )}
         </div>
+        {expansion === undefined || expansion.notices.length === 0 ? null : (
+          <div class="schedule-notices">
+            {expansion.notices.map((notice) => <div key={notice} data-part="business-notice">{notice}</div>)}
+          </div>
+        )}
       </Sheet>
     </div>
   );
@@ -171,6 +323,8 @@ export function Schedule({ d }: { d: UiData }) {
 // ---- 右上：速度纸条 ----
 export function SpeedStrip() {
   const { paused, speed } = run.value;
+  const challenge = challengePanel.value;
+  const playable = challenge === null || challenge.phase === 'running';
   const item = (name: string, label: string, on: boolean, onClick: () => void, seed: number) => (
     <span class={on ? 'word on' : 'word'} data-part={name} onClick={onClick}>
       {label}
@@ -180,10 +334,12 @@ export function SpeedStrip() {
   return (
     <div class="corner tr">
       <Sheet kind="strip" seed={14} class="block paper speed" part="speed">
-        {item('pause', STR.hud.speed.pause, paused, () => actions.togglePause(), 41)}
-        {item('x1', STR.hud.speed.x1, !paused && speed === 1, () => actions.setSpeed(1), 42)}
-        {item('x2', STR.hud.speed.x2, !paused && speed === 2, () => actions.setSpeed(2), 43)}
-        {item('x3', STR.hud.speed.x3, !paused && speed === 3, () => actions.setSpeed(3), 44)}
+        {playable ? <>
+          {item('pause', STR.hud.speed.pause, paused, () => actions.togglePause(), 41)}
+          {item('x1', STR.hud.speed.x1, !paused && speed === 1, () => actions.setSpeed(1), 42)}
+          {item('x2', STR.hud.speed.x2, !paused && speed === 2, () => actions.setSpeed(2), 43)}
+          {item('x3', STR.hud.speed.x3, !paused && speed === 3, () => actions.setSpeed(3), 44)}
+        </> : null}
         {item('menu', STR.hud.speed.menu, menuOpen.value, () => (menuOpen.value ? actions.closeMenu() : actions.openMenu()), 45)}
       </Sheet>
     </div>
@@ -213,18 +369,33 @@ function targetCard(d: UiData): StationCard | undefined {
 
 export function PriceTags({ d }: { d: UiData }) {
   if (!d.tagsShown) return null; // 第一次日结之后余额达到内容表里的数才开放，之前整排价签都不出现
+  const challenge = challengePanel.value;
+  if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush') return null;
+  const buying = challenge === null || challenge.phase === 'setup';
+  const fleet = buying && challenge?.id !== 'rain-shift';
+  const upgrading = buying && challenge?.id !== 'water-market';
   const card = targetCard(d);
   return (
     <div class="tags" data-part="tags">
-      <Tag
+      {challenge === null ? <Tag
         part="tag-build"
         text={fmt(STR.hud.price.buildStation, { price: d.build.tag.price })}
         seed={20}
         dim={d.build.tag.dim}
-        on={buildMode.value}
+        on={buildMode.value && buildKind.value === 'buildStation'}
         onClick={() => actions.clickBuild()}
-      />
-      {card === undefined ? null : (
+      /> : null}
+      {d.padBuild === null ? null : (
+        <Tag
+          part="tag-pad"
+          text={fmt(STR.hud.price.buildLandingPad, { price: d.padBuild.tag.price })}
+          seed={26}
+          dim={d.padBuild.tag.dim}
+          on={buildMode.value && buildKind.value === 'buildLandingPad'}
+          onClick={() => actions.clickBuild('buildLandingPad')}
+        />
+      )}
+      {card === undefined || !fleet ? null : (
         <Tag
           part="tag-bay"
           text={fmt(STR.hud.price.addBay, { price: card.tags.addBay.price })}
@@ -233,7 +404,7 @@ export function PriceTags({ d }: { d: UiData }) {
           onClick={() => actions.clickAddBay()}
         />
       )}
-      {card === undefined ? null : (
+      {card === undefined || !fleet ? null : (
         <Tag
           part="tag-drone"
           text={fmt(STR.hud.price.addDrone, { price: card.tags.addDrone.price })}
@@ -242,8 +413,55 @@ export function PriceTags({ d }: { d: UiData }) {
           onClick={() => actions.clickAddDrone()}
         />
       )}
-      <Tag part="tag-upgrades" text={STR.hud.price.upgrades} seed={23} on={upgradesOpen.value} onClick={() => actions.clickUpgrades()} />
+      {upgrading ? <Tag part="tag-upgrades" text={STR.hud.price.upgrades} seed={23} on={upgradesOpen.value} onClick={() => actions.clickUpgrades()} /> : null}
+      {challenge !== null || d.businessPanel === null ? null : (
+        <Tag
+          part="tag-business"
+          text={d.businessActionCount > 0 ? fmt(STR.business.titleWithActions, { count: d.businessActionCount }) : STR.business.title}
+          seed={24}
+          on={businessOpen.value}
+          onClick={() => actions.clickBusiness()}
+        />
+      )}
+      {challenge !== null || d.procurement === null ? null : (
+        <Tag part="tag-procurement" text={STR.procurement.title} seed={25} on={procurementOpen.value} onClick={() => actions.clickProcurement()} />
+      )}
+      {challenge?.id === 'water-market' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
+        <Tag part="tag-dispatcher" text={STR.dispatchPlan.title} seed={35} on={dispatcherOpen.value} onClick={() => actions.clickDispatcher()} />
+      )}
     </div>
+  );
+}
+
+function PadForecast({ d }: { d: UiData }) {
+  const pad = d.padBuild;
+  if (!buildMode.value || buildKind.value !== 'buildLandingPad' || pad === null) return null;
+  const assessment = roofForecast.value;
+  const busy = assessment === 'running';
+  return (
+    <Sheet kind="strip" seed={27} class="block paper pad-forecast" part="pad-forecast">
+      <div class="pad-actions">
+        <span>{fmt(STR.hud.pad.limit, { count: pad.count, limit: pad.limit })}</span>
+        {d.forecast === null ? null : (
+          <button
+            type="button"
+            class={d.forecast.charges === 0 ? 'forecast-btn dim' : 'forecast-btn'}
+            disabled={busy}
+            data-part="pad-forecast-run"
+            onClick={() => actions.clickRoofForecast()}
+          >
+            {busy ? STR.hud.forecast.running : STR.hud.pad.forecast}
+          </button>
+        )}
+      </div>
+      {d.forecast === null ? null : <div>{fmt(STR.hud.pad.scope, { drones: pad.drones, sequences: pad.sequences })}</div>}
+      {assessment === null || assessment === 'running' ? null : (
+        <div aria-live="polite">
+          {fmt(STR.hud.pad.result, { count: assessment.length })}
+          {assessment.every(({ quality }) => quality === 'plain') ? <div>{STR.hud.pad.noDifference}</div> : null}
+        </div>
+      )}
+    </Sheet>
   );
 }
 
@@ -258,7 +476,7 @@ function upgradeLine(item: UpgradeItem): string {
     case 'owned':
       return reasonText('alreadyOwned');
     case 'locked':
-      return item.key === 'gate3' ? STR.upgrades.gate3.locked : STR.upgrades.nearbyLanding.locked;
+      return item.lockText ?? (item.key === 'gate3' ? STR.upgrades.gate3.locked : STR.upgrades.nearbyLanding.locked);
     case 'needStation':
       return reasonText('noStationSelected');
     case 'toggle':
@@ -290,6 +508,7 @@ function UpgradeRow({ item, info }: { item: UpgradeItem; info: ForecastInfo | nu
             </span>
           ) : null}
         </div>
+        {item.lockText === undefined ? null : <div class="upgrade-detail">{node.desc}</div>}
         <div class="upgrade-when" data-part={`upgrade-${item.key}-when`}>
           {fmt(STR.hud.upgradeLines.when, { text: node.when })}
         </div>
@@ -310,6 +529,10 @@ function UpgradeRow({ item, info }: { item: UpgradeItem; info: ForecastInfo | nu
  */
 export function UpgradePanel({ d }: { d: UiData }) {
   if (!d.tagsShown || !upgradesOpen.value) return null;
+  const challenge = challengePanel.value;
+  if (challenge !== null && (challenge.phase !== 'setup' || challenge.id === 'water-market')) return null;
+  const rows = upgradeRows(d, selected.value).filter((item) => challenge === null || item.key === 'gate2'
+    || (challenge.id === 'double-peak' ? item.key === 'gate3' : item.key === 'nearbyLanding'));
   return (
     <Sheet kind="strip" seed={15} class="block paper upgrades" part="upgrades">
       {d.forecast === null ? null : (
@@ -317,9 +540,32 @@ export function UpgradePanel({ d }: { d: UiData }) {
           {chargesText(d.forecast)}
         </div>
       )}
-      {upgradeRows(d, selected.value).map((item) => (
-        <UpgradeRow key={item.key} item={item} info={d.forecast} />
-      ))}
+      {d.service.discounts === 0 ? null : (
+        <div class="forecast-head" data-part="upgrade-discounts">{fmt(STR.service.discounts, { count: d.service.discounts })}</div>
+      )}
+      <div class="upgrade-list" data-part="upgrade-list">
+        {challenge !== null || d.mechanic === null ? null : (
+          <div class="mechanic-offer" data-part="mechanic-offer">
+            <div>
+              <div class="upgrade-name">{fmt(STR.staff.nameBadge, { role: STR.staff.mechanic, name: STR.staff.mechanicName })}</div>
+              <div class="upgrade-when">{STR.staff.desc}</div>
+            </div>
+            {d.mechanic.hired ? <div data-part="mechanic-hired">{STR.staff.hired}</div> : (
+              <button
+                type="button"
+                class={d.mechanic.dim ? 'business-action dim' : 'business-action'}
+                data-part="hire-mechanic"
+                onClick={() => actions.hireMechanic()}
+              >
+                {fmt(STR.staff.hire, { price: d.mechanic.price })}
+              </button>
+            )}
+          </div>
+        )}
+        {rows.map((item) => (
+          <UpgradeRow key={item.key} item={item} info={d.forecast} />
+        ))}
+      </div>
     </Sheet>
   );
 }
@@ -360,6 +606,10 @@ function CardRecent({ recent }: { recent: StationRecent }) {
  * 数据员到岗之后，能买的项右边有「推演」按钮，不是钱的原因买不了的项没有。按钮在这一项的外面，点它不会同时买东西。
  */
 function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null }) {
+  const challenge = challengePanel.value;
+  const lines = card.buy.filter((line) => challenge?.id === 'water-market' ? line.key !== 'gate'
+    : challenge?.id !== 'rain-shift' || line.key === 'gate');
+  if (lines.length === 0) return null;
   const click = (line: BuyLine): void => {
     if (line.key === 'bay') actions.clickAddBay();
     else if (line.key === 'drone') actions.clickAddDrone();
@@ -368,7 +618,7 @@ function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null 
   return (
     <div class="card-block" data-part="card-buy">
       <div class="card-block-title">{STR.hud.card.buyTitle}</div>
-      {card.buy.map((line) => (
+      {lines.map((line) => (
         <div key={line.key} class="card-buy-row">
           <div class={line.dim ? 'card-buy dim' : 'card-buy'} data-part={`card-buy-${line.key}`} onClick={() => click(line)}>
             <div class="card-buy-text">
@@ -389,36 +639,70 @@ function trackCardHeight(size: { readonly h: number }): void {
 }
 
 function CardView({ card, at, buyShown, info }: { card: StationCard; at: StationAnchor; buyShown: boolean; info: ForecastInfo | null }) {
+  const challenge = challengePanel.value !== null;
   const view = windowView.value;
-  const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value);
+  const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value, upgradesOpen.value);
   const style = { left: `${place.left}px`, top: `${place.top}px`, transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}` };
   return (
     <Sheet kind="strip" seed={16} class="block paper card" part="card" style={style} onSize={trackCardHeight}>
-      <div class="card-title">{fmt(STR.hud.card.title, { station: stationNumeral(card.number) })}</div>
+      <div class="card-title">{fmt(card.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(card.number) })}</div>
       <div>{fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })}</div>
       <div>{fmt(STR.hud.card.drones, { count: card.drones })}</div>
       <div>{fmt(STR.hud.card.gate, { level: card.gateLevel })}</div>
+      {card.extensionSize === undefined ? null : (
+        <div data-part="card-roof-extension">{STR.hud.extension.installed} · {STR.hud.extension.traits[card.extensionSize]}</div>
+      )}
+      {challenge || card.extensionCandidates === undefined ? null : (
+        <button class="business-action" type="button" data-part="extend-station" onClick={() => actions.clickBuild('extendStation')}>
+          {STR.hud.extension.choose}
+        </button>
+      )}
       <div data-part="card-takeoff">{fmt(STR.hud.takeoffQueue, { count: card.takeoffWaiting })}</div>
       <div data-part="card-holding">{fmt(STR.hud.holding, { count: card.holding })}</div>
-      {card.refund === null ? null : (
+      {challenge || card.decorations === null ? null : (
+        <details class="card-block" data-part="card-decoration">
+          <summary>{STR.cityLife.decoration}</summary>
+          {card.decorations.choices.map((choice) => (
+            <button type="button" class="business-action" key={choice.id} data-part={`decorate-${choice.id}`}
+              disabled={choice.locked !== null} title={choice.locked ?? undefined} aria-pressed={choice.id === card.decorations?.selected}
+              onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: choice.id })}>{choice.label}</button>
+          ))}
+        </details>
+      )}
+      {challenge || card.refund === null ? null : (
         <div class="refund" data-part="refund" onClick={() => actions.clickRefund()}>
           {fmt(STR.system.refundAvailable, { refund: card.refund.amount })}
         </div>
       )}
       <CardRecent recent={card.recent} />
       {buyShown ? <CardBuy card={card} info={info} /> : null}
+      {buyShown && info !== null && card.fleetExpansion !== undefined ? (
+        <div class="card-block card-buy-row" data-part="card-fleet-expansion">
+          <div>
+            <div data-part="card-fleet-expansion-price">{fmt(STR.hud.card.expandFleet, { price: card.fleetExpansion.price })}</div>
+            {card.fleetExpansion.shortfall === 0 ? null : (
+              <div class="card-buy-reason" data-part="card-fleet-expansion-shortfall">
+                {fmt(STR.reasons.notEnoughMoney, { shortfall: card.fleetExpansion.shortfall })}
+              </div>
+            )}
+          </div>
+          <ForecastButton info={info} option={{ kind: 'expandFleet', station: card.id }} host="card" part="forecast-card-expandFleet" />
+        </div>
+      ) : null}
     </Sheet>
   );
 }
 
 export function StationCardView({ d }: { d: UiData }) {
+  const challenge = challengePanel.value;
   const sel = selected.value;
   const at = anchor.value;
   if (sel === null || at === null || buildMode.value) return null; // 选屋顶时不显示小卡，免得盖住候选屋顶
   const card = d.stations.find((s) => s.id === sel);
   if (card === undefined) return null;
   // 价签开放之前整排价签都不出现，小卡里的「本站可购买」也一样：开放之前什么都不能买
-  return <CardView card={card} at={at} buyShown={d.tagsShown} info={d.forecast} />;
+  const buyShown = d.tagsShown && (challenge === null || (challenge.id !== 'meal-rush' && challenge.phase === 'setup'));
+  return <CardView card={card} at={at} buyShown={buyShown} info={d.forecast} />;
 }
 
 // ---- 地图上：选屋顶时候选屋顶旁边的几行字，鼠标停在小票上的提示 ----
@@ -480,14 +764,61 @@ export function Toast() {
 // ---- 菜单 ----
 export function Menu() {
   if (!menuOpen.value) return null;
+  const challenge = challengePanel.value;
+  if (challenge !== null) {
+    return (
+      <div class="menu-corner">
+        <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
+          <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-retry" onClick={actions.retryChallenge}>{STR.challenge.retry}</button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-return" onClick={actions.returnFromChallenge}>{STR.challenge.return}</button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-sound" onClick={actions.toggleSound}>
+            {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
+          </button>
+        </Sheet>
+      </div>
+    );
+  }
   const code = exportCode.value;
   const importing = importOpen.value;
+  const records = challengeRecords.value;
+  const { current, waterTownReached } = cityTravel.value;
+  const canTravel = current === 'waterTown' || waterTownReached || uiData.value?.ending != null;
   return (
     <div class="menu-corner">
       <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
         <div class="menu-item" data-part="menu-resume" onClick={() => actions.closeMenu()}>
           {STR.hud.menu.resume}
         </div>
+        {challengeAvailable.value ? (
+          <div class="city-menu">
+            <div class="city-menu-current">{STR.challenge.menu}</div>
+            {challengeIds.map((id, index) => {
+              const unlocked = challengeUnlocked(records, id);
+              const record = records[id];
+              const part = index === 0 ? 'menu-challenge' : `menu-challenge-${id}`;
+              return <div key={id}>
+                <button type="button" class="menu-item city-menu-item" data-part={part} disabled={!unlocked}
+                  title={unlocked ? undefined : STR.challenge.locked} onClick={() => actions.openChallenge(id)}>
+                  {STR.challenge.stages[id].title}
+                </button>
+                {record === undefined ? null : <div class="city-menu-brief" data-part={`${part}-best`}>
+                  {id === 'double-peak' ? fmt(STR.challenge.best, { noon: record.rates[0], evening: record.rates[1] })
+                    : fmt(STR.challenge.bestRates, { first: record.rates[0], second: record.rates[1] })}
+                </div>}
+              </div>;
+            })}
+          </div>
+        ) : null}
+        {canTravel ? (
+          <div class="city-menu">
+            <div class="city-menu-current">{fmt(STR.city.current, { city: STR.city[current] })}</div>
+            <button type="button" class="menu-item city-menu-item" data-part="menu-switch-city" onClick={() => actions.switchCity(current === 'waterTown' ? 'original' : 'waterTown')}>
+              {current === 'waterTown' ? STR.city.travelOriginal : STR.city.travelWater}
+            </button>
+            {current === 'original' ? <div class="city-menu-brief">{STR.city.waterBrief}</div> : null}
+          </div>
+        ) : null}
         <div class="menu-item" data-part="menu-export" onClick={() => actions.exportSave()}>
           {STR.hud.menu.exportSave}
         </div>
@@ -513,6 +844,9 @@ export function Menu() {
         <div class="menu-item" data-part="menu-sound" onClick={() => actions.toggleSound()}>
           {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
         </div>
+        {!miniWindowAvailable.value ? null : (
+          <div class="menu-item" data-part="menu-mini-window" onClick={() => actions.openMiniWindow()}>{STR.cityLife.miniWindow}</div>
+        )}
         <div class="menu-item" data-part="menu-quit" onClick={() => actions.quit()}>
           {STR.hud.menu.quit}
         </div>
@@ -549,6 +883,9 @@ export function Hud() {
   if (blocked.value) return <BlockedNotice />;
   const d = uiData.value;
   if (d === null) return null;
+  const challenge = challengePanel.value;
+  const career = challenge === null;
+  const active = challenge?.phase !== 'complete';
   return (
     <>
       <Ticket d={d} />
@@ -557,19 +894,38 @@ export function Hud() {
       <div class="corner bl">
         <div class="bl-stack">
           <UpgradePanel d={d} />
+          {career ? <BusinessPanel d={d} /> : null}
+          {career ? <ProcurementPanel view={d.procurement} /> : null}
+          {d.dispatcher === null || !dispatcherOpen.value || !active ? null
+            : <DispatcherPanel view={d.dispatcher} initialPeriod={challenge?.id === 'rain-shift' ? 3 : 0} />}
+          {career ? <PadForecast d={d} /> : null}
+          {buildMode.value && buildKind.value === 'extendStation' ? (
+            <Sheet kind="strip" seed={34} class="block paper pad-forecast" part="roof-extension-mode">{STR.hud.extension.prompt}</Sheet>
+          ) : null}
+          {d.lastStationSlot && buildMode.value && buildKind.value === 'buildStation' ? (
+            <Sheet kind="strip" seed={33} class="block paper pad-forecast" part="last-station-slot">{STR.hud.price.lastStationSlot}</Sheet>
+          ) : null}
           <PriceTags d={d} />
         </div>
-        <DistrictNote d={d} />
+        {career ? <DistrictNote d={d} /> : null}
       </div>
-      <OpenTags d={d} />
+      {career ? <OpenTags d={d} /> : null}
       <RoofLabels />
-      <StationCardView d={d} />
-      <BoardPanel d={d} />
-      <SummaryTicket d={d} />
-      <DayEndTicket d={d} />
-      <ForecastSheet d={d} />
-      <TipNote d={d} />
-      <EndingNote d={d} />
+      {active ? <StationCardView d={d} /> : null}
+      {active && (career || challenge.id === 'double-peak') ? <BoardPanel d={d} /> : null}
+      {career ? <>
+        <SummaryTicket d={d} />
+        <DayEndTicket d={d} />
+        <ForecastSheet d={d} />
+        <TipNote d={d} />
+        <EndingNote d={d} />
+      </> : <ChallengePanel view={challenge} onStart={actions.startChallenge} onPlan={actions.planChallenge}
+        onRetry={actions.retryChallenge} onReturn={actions.returnFromChallenge}
+        onBuildPad={challenge.id === 'water-market' && d.padBuild !== null ? () => actions.clickBuild('buildLandingPad') : undefined}
+        onOpenDispatcher={challenge.id === 'rain-shift' ? actions.clickDispatcher : undefined}
+        onOpenUpgrades={challenge.id === 'rain-shift' ? actions.clickUpgrades : undefined}
+        onPrioritizeMealBatch={challenge.id === 'meal-rush' ? actions.prioritizeChallengeMeal : undefined}
+        onNext={challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}
       <OrderTooltip />
       <Toast />
       <Menu />

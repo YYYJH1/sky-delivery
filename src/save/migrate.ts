@@ -1,5 +1,6 @@
 // 存档版本迁移：一张从版本 n 迁到 n+1 的函数表。
 // 读到旧版本的存档时，从它的版本起逐版往上迁，迁完再做校验，所以校验只需要认识最新的格式。
+import { GROUP_MEAL_LINE, PROMISE_STEPS, addOnTime, createBusinessRng, createBusinessState, createFleetEquipment, dayOf, emptyProcurement, emptyServiceProgress, recordBusinessTier, recordServiceDay } from '../core/index.ts';
 import { isRecord } from './validate.ts';
 
 /** 解析后的存档对象，包括外层的 format、version 等字段和里面的 state。 */
@@ -56,6 +57,44 @@ function migrateV1ToV2(data: SaveData): SaveData {
 /** 对象里的数组字段，不是数组时当作空的。 */
 function listOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+/** 补齐团餐上线前的存档。已建过第二座站的玩家在读档后的下一天开始试单。 */
+export function addBusinessFields(data: SaveData): void {
+  const state = data.state;
+  if (!isRecord(state)) return;
+  const { config, rng, campaign } = state;
+  if (isRecord(config) && typeof config.seed === 'number' && isRecord(rng) && rng.business === undefined) {
+    rng.business = createBusinessRng(config.seed);
+  }
+  for (const order of listOf(state.orders)) if (order.line === undefined) order.line = -1;
+  if (!isRecord(campaign)) return;
+  if (campaign.business === undefined) {
+    const business = createBusinessState();
+    const line = business.lines[GROUP_MEAL_LINE];
+    if (line !== undefined && Array.isArray(campaign.stations) && campaign.stations.length >= 2 && typeof state.step === 'number') {
+      line.openDay = dayOf(state.step) + 1;
+    }
+    campaign.business = business;
+  }
+  for (const day of listOf(campaign.days)) if (day.business === undefined) day.business = [];
+}
+
+/** 改装开放前的存档沿用原有速度和作业时间。旧小结没有绝对耗时指标。 */
+export function addEquipmentFields(data: SaveData): void {
+  const state = data.state;
+  if (!isRecord(state)) return;
+  if (state.equipment === undefined) state.equipment = createFleetEquipment();
+  const { campaign } = state;
+  if (!isRecord(campaign)) return;
+  const { tally } = campaign;
+  if (isRecord(tally) && isRecord(tally.peak) && tally.peak.handlingSteps === undefined) {
+    tally.peak.handlingSteps = 0;
+  }
+  for (const peak of listOf(campaign.peaks)) {
+    if (peak.roadSeconds === undefined) peak.roadSeconds = null;
+    if (peak.handlingSeconds === undefined) peak.handlingSeconds = null;
+  }
 }
 
 /**
@@ -159,11 +198,74 @@ function migrateV3ToV4(data: SaveData): SaveData {
   return data;
 }
 
-/** 正式的迁移表。键是迁移前的版本号：表里的 [n] 把版本 n 迁到 n+1。以后把存档版本升到 5 时，在这里加 [4]。 */
+/**
+ * 版本 4 到版本 5。缺的字段补默认值，已经有的值一个不改，不移出任何订单和统计：
+ *   state.orderBase：orders 数组第一张订单的编号，补成 0。旧存档里订单从 0 号起一张不缺，编号等于下标。
+ *   state.secondBase：按秒记的三张表的起点，补成 0。旧存档里的表从第 0 秒起一秒不缺。
+ *   state.config.keepHistory：保留全部历史，补成 false。
+ *   业务状态、随机数流、订单业务编号、日结业务行和机队改装。
+ */
+function migrateV4ToV5(data: SaveData): SaveData {
+  const state = data.state;
+  if (!isRecord(state)) return data;
+  if (state.orderBase === undefined) state.orderBase = 0;
+  if (state.secondBase === undefined) state.secondBase = 0;
+  const config = state.config;
+  if (isRecord(config) && config.keepHistory === undefined) config.keepHistory = false;
+  addBusinessFields(data);
+  addEquipmentFields(data);
+  return data;
+}
+
+/** 从保留的日结和当天剩余订单恢复准时单数和已达到的里程碑。 */
+function migrateV5ToV6(data: SaveData): SaveData {
+  addBusinessFields(data);
+  addEquipmentFields(data);
+  const state = data.state;
+  if (!isRecord(state)) return data;
+  if (state.procurement === undefined) state.procurement = emptyProcurement();
+  const campaign = state.campaign;
+  if (!isRecord(campaign) || campaign.progress !== undefined) return data;
+  const progress = emptyServiceProgress();
+  const roofStation = Array.isArray(campaign.roofStation) ? campaign.roofStation as number[] : [];
+  const districts = Array.isArray(campaign.districts) ? campaign.districts.map((value) => ({
+    open: isRecord(value) && value.open === true,
+    star: isRecord(value) && typeof value.star === 'number' ? value.star : 1,
+  })) : [];
+  const service = { progress, roofStation, districts };
+  let settledTo = 0;
+  for (const day of listOf(campaign.days)) {
+    if (typeof day.step !== 'number' || typeof day.onTime !== 'number' || typeof day.resolved !== 'number') continue;
+    settledTo = Math.max(settledTo, day.step);
+    const districts = listOf(day.districts).flatMap(({ district, star }) =>
+      typeof district === 'number' && district >= 0 && district < 3 && typeof star === 'number' ? [{ district, star }] : [],
+    );
+    addOnTime(progress, day.onTime, Math.max(0, day.step - 1));
+    recordServiceDay(service, { resolved: day.resolved, onTime: day.onTime, districts, step: day.step });
+    for (const business of listOf(day.business)) {
+      if (typeof business.line === 'number' && typeof business.tier === 'number') {
+        recordBusinessTier(service, business.line, business.tier, Math.max(0, day.step - 1));
+      }
+    }
+  }
+  for (const order of listOf(state.orders)) {
+    const { tOrder, tDeliver } = order;
+    if (typeof tOrder === 'number' && typeof tDeliver === 'number' && tDeliver >= settledTo && tDeliver - tOrder <= PROMISE_STEPS) {
+      addOnTime(progress, 1, tDeliver);
+    }
+  }
+  campaign.progress = progress;
+  return data;
+}
+
+/** 正式的迁移表。键是迁移前的版本号，表里的 [n] 把版本 n 迁到 n+1。 */
 export const MIGRATIONS: MigrationTable = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
+  4: migrateV4ToV5,
+  5: migrateV5ToV6,
+  6: (data) => data,
 };
 
 export type MigrateResult = { ok: true; data: SaveData } | { ok: false; message: string };

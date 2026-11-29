@@ -89,7 +89,7 @@ describe('轻量的一步', () => {
   });
 
   it('经营模式：均衡玩法第 8 天起推进一天，轻量与完整的状态每 100 步只差提前派出，小结记录里读的数逐个相同', () => {
-    const start = playGame('balanced', 42, { days: 8 }).state;
+    const start = playGame('balanced', 42, { days: 8, keepHistory: true }).state;
     const full = structuredClone(start);
     const light = structuredClone(start);
     const peaksBefore = campaignOf(start).peaks.length;

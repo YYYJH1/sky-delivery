@@ -14,21 +14,25 @@ import type { UiData } from './view-model.ts';
 /** 小票条的文字是一句话，几段之间隔着全角空格。第一段（昨日的高峰）写一行，后面几段合在第二行，全角空格留在页面里但不占位置。 */
 const SPLIT = String.fromCodePoint(0x3000);
 
-function Picker({ board }: { board: BoardView }) {
+function Picker({ board, info }: { board: BoardView; info: ForecastInfo | null }) {
   return (
     <div class="picker" data-part="picker">
       <div class="picker-prompt">{board.pickPrompt}</div>
       <div class="picker-choices">
         {board.picker.map((choice) => (
-          <span
-            key={choice.district}
-            class={choice.selected ? 'word on' : 'word'}
-            data-part={`pick-${choice.district}`}
-            onClick={() => actions.clickPickDistrict(choice.rule)}
-          >
-            {choice.name}
-            {choice.selected ? <MarkCircle seed={70 + choice.district} /> : null}
-          </span>
+          <div key={choice.district} class="picker-choice">
+            <button
+              type="button"
+              class={choice.selected ? 'word on' : 'word'}
+              data-part={`pick-${choice.district}`}
+              aria-pressed={choice.selected}
+              onClick={() => actions.clickPickDistrict(choice.rule, board.shownPeak)}
+            >
+              {choice.name}
+              {choice.selected ? <MarkCircle seed={70 + choice.district} /> : null}
+            </button>
+            <ForecastButton info={info} option={choice.forecast} host="board" part={`forecast-pick-${choice.district}`} />
+          </div>
         ))}
       </div>
     </div>
@@ -36,23 +40,31 @@ function Picker({ board }: { board: BoardView }) {
 }
 
 /**
- * 一张磁贴：名称在贴上，一句说明在贴下面，悬停时在白板左边显示代价。没开放的画虚线框，说明的位置写开放的条件。
- * 数据员到岗之后，不是当前选中的、已经开放的磁贴右边有「推演」按钮，推演把这一栏改成这张卡。
+ * 一张磁贴：名称在贴上，说明和取舍在贴下面。没开放的画虚线框，说明的位置写开放的条件。
+ * 数据员到岗之后，可直接切换的磁贴右边有「推演」按钮，推演把这一栏改成这张卡。
  */
 function Magnet({ card, info }: { card: BoardCard; info: ForecastInfo | null }) {
   const cls = `magnet${card.selected ? ' on' : ''}${card.locked ? ' locked' : ''}`;
+  const notesId = `strategy-notes-${card.key}`;
   return (
     <div class={card.wide ? 'magnet-wrap wide' : 'magnet-wrap'}>
-      <div class={cls} data-part={`card-${card.key}`} onClick={() => actions.clickCard(card)}>
-        <div class="magnet-name">{card.name}</div>
-        {card.locked ? null : (
-          <div class={card.col === 1 ? 'magnet-cost right' : 'magnet-cost'} data-part={`cost-${card.key}`}>
-            {card.cost}
-          </div>
-        )}
+      <div class={cls} data-part={`card-${card.key}`}>
+        <button
+          type="button"
+          class="magnet-name"
+          aria-describedby={notesId}
+          aria-expanded={card.pick ? pickingDistrict.value : undefined}
+          aria-pressed={card.pick || card.locked ? undefined : card.selected}
+          onClick={() => actions.clickCard(card)}
+        >
+          {card.name}
+        </button>
         <ForecastButton info={info} option={card.forecast} host="board" part={`forecast-board-${card.key}`} />
       </div>
-      <div class={card.locked ? 'magnet-desc locked' : 'magnet-desc'}>{card.lockText ?? card.desc}</div>
+      <div class="magnet-notes" id={notesId}>
+        <div class={card.locked ? 'magnet-desc locked' : 'magnet-desc'}>{card.lockText ?? card.desc}</div>
+        {card.locked ? null : <div class="magnet-cost" data-part={`cost-${card.key}`}>{card.cost}</div>}
+      </div>
     </div>
   );
 }
@@ -72,7 +84,7 @@ function Column({ column, board, index, info }: { column: BoardColumn; board: Bo
         <div class="cards">
           {column.cards.flatMap((card) => [
             <Magnet key={card.key} card={card} info={info} />,
-            card.pick && pickingDistrict.value ? <Picker key={`${card.key}-picker`} board={board} /> : null,
+            card.pick && pickingDistrict.value ? <Picker key={`${card.key}-picker`} board={board} info={info} /> : null,
           ])}
         </div>
       )}

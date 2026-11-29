@@ -25,7 +25,7 @@ const BODY_POINTS: readonly (readonly [number, number])[] = [
 
 /** 货箱的半高：一张订单 8.4，双层货箱 12。 */
 export function cargoHalf(cargo: number): number {
-  return cargo === 1 ? 8.4 : 12;
+  return cargo === 1 ? 8.4 : cargo >= 3 ? 15 : 12;
 }
 
 /** 飞机的外轮廓，用于纸白衬边和影子。extra 是向外扩的宽度。 */
@@ -58,7 +58,7 @@ export function droneSilhouette(ctx: Ctx, color: string, extra: number, cargo: n
 
 export interface DroneLook {
   readonly color: string;
-  /** 0 空机，1 一个货箱，2 双层货箱。 */
+  /** 机上的货箱层数，0 表示空机。 */
   readonly cargo: number;
   /** 旋翼桨叶的相位，度。 */
   readonly spin: number;
@@ -88,7 +88,7 @@ export function drawDrone(ctx: Ctx, theme: Theme, look: DroneLook): void {
       ctx.moveTo(0, -hh + 0.6);
       ctx.lineTo(0, hh + 0.6);
       strokeWith(ctx, theme.slipInk, 1, 0.7);
-    } else {
+    } else if (look.cargo === 2) {
       strokeLine(ctx, -8.8, 0.6, 8.8, 0.6, theme.slipInk, 1.35);
       ctx.beginPath();
       ctx.moveTo(-8.8, -5.4);
@@ -98,6 +98,8 @@ export function drawDrone(ctx: Ctx, theme: Theme, look: DroneLook): void {
       ctx.moveTo(0, -hh + 0.6);
       ctx.lineTo(0, hh + 0.6);
       strokeWith(ctx, theme.slipInk, 1, 0.65);
+    } else {
+      for (const y of [-5, 5]) strokeLine(ctx, -8.8, y + 0.6, 8.8, y + 0.6, theme.slipInk, 1.35);
     }
   }
   // 机臂
@@ -249,6 +251,7 @@ export interface StationArt {
   /** 站号的字体，要先加载好。 */
   readonly font: string;
   readonly shadow: number;
+  readonly annex?: boolean;
 }
 
 /** 站点屋顶：实心的站点颜色，内侧纸白虚线框，起降圈带编号，风向袋，右下方的排线阴影。原点在屋顶左上角。 */
@@ -282,24 +285,26 @@ export function drawStationRoof(ctx: Ctx, theme: Theme, art: StationArt): void {
   ctx.setLineDash([]);
   // 起降圈和编号
   const { cx, cy, r } = landingCircle(w, h);
-  circle(ctx, cx, cy, r);
-  strokeWith(ctx, pal.paper, 2.6);
-  ctx.beginPath();
-  ctx.moveTo(cx - r - 5, cy);
-  ctx.lineTo(cx - r + 4, cy);
-  ctx.moveTo(cx + r - 4, cy);
-  ctx.lineTo(cx + r + 5, cy);
-  ctx.moveTo(cx, cy - r - 5);
-  ctx.lineTo(cx, cy - r + 4);
-  ctx.moveTo(cx, cy + r - 4);
-  ctx.lineTo(cx, cy + r + 5);
-  strokeWith(ctx, pal.paper, 1.6);
+  if (!art.annex) {
+    circle(ctx, cx, cy, r);
+    strokeWith(ctx, pal.paper, 2.6);
+    ctx.beginPath();
+    ctx.moveTo(cx - r - 5, cy);
+    ctx.lineTo(cx - r + 4, cy);
+    ctx.moveTo(cx + r - 4, cy);
+    ctx.lineTo(cx + r + 5, cy);
+    ctx.moveTo(cx, cy - r - 5);
+    ctx.lineTo(cx, cy - r + 4);
+    ctx.moveTo(cx, cy + r - 4);
+    ctx.lineTo(cx, cy + r + 5);
+    strokeWith(ctx, pal.paper, 1.6);
+  }
   ctx.fillStyle = pal.paper;
   ctx.font = `700 ${Math.round(r * 1.25)}px ${art.font}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(art.number, cx, cy + r * 0.42);
-  drawWindsock(ctx, theme, 13, 13, -24);
+  if (!art.annex) drawWindsock(ctx, theme, 13, 13, -24);
 }
 
 /** 楼顶的风向袋：一根杆的圆点，加一个条纹锥。 */
@@ -438,7 +443,7 @@ export function drawLateMark(ctx: Ctx, theme: Theme): void {
  * 头在上、身体在下的轮廓缩到最小的镜头缩放下（十来个像素高）仍然认得出是个人，所以不画成俯视的肩膀和头顶。
  * 原点在人的中心，16 像素高、11 像素宽（layout.ts 的 CLERK_HEIGHT 和 CLERK_WIDTH）。
  */
-export function drawClerk(ctx: Ctx, theme: Theme): void {
+export function drawClerk(ctx: Ctx, theme: Theme, role: 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' = 'clerk'): void {
   const { pal } = theme;
   const ink = pal.ink;
   const paper = pal.paper;
@@ -458,14 +463,20 @@ export function drawClerk(ctx: Ctx, theme: Theme): void {
   }
   // 人：身体和腿蓝黑，头纸白，蓝黑描边，身前一块纸白的记事板，板上两道线
   torso();
-  fillWith(ctx, ink);
+  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel };
+  fillWith(ctx, uniform[role]);
   legs();
   fillWith(ctx, ink);
-  rect(ctx, -2.7, 0.1, 5.4, 4.4);
-  fillWith(ctx, paper);
-  strokeWith(ctx, ink, 0.8);
-  strokeLine(ctx, -1.5, 1.6, 1.5, 1.6, ink, 0.7, 0.75);
-  strokeLine(ctx, -1.5, 3, 1.5, 3, ink, 0.7, 0.75);
+  if (role === 'mechanic') {
+    strokeLine(ctx, -2.2, 3.6, 2.7, -0.6, ink, 1.5, 1, 'round');
+    strokeLine(ctx, 1.6, -1.2, 3.3, 0, ink, 1.3, 1, 'round');
+  } else {
+    rect(ctx, -2.7, 0.1, 5.4, 4.4);
+    fillWith(ctx, paper);
+    strokeWith(ctx, ink, 0.8);
+    strokeLine(ctx, -1.5, 1.6, 1.5, 1.6, ink, 0.7, 0.75);
+    strokeLine(ctx, -1.5, 3, 1.5, 3, ink, 0.7, 0.75);
+  }
   head();
   fillWith(ctx, paper);
   strokeWith(ctx, ink, 1);

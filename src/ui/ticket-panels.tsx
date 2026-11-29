@@ -300,42 +300,62 @@ export function DayEndTicket({ d }: { d: UiData }) {
   if (!dayEndOpen.value || e === null) return null;
   return (
     <div class={d.board !== null ? 'corner rt beside' : 'corner rt'}>
-      <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket" part="dayend">
-        <div class="ticket-title" data-part="dayend-title">
-          {e.title}
-        </div>
-        <div class="ticket-sub">{e.day}</div>
-        <Sep />
-        <Rows rows={e.rows} />
-        <Sep />
-        <div class="sentences" data-part="dayend-lines">
-          {e.lines.map((line) => (
-            <div key={line}>{line}</div>
-          ))}
-        </div>
-        {e.effects.length === 0 ? null : (
-          // 效果记录接在星级的几行后面，同一段里，隔一点距离。每笔按句分行：名称一行，现在的数和不购买时的数一行
-          <div class="sentences effects" data-part="dayend-effects">
-            {e.effects.map((line) => (
-              <div key={line} class="effect">
-                {sentenceLines(line).map((part) => (
-                  <div key={part}>{part}</div>
-                ))}
-              </div>
-            ))}
+      <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="dayend">
+        <div class="ticket-scroll" data-part="dayend-scroll">
+          <div class="ticket-title" data-part="dayend-title">
+            {e.title}
           </div>
-        )}
-        {e.metrics.length === 0 ? null : (
-          <>
-            <Sep />
-            <div class="sentences" data-part="dayend-metrics">
-              {e.metrics.map((line) => (
-                <div key={line}>{line}</div>
+          <div class="ticket-sub">{e.day}</div>
+          <Sep />
+          <Rows rows={e.rows} />
+          <Sep />
+          <div class="sentences" data-part="dayend-lines">
+            {e.lines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+            {e.officeReview === null ? null : (
+              <div data-part="dayend-office-review">
+                {e.officeReview.reasons.map((reason) => <div key={reason}>{reason}</div>)}
+              </div>
+            )}
+          </div>
+          {e.business.length === 0 ? null : (
+            <>
+              <Sep />
+              <div class="sentences" data-part="dayend-business">
+                {e.business.map((line) => <div key={line}>{line}</div>)}
+              </div>
+            </>
+          )}
+          {e.effects.length === 0 ? null : (
+            // 效果记录接在星级的几行后面，同一段里，隔一点距离。每笔按句分行：名称一行，现在的数和不购买时的数一行
+            <div class="sentences effects" data-part="dayend-effects">
+              {e.effects.map((line) => (
+                <div key={line} class="effect">
+                  {sentenceLines(line).map((part) => (
+                    <div key={part}>{part}</div>
+                  ))}
+                </div>
               ))}
             </div>
-          </>
-        )}
+          )}
+          {e.metrics.length === 0 ? null : (
+            <>
+              <Sep />
+              <div class="sentences" data-part="dayend-metrics">
+                {e.metrics.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         <div class="actions">
+          {e.officeReview === null ? null : (
+            <button type="button" class="link" data-part="dayend-inspect-office" onClick={() => actions.clickDayEndInspectOffice()}>
+              {e.officeReview.action}
+            </button>
+          )}
           <span class="link" data-part="dayend-continue" onClick={() => actions.clickDayEndContinue()}>
             {e.next}
           </span>

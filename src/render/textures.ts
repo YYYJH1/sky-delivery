@@ -2,7 +2,8 @@
 // 排进一张图集（原大的两倍分辨率），运行时精灵只是取其中一块。昼夜状态一换，整张图集重画一遍（色板不同）。
 // 站点屋顶、店的门面、等降落的圈、起降口的环随场景里有什么按需画，缓存起来。
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
-import { BASE_COLORS, STATION_COLOR_NAMES } from '../content/palette.ts';
+import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
+import { STR } from '../content/strings.zh.ts';
 import { context2d, makeCanvas } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
 import {
@@ -23,8 +24,9 @@ import {
 } from './draw/objects.ts';
 import type { StationArt } from './draw/objects.ts';
 import { GATE_MAX_LEVEL, gateExtent } from './layout.ts';
-import { stationColor, withAlpha } from './look.ts';
+import { mapStationColor, withAlpha } from './look.ts';
 import type { Theme } from './look.ts';
+import type { Decoration } from '../core/index.ts';
 
 /**
  * 图集和动态纹理的分辨率：原大的两倍，设备像素比为 1 时由 Pixi 缩小，是 2×2 的均匀平均，边缘更平滑。
@@ -101,10 +103,10 @@ export class Atlas {
     const key = (name: string, n: number): void => {
       this.index.set(name, n);
     };
-    const colors = STATION_COLOR_NAMES.map((_, i) => stationColor(theme.pal, i));
+    const colors = MAP_STATION_COLOR_NAMES.map((_, i) => mapStationColor(theme.pal, i));
     // 飞机：站点颜色 × 货箱 × 旋翼相位 × 有无衬边 × 电量低
     for (let c = 0; c < colors.length; c++) {
-      for (let cargo = 0; cargo <= 2; cargo++) {
+      for (let cargo = 0; cargo <= 3; cargo++) {
         for (let f = 0; f < SPIN_FRAMES; f++) {
           for (const low of [false, true]) {
             key(`drone:${c}:${cargo}:${f}:1:${low ? 1 : 0}`, packer.add(40, 44, 20, 22, (ctx) => drawDrone(ctx, theme, { color: colors[c] as string, cargo, spin: (f * 180) / SPIN_FRAMES, casing: true, lowBattery: low })));
@@ -116,7 +118,7 @@ export class Atlas {
         key(`drone:${c}:0:0:0:${low ? 1 : 0}`, packer.add(40, 44, 20, 22, (ctx) => drawDrone(ctx, theme, { color: colors[c] as string, cargo: 0, spin: 0, casing: false, lowBattery: low })));
       }
     }
-    for (let cargo = 0; cargo <= 2; cargo++) key(`shadow:${cargo}`, packer.add(40, 44, 20, 22, (ctx) => drawDroneShadow(ctx, theme, cargo)));
+    for (let cargo = 0; cargo <= 3; cargo++) key(`shadow:${cargo}`, packer.add(40, 44, 20, 22, (ctx) => drawDroneShadow(ctx, theme, cargo)));
     // 订单小票：边框颜色（四个站）乘计时条格数，快超时和已超时是急红
     for (let c = 0; c < colors.length; c++) {
       for (let bar = 0; bar <= TICKET_BAR_MAX; bar++) {
@@ -127,6 +129,17 @@ export class Atlas {
       key(`ticket:urgent:${bar}`, packer.add(TICKET_BOX.w, TICKET_BOX.h, -TICKET_BOX.x, -TICKET_BOX.y, (ctx) => drawTicket(ctx, theme, { edge: theme.pal.red, state: 'urgent', bar })));
     }
     key('ticket:late', packer.add(TICKET_BOX.w, TICKET_BOX.h, -TICKET_BOX.x, -TICKET_BOX.y, (ctx) => drawTicket(ctx, theme, { edge: theme.pal.red, state: 'late', bar: TICKET_BAR_MAX })));
+    for (const [line, mark] of STR.business.badges.entries()) {
+      key(`ticket:business:${line}`, packer.add(TICKET_BOX.w, TICKET_BOX.h, -TICKET_BOX.x, -TICKET_BOX.y, (ctx) => {
+        ctx.fillStyle = theme.slipInk;
+        ctx.fillRect(-1.5, 1.5, 9, 9);
+        ctx.fillStyle = BASE_COLORS.slip;
+        ctx.font = `8px ${fonts.hand}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(mark, 3, 6);
+      }));
+    }
     // 派单名次的数字：手写体，纸白描边
     for (let n = 1; n <= 9; n++) {
       key(`digit:${n}`, packer.add(20, 24, 10, 15, (ctx) => drawDigit(ctx, theme, fonts.hand, String(n))));
@@ -134,6 +147,35 @@ export class Atlas {
     key('slot', packer.add(24, 24, 12, 12, (ctx) => drawSlot(ctx, theme, 17)));
     // 数据员：站点屋顶上的一个人，原大 16 像素高，外面一圈衬边
     key('clerk', packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme)));
+    for (const [role, name] of [
+      ['mechanic', STR.staff.mechanicName], ['procurement', STR.procurement.name], ['specialist', STR.business.specialistName], ['dispatcher', STR.dispatchPlan.name],
+    ] as const) {
+      key(role, packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme, role)));
+      key(`${role}:name`, packer.add(44, 22, 22, 11, (ctx) => {
+        ctx.fillStyle = theme.pal.paper;
+        ctx.fillRect(-20, -9, 40, 18);
+        ctx.fillStyle = theme.pal.ink;
+        ctx.font = `14px ${fonts.hand}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(name, 0, 1);
+      }));
+    }
+    key('handover', packer.add(36, 36, 18, 18, (ctx) => {
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 1.5);
+      ctx.strokeStyle = theme.pal.paper;
+      ctx.lineWidth = 3.8;
+      ctx.stroke();
+      ctx.strokeStyle = theme.pal.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(13, 0, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = theme.pal.ink;
+      ctx.fill();
+    }));
     key('dest:0', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, false)));
     key('dest:1', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, true)));
     key('cancel', packer.add(14, 14, 7, 7, (ctx) => drawCancelMark(ctx, theme)));
@@ -154,7 +196,7 @@ export class Atlas {
 
   drone(color: number, cargo: number, frame: number, casing: boolean, low: boolean): Texture {
     const f = casing ? frame % SPIN_FRAMES : 0;
-    return this.get(`drone:${color % STATION_COLOR_NAMES.length}:${casing ? cargo : 0}:${f}:${casing ? 1 : 0}:${low ? 1 : 0}`);
+    return this.get(`drone:${color % MAP_STATION_COLOR_NAMES.length}:${casing ? cargo : 0}:${f}:${casing ? 1 : 0}:${low ? 1 : 0}`);
   }
 
   shadow(cargo: number): Texture {
@@ -164,7 +206,7 @@ export class Atlas {
   ticket(state: 'ok' | 'urgent' | 'late', color: number, bar: number): Texture {
     if (state === 'late') return this.get('ticket:late');
     const b = Math.max(0, Math.min(TICKET_BAR_MAX, bar));
-    return state === 'urgent' ? this.get(`ticket:urgent:${b}`) : this.get(`ticket:ok:${color % STATION_COLOR_NAMES.length}:${b}`);
+    return state === 'urgent' ? this.get(`ticket:urgent:${b}`) : this.get(`ticket:ok:${color % MAP_STATION_COLOR_NAMES.length}:${b}`);
   }
 
   digit(n: number): Texture | null {
@@ -230,6 +272,8 @@ export interface StationTextureKey {
   readonly h: number;
   readonly color: number;
   readonly number: string;
+  readonly annex?: boolean;
+  readonly decoration?: Decoration;
 }
 
 /** 站点屋顶、店的门面、等降落的圈、起降口的环。同一个键只画一次。 */
@@ -257,10 +301,42 @@ export class DynamicTextures {
   /** 站点屋顶，原点在屋顶左上角。 */
   station(k: StationTextureKey): Texture {
     const shadow = Math.round(k.h * 0.09);
-    return this.cached(`st:${k.w}:${k.h}:${k.color}:${k.number}`, () => {
-      const art: StationArt = { w: k.w, h: k.h, number: k.number, color: stationColor(this.theme.pal, k.color), font: this.fonts.serif, shadow };
-      return standalone(k.w + shadow + 4, k.h + shadow + 4, 2, 2, (ctx) => drawStationRoof(ctx, this.theme, art), this.mipmaps);
+    return this.cached(`st:${k.w}:${k.h}:${k.color}:${k.number}:${k.annex === true ? 1 : 0}${k.decoration ?? ''}`, () => {
+      const art: StationArt = { w: k.w, h: k.h, number: k.number, color: mapStationColor(this.theme.pal, k.color), font: this.fonts.serif, shadow, annex: k.annex === true };
+      return standalone(k.w + shadow + 4, k.h + shadow + 4, 2, 2, (ctx) => {
+        drawStationRoof(ctx, this.theme, art);
+        if (k.decoration === undefined || k.decoration === 'none') return;
+        const { pal } = this.theme;
+        const x = k.w - 30;
+        const y = 5;
+        ctx.fillStyle = pal.ink;
+        ctx.fillRect(x, y, 24, 8);
+        if (k.decoration === 'plants') {
+          ctx.fillStyle = pal.green;
+          for (const offset of [3, 10, 17]) ctx.fillRect(x + offset, y - 2, 4, 7);
+        } else if (k.decoration === 'lantern') {
+          ctx.fillStyle = pal.amber;
+          for (const offset of [3, 10, 17]) ctx.fillRect(x + offset, y + 2, 4, 5);
+        } else {
+          ctx.fillStyle = pal.purple;
+          ctx.fillRect(x + 1, y + 1, 22, 6);
+          ctx.fillStyle = pal.slip;
+          for (const offset of [4, 10, 16]) ctx.fillRect(x + offset, y + 1, 3, 6);
+        }
+      }, this.mipmaps);
     });
+  }
+
+  milestonePlaque(): Texture {
+    return this.cached('milestone', () => standalone(12, 8, 0, 0, (ctx) => {
+      const { pal } = this.theme;
+      ctx.fillStyle = pal.ink;
+      ctx.fillRect(0, 0, 11, 7);
+      ctx.fillStyle = pal.amber;
+      ctx.fillRect(1, 1, 9, 5);
+      ctx.fillStyle = pal.paper;
+      ctx.fillRect(3, 3, 5, 1);
+    }, this.mipmaps));
   }
 
   /**
@@ -300,7 +376,7 @@ export class DynamicTextures {
           ctx.setLineDash([5 * u, 6 * u]);
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.strokeStyle = stationColor(this.theme.pal, color);
+          ctx.strokeStyle = mapStationColor(this.theme.pal, color);
           ctx.lineWidth = 2 * u;
           ctx.stroke();
         },

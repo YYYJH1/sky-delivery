@@ -123,7 +123,11 @@ function violations(state: SimState): string[] {
   for (const [key, at] of Object.entries(campaign.unlocks)) {
     if (!Number.isInteger(at) || at < -1 || at > state.step) bad.push(`unlock ${key} at ${at}`);
   }
-  if (new Set(campaign.tips.map((t) => t.id)).size !== campaign.tips.length) bad.push('a tip appears twice');
+  const tipKeys = campaign.tips.map(({ id, step, business }) => {
+    if (business === undefined) return id;
+    return id === 'businessOpened' ? `${id}/${business.line}` : `${id}/${business.line}/${step}`;
+  });
+  if (new Set(tipKeys).size !== campaign.tips.length) bad.push('a tip appears twice');
   // 推演次数和效果记录：次数在 0 到上限之间，跟踪还剩 1 到内容表的天数次日结，副本记下的数是有限的数，日结里的效果行三个数都是有限的数，后一场晚于前一场
   if (!Number.isInteger(campaign.forecast.charges) || campaign.forecast.charges < 0 || campaign.forecast.charges > FORECAST_V1.maxCharges) bad.push(`forecast charges ${campaign.forecast.charges}`);
   for (const watch of campaign.effectWatches) {
@@ -191,7 +195,7 @@ function overHover(state: SimState): string | null {
 }
 
 function run(seed: number, steps: number, open = false): { state: SimState; hashes: string[]; succeeded: Record<string, number> } {
-  const state = campaignState({ seed });
+  const state = campaignState({ seed, keepHistory: true });
   if (open) unlockAll(state); // 各项开放全部打开，随机命令从一开始就能成功
   const rng = createRng(seed + 777);
   // 就近降落的开关用单独的随机数流：不改变上面那条流产生的命令序列

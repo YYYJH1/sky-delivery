@@ -2,7 +2,9 @@
 // 每一档都从基础价直接算出后取整，不在上一档取整后的价格上累乘。
 // 幂用整数次连乘算，不用 Math.pow，因为它的末位在不同的引擎之间可能不同。
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { MAP_V1 } from '../../content/map_v1.ts';
+import { WATER_TOWN_BAY_CAP } from '../../content/cities_v1.ts';
+import { mapForCity } from '../cities.ts';
+import type { CityId } from '../../content/cities_v1.ts';
 import type { RoofSize } from '../../content/table_types.ts';
 
 /** base 的 n 次方，n 是非负整数，连乘。 */
@@ -35,8 +37,8 @@ export function stationBasePrice(count: number): number {
 }
 
 /** 在一块屋顶上建站的价格：基准价乘屋顶的价格系数，取整。 */
-export function stationPrice(count: number, roof: number): number {
-  const coef = (MAP_V1.roofs[roof] as { priceCoef: number }).priceCoef;
+export function stationPrice(count: number, roof: number, city?: CityId): number {
+  const coef = (mapForCity(city).roofs[roof] as { priceCoef: number }).priceCoef;
   return Math.round(stationBasePrice(count) * coef);
 }
 
@@ -53,6 +55,6 @@ export function gateUpgradesTotal(level: number): number {
 }
 
 /** 屋顶大小对应的停机位上限。 */
-export function bayCap(size: RoofSize): number {
-  return ECONOMY_V1.bayCap[size];
+export function bayCap(size: RoofSize, city?: CityId): number {
+  return (city === 'waterTown' ? WATER_TOWN_BAY_CAP : ECONOMY_V1.bayCap)[size];
 }

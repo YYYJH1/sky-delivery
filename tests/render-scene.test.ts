@@ -339,6 +339,20 @@ describe('送达和退单的记号，送餐目的地', () => {
     expect(destinations(state)).toEqual([]);
     expect(campaignOf(state).opening.done).toBe(true);
   });
+
+  it('第一张订单的编号不是 0 时，接收垫也按订单的编号找到楼', () => {
+    const state = quietState();
+    state.orderBase = 4;
+    const order = addOrder(state, { merchant: 0, building: 6, portion: 1, prepSteps: 10, tOrder: 0 });
+    expect(order.id).toBe(4);
+    const d = state.drones[0];
+    if (d === undefined) throw new Error('no drone');
+    d.onboard = [order.id];
+    d.route = [{ kind: StopKind.Drop, order: order.id }];
+    d.state = DroneState.Fly;
+    const home = state.world.buildings[6] as { x: number; y: number };
+    expect(destinations(state)).toEqual([{ x: home.x, y: home.y, active: true }]);
+  });
 });
 
 describe('几何', () => {

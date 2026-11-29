@@ -12,9 +12,9 @@
 // 拉远的过程中静态层的纹理按旧倍率随镜头缩放，挪完才按新倍率重新烘焙（setCamera、prepareMove、refreshStatic）。
 import { Application, Container, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import type { BLEND_MODES } from 'pixi.js';
-import { STATION_COLOR_NAMES } from '../content/palette.ts';
+import { MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { DroneState, LAND_STEPS, LOW_BATTERY, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS } from '../core/index.ts';
+import { DROP_STEPS, DroneState, LAND_STEPS, LOW_BATTERY, PICK_STEPS, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS, fleetActionSteps, orderById } from '../core/index.ts';
 import type { Drone, SimState } from '../core/index.ts';
 import { grainTile } from './bake.ts';
 import { bakeScaleFor, boardToScreen, markerUnits, screenToBoard, visibleBoardRect } from './camera.ts';
@@ -27,7 +27,7 @@ import type { LookBlend } from './daynight.ts';
 import { clipOutside, headingOf, inflate, lerp, moveClear, unionRect } from './geometry.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
 import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize } from './layout.ts';
-import { LOOK_NAMES, hexToInt, mixColor, palFor, stationColor, themeFor } from './look.ts';
+import { LOOK_NAMES, hexToInt, mapStationColor, mixColor, palFor, themeFor } from './look.ts';
 import type { Look, Theme } from './look.ts';
 import { districtFootprints, placeNames } from './names.ts';
 import type { NameSite, NameWorld } from './names.ts';
@@ -49,17 +49,22 @@ import {
   holdEase,
   holdingSlots,
   labelSpots,
+  mechanicStation,
   nearestStationOf,
   orbitOffset,
   pickLabelSpot,
   placeTickets,
+  procurementStation,
   railEnds,
   roofsByIndex,
+  specialistStation,
   showsTakeoffWait,
   simplify,
   slotWorldPositions,
   stackLines,
+  stationPaletteIndex,
   stationRoofRect,
+  stationRoofSections,
   takeoffCounts,
   waitingTickets,
 } from './scene.ts';
@@ -190,6 +195,8 @@ export interface RenderFrame {
 export interface RenderStats {
   drones: number;
   tickets: number;
+  businessBadges?: number;
+  milestonePlaques?: number;
   stations: number;
   routeQuads: number;
   /** 上一帧更新精灵和航线花的毫秒。 */
@@ -215,6 +222,9 @@ export interface RenderStats {
   links?: number;
   /** 上一帧画了几个数据员，没到岗时为 0，到岗之后为 1。 */
   clerks?: number;
+  mechanics?: number;
+  procurementClerks?: number;
+  handoverRings?: number;
 }
 
 const PARKED_SCALE = 0.44;
@@ -309,17 +319,28 @@ export class MapRenderer {
     shopFronts: Pool<Sprite>;
     shopNames: Pool<Sprite>;
     stationRoofs: Pool<Sprite>;
+    milestonePlaques: Pool<Sprite>;
     selection: Pool<Sprite>;
     roofFrames: Pool<Sprite>;
     slots: Pool<Sprite>;
     gates: Pool<Sprite>;
     clerks: Pool<Sprite>;
+    mechanics: Pool<Sprite>;
+    mechanicNames: Pool<Sprite>;
+    procurementClerks: Pool<Sprite>;
+    procurementNames: Pool<Sprite>;
+    specialists: Pool<Sprite>;
+    specialistNames: Pool<Sprite>;
+    dispatchers: Pool<Sprite>;
+    dispatcherNames: Pool<Sprite>;
     links: Pool<Sprite>;
     parked: Pool<Sprite>;
     dest: Pool<Sprite>;
+    handoverRings: Pool<Sprite>;
     rings: Pool<Sprite>;
     marks: Pool<Sprite>;
     tickets: Pool<Sprite>;
+    businessBadges: Pool<Sprite>;
     digits: Pool<Sprite>;
     shadows: Pool<Sprite>;
     drones: Pool<Sprite>;
@@ -423,17 +444,28 @@ export class MapRenderer {
       shopFronts: mk(layers.shops, Texture.WHITE),
       shopNames: mk(layers.shops, Texture.WHITE),
       stationRoofs: mk(layers.stations, Texture.WHITE),
+      milestonePlaques: mk(layers.gates, Texture.WHITE),
       selection: mk(layers.selection, Texture.WHITE),
       roofFrames: mk(layers.frames, Texture.WHITE),
       slots: mk(layers.stations, this.atlas.get('slot')),
       gates: mk(layers.gates, Texture.WHITE),
       clerks: mk(layers.clerks, this.atlas.get('clerk')),
+      mechanics: mk(layers.clerks, this.atlas.get('mechanic')),
+      mechanicNames: mk(layers.labels, this.atlas.get('mechanic:name')),
+      procurementClerks: mk(layers.clerks, this.atlas.get('procurement')),
+      procurementNames: mk(layers.labels, this.atlas.get('procurement:name')),
+      specialists: mk(layers.clerks, this.atlas.get('specialist')),
+      specialistNames: mk(layers.labels, this.atlas.get('specialist:name')),
+      dispatchers: mk(layers.clerks, this.atlas.get('dispatcher')),
+      dispatcherNames: mk(layers.labels, this.atlas.get('dispatcher:name')),
       links: mk(layers.links, Texture.WHITE),
       parked: mk(layers.parked, this.atlas.drone(0, 0, 0, false, false)),
       dest: mk(layers.dest, this.atlas.get('dest:0')),
+      handoverRings: mk(layers.dest, this.atlas.get('handover')),
       rings: mk(layers.routes, Texture.WHITE),
       marks: mk(layers.marks, this.atlas.get('cancel')),
       tickets: mk(layers.tickets, this.atlas.ticket('ok', 0, 10)),
+      businessBadges: mk(layers.labels, this.atlas.get('ticket:business:0')),
       digits: mk(layers.labels, this.atlas.get('digit:1')),
       shadows: mk(layers.shadows, this.atlas.shadow(0)),
       drones: mk(layers.drones, this.atlas.drone(0, 0, 0, true, false)),
@@ -442,15 +474,15 @@ export class MapRenderer {
     };
     // 航线：每种站点颜色三档尾迹加一档点线，各一个网格
     const blend = this.routeBlend();
-    this.tail = STATION_COLOR_NAMES.map((_, c) =>
+    this.tail = MAP_STATION_COLOR_NAMES.map((_, c) =>
       TAIL_ALPHA.map((a) => {
-        const batch = new QuadBatch(4096, hexToInt(stationColor(this.theme.pal, c)), a, blend);
+        const batch = new QuadBatch(4096, hexToInt(mapStationColor(this.theme.pal, c)), a, blend);
         layers.routes.addChild(batch.mesh);
         return batch;
       }),
     );
-    this.lead = STATION_COLOR_NAMES.map((_, c) => {
-      const batch = new QuadBatch(4096, hexToInt(stationColor(this.theme.pal, c)), LEAD_ALPHA, blend);
+    this.lead = MAP_STATION_COLOR_NAMES.map((_, c) => {
+      const batch = new QuadBatch(4096, hexToInt(mapStationColor(this.theme.pal, c)), LEAD_ALPHA, blend);
       layers.routes.addChild(batch.mesh);
       return batch;
     });
@@ -806,6 +838,11 @@ export class MapRenderer {
     const { slots: holdSlot, counts: holdCount } = holdingSlots(state, nowSteps);
     const takeoffWaiting = takeoffCounts(state, nowSteps);
     const clerkAt = clerkStation(state);
+    const mechanicAt = mechanicStation(state);
+    const procurementAt = procurementStation(state);
+    const specialistAt = specialistStation(state);
+    const dispatcherAt = state.campaign?.dispatcher === undefined ? undefined
+      : state.stations.findLast((station) => !station.removed && state.campaign?.stations[station.id]?.kind !== 'landingPad')?.id;
     const stationGeo = new Map<number, StationGeo>();
     const roofRects: Rect[] = [];
     const pendingHold: HoldTag[] = [];
@@ -818,7 +855,8 @@ export class MapRenderer {
       if (st.removed) continue;
       const { rect, center } = stationRoofRect(this.stationRoofs, state, st.id, this.opts.roofOfStation(state, st.id));
       const limit = this.opts.bayLimit?.(state, st.id) ?? st.bays;
-      const slots = slotWorldPositions(rect.x, rect.y, rect.w, rect.h, st.bays, limit);
+      const sections = stationRoofSections(this.stationRoofs, state, st, rect, limit);
+      const slots = sections.flatMap(({ rect, bays, limit }) => slotWorldPositions(rect.x, rect.y, rect.w, rect.h, bays, limit));
       const radius = Math.max(60, Math.sqrt(rect.w * rect.w + rect.h * rect.h) / 2 + 16);
       // 起降口的环围着屋顶左侧带站号的起降圈，圆心在起降圈的圆心。站点中心在屋顶正中，压在起降圈的右缘和停机位之间，
       // 环画在那里会盖住站号和停机位的角标，所以不放在站点中心
@@ -827,36 +865,42 @@ export class MapRenderer {
       const level = gateLevelOf(state, st.id);
       const unit = Math.round(U.mark * 20) / 20;
       stationGeo.set(st.id, { rect, center, slots, radius, gate: { x: gatePoint.x, y: gatePoint.y, rim: gateOuter(pad.r, level, unit) } });
-      roofRects.push(inflate(rect, 3));
-      const color = st.id % STATION_COLOR_NAMES.length;
-      const base = P.stationRoofs.next();
-      const tex = this.dyn.station({ w: Math.round(rect.w), h: Math.round(rect.h), color, number: String(st.id + 1) });
-      base.texture = tex;
-      base.anchor.set(tex.defaultAnchor?.x ?? 0, tex.defaultAnchor?.y ?? 0);
-      const p = board.toBoard(rect.x, rect.y);
-      base.position.set(p.x, p.y);
-      base.rotation = board.angle;
-      base.scale.set(1);
-      // 选中的站：外面一圈粗框
-      if (frame.selected === st.id) {
-        const sel = P.selection.next();
-        const st2 = this.dyn.selection(rect.w, rect.h);
-        sel.texture = st2;
-        sel.anchor.set(st2.defaultAnchor?.x ?? 0, st2.defaultAnchor?.y ?? 0);
-        sel.position.set(p.x, p.y);
-        sel.rotation = board.angle;
-        sel.scale.set(1);
-      }
-      // 停机位
-      const size = slotSize(rect.h, st.bays, limit);
-      for (const sp of slots) {
-        const slot = P.slots.next();
-        const q = board.toBoard(sp.x, sp.y);
-        slot.texture = this.atlas.get('slot');
-        slot.anchor.set(0.5, 0.5);
-        slot.position.set(q.x, q.y);
-        slot.rotation = board.angle;
-        slot.scale.set(size / 17);
+      const color = stationPaletteIndex(state, st.id);
+      let firstSlot = 0;
+      for (const section of sections) {
+        const roof = section.rect;
+        roofRects.push(inflate(roof, 3));
+        occupied.push(board.boundsOf(roof));
+        const base = P.stationRoofs.next();
+        const decoration = section.annex ? undefined : state.campaign?.stations[st.id]?.decoration;
+        const tex = this.dyn.station({ w: Math.round(roof.w), h: Math.round(roof.h), color, number: String(st.id + 1), annex: section.annex, decoration });
+        base.texture = tex;
+        base.anchor.set(tex.defaultAnchor?.x ?? 0, tex.defaultAnchor?.y ?? 0);
+        const p = board.toBoard(roof.x, roof.y);
+        base.position.set(p.x, p.y);
+        base.rotation = board.angle;
+        base.scale.set(1);
+        if (frame.selected === st.id) {
+          const sel = P.selection.next();
+          const st2 = this.dyn.selection(roof.w, roof.h);
+          sel.texture = st2;
+          sel.anchor.set(st2.defaultAnchor?.x ?? 0, st2.defaultAnchor?.y ?? 0);
+          sel.position.set(p.x, p.y);
+          sel.rotation = board.angle;
+          sel.scale.set(1);
+        }
+        const size = slotSize(roof.h, section.bays, section.limit);
+        const end = firstSlot + section.bays;
+        for (; firstSlot < end; firstSlot++) {
+          const sp = slots[firstSlot] as Vec;
+          const slot = P.slots.next();
+          const q = board.toBoard(sp.x, sp.y);
+          slot.texture = this.atlas.get('slot');
+          slot.anchor.set(0.5, 0.5);
+          slot.position.set(q.x, q.y);
+          slot.rotation = board.angle;
+          slot.scale.set(size / 17);
+        }
       }
       // 起降口的环：一级只有起降圈，每升一级外面多一道环。每放行一架飞机（起飞和降落都算）转一整圈，
       // 转一圈的时长是这座站现在的起降间隔，没有放行时停在起点。环比等降落的圈小得多，是实线，和它分得开
@@ -882,6 +926,31 @@ export class MapRenderer {
         const h = CLERK_HEIGHT * k;
         this.clerkBoxes.push(board.boundsOf({ x: rect.x + spot.x - w / 2, y: rect.y + spot.y - h / 2, w, h }));
       }
+      for (const [role, stationedAt, people, names] of [
+        ['mechanic', mechanicAt, P.mechanics, P.mechanicNames],
+        ['procurement', procurementAt, P.procurementClerks, P.procurementNames],
+        ['specialist', specialistAt, P.specialists, P.specialistNames],
+        ['dispatcher', dispatcherAt, P.dispatchers, P.dispatcherNames],
+      ] as const) {
+        if (stationedAt !== st.id) continue;
+        const k = clerkScale(Math.round(rect.w), Math.round(rect.h), U.mark);
+        const spot = clerkSpot(Math.round(rect.h), k);
+        const sharesRoof = clerkAt === st.id || (role !== 'mechanic' && mechanicAt === st.id) || (role === 'specialist' && procurementAt === st.id);
+        const x = role === 'dispatcher' ? rect.w * 0.48 : role !== 'mechanic' && sharesRoof ? rect.w - spot.x : spot.x;
+        const y = role === 'dispatcher' ? rect.h - spot.y : role !== 'procurement' && sharesRoof ? rect.h - spot.y : spot.y;
+        const at = board.toBoard(rect.x + x, rect.y + y);
+        const person = people.next();
+        person.texture = this.atlas.get(role);
+        person.anchor.set(0.5, 0.5);
+        person.position.set(at.x, at.y);
+        person.rotation = board.angle;
+        person.scale.set(k);
+        const label = names.next();
+        label.texture = this.atlas.get(`${role}:name`);
+        label.anchor.set(0.5, 0.5);
+        label.position.set(at.x, at.y - 18 * U.mark);
+        label.scale.set(U.mark);
+      }
       // 等降落的圈和架数：圈心在站点中心
       const c = board.toBoard(center.x, center.y);
       const count = holdCount.get(st.id) ?? 0;
@@ -899,11 +968,25 @@ export class MapRenderer {
       // 站点旁的字：等起飞的架数和等降落的架数并列
       const queued = takeoffWaiting.get(st.id) ?? 0;
       if (count > 0 || queued > 0) pendingHold.push({ cx: c.x, cy: c.y, radius, hold: count, takeoff: queued });
-      occupied.push(board.boundsOf(rect));
     }
-    this.stats.stations = P.stationRoofs.active;
+    const plaquesByRoof = new Map<number, number>();
+    for (const milestone of state.campaign?.progress.milestones ?? []) {
+      const roof = this.stationRoofs.get(milestone.roof);
+      if (roof === undefined) continue;
+      const i = plaquesByRoof.get(milestone.roof) ?? 0;
+      plaquesByRoof.set(milestone.roof, i + 1);
+      const p = board.toBoard(roof.rect.x + 6 + 13 * (i % 6), roof.rect.y + roof.rect.h - 7 - 9 * Math.floor(i / 6));
+      const plaque = P.milestonePlaques.next();
+      plaque.texture = this.dyn.milestonePlaque();
+      plaque.position.set(p.x, p.y);
+      plaque.rotation = board.angle;
+    }
+    this.stats.stations = stationGeo.size;
+    this.stats.milestonePlaques = P.milestonePlaques.active;
     this.stats.gates = P.gates.active;
     this.stats.clerks = P.clerks.active;
+    this.stats.mechanics = P.mechanics.active;
+    this.stats.procurementClerks = P.procurementClerks.active;
 
     // 店的门面和票杆上的小票
     const first = firstOrderSince(state, Math.floor(nowSteps) - 2400);
@@ -971,10 +1054,11 @@ export class MapRenderer {
       }
     }
     let ticketCount = 0;
+    let businessBadgeCount = 0;
     for (const group of shops) {
       const front = this.frontByShop.get(group.shop);
       if (front === undefined || !open.has(group.shop)) continue;
-      const color = Math.max(0, group.nearestStation) % STATION_COLOR_NAMES.length;
+      const color = stationPaletteIndex(state, group.nearestStation);
       for (const placed of placeTickets(front, group.shown, U.ticket)) {
         const t = placed.ticket;
         const sprite = P.tickets.next();
@@ -985,6 +1069,15 @@ export class MapRenderer {
         sprite.rotation = board.angle + (front.angle * Math.PI) / 180 + (placed.tilt * Math.PI) / 180;
         sprite.scale.set(U.ticket);
         ticketCount += 1;
+        if (t.businessLine !== undefined) {
+          const badge = P.businessBadges.next();
+          badge.texture = this.atlas.get(`ticket:business:${t.businessLine}`);
+          badge.anchor.copyFrom(sprite.anchor);
+          badge.position.copyFrom(sprite.position);
+          badge.rotation = sprite.rotation;
+          badge.scale.copyFrom(sprite.scale);
+          businessBadgeCount += 1;
+        }
         const cp = board.toBoard(placed.center.x, placed.center.y);
         this.ticketPoints.push({ order: t.order, x: cp.x, y: cp.y });
         const rank = frame.ranks.get(t.order);
@@ -1015,6 +1108,7 @@ export class MapRenderer {
       }
     }
     this.stats.tickets = ticketCount;
+    this.stats.businessBadges = businessBadgeCount;
     this.placeHoldLabels(pendingHold, occupied, P.holdTexts);
 
     // 送餐目的地
@@ -1052,6 +1146,7 @@ export class MapRenderer {
       this.placeDrone(frame, d, stationGeo, slotOf, holdSlot, seconds, roofRects, P);
     }
     this.stats.drones = droneCount;
+    this.stats.handoverRings = P.handoverRings.active;
     let quads = 0;
     for (const batch of [...this.tail.flat(), ...this.lead]) {
       batch.end();
@@ -1083,7 +1178,7 @@ export class MapRenderer {
     const { state, alpha, nowSteps } = frame;
     const board = this.opts.board;
     const U = this.units;
-    const color = d.home % STATION_COLOR_NAMES.length;
+    const color = stationPaletteIndex(state, d.home);
     const low = d.battery < LOW_BATTERY * RANGE;
     const station = d.station >= 0 ? geo.get(d.station) : undefined;
     const slotPos = station !== undefined && slotOf.has(d.id) ? station.slots[slotOf.get(d.id) as number] : undefined;
@@ -1110,7 +1205,7 @@ export class MapRenderer {
         casing = false;
         break;
       case DroneState.Takeoff: {
-        const p = ease(1 - (d.tEnd - nowSteps) / TAKEOFF_STEPS);
+        const p = ease(1 - (d.tEnd - nowSteps) / fleetActionSteps(state, TAKEOFF_STEPS));
         if (station !== undefined && slotPos !== undefined) {
           x = lerp(slotPos.x, station.center.x, p);
           y = lerp(slotPos.y, station.center.y, p);
@@ -1120,14 +1215,14 @@ export class MapRenderer {
         casing = p > 0.35;
         const stop = d.route[0];
         if (stop !== undefined) {
-          const order = state.orders[stop.order];
+          const order = orderById(state, stop.order);
           const m = order === undefined ? undefined : state.world.merchants[order.merchant];
           if (m !== undefined) heading = headingOf(x, y, m.x, m.y);
         }
         break;
       }
       case DroneState.Land: {
-        const p = ease(1 - (d.tEnd - nowSteps) / LAND_STEPS);
+        const p = ease(1 - (d.tEnd - nowSteps) / fleetActionSteps(state, LAND_STEPS));
         if (station !== undefined && slotPos !== undefined) {
           x = lerp(station.center.x, slotPos.x, p);
           y = lerp(station.center.y, slotPos.y, p);
@@ -1163,12 +1258,22 @@ export class MapRenderer {
       this.drawRoute(d, x, y, color, roofRects, board);
     }
     const bp = board.toBoard(x, y);
+    if (d.state === DroneState.Pick || d.state === DroneState.Drop) {
+      const duration = fleetActionSteps(state, d.state === DroneState.Pick ? PICK_STEPS : DROP_STEPS);
+      const progress = Math.max(0, Math.min(1, 1 - (d.tEnd - nowSteps) / duration));
+      const ring = P.handoverRings.next();
+      ring.texture = this.atlas.get('handover');
+      ring.anchor.set(0.5, 0.5);
+      ring.position.set(bp.x, bp.y);
+      ring.rotation = board.angle + progress * Math.PI * 2;
+      ring.scale.set(U.mark);
+    }
     // 朝向：世界里的朝向加上画板的转角
     let h = heading === null ? this.headings.get(d.id) : heading + board.angle;
     if (h === undefined) h = board.angle;
     if (d.state === DroneState.Fly && Math.hypot(d.tx - x, d.ty - y) < 0.5) h = this.headings.get(d.id) ?? h;
     this.headings.set(d.id, h);
-    const cargo = d.onboard.length === 0 ? 0 : d.load >= 2 || d.onboard.length >= 2 ? 2 : 1;
+    const cargo = d.onboard.length === 0 ? 0 : Math.min(3, Math.max(d.load, d.onboard.length));
     const frameIndex = Math.floor(seconds * 16 + d.id * 3) % SPIN_FRAMES;
     if (parked) {
       const spr = P.parked.next();

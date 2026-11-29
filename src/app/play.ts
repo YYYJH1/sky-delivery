@@ -4,13 +4,13 @@
 // 小结时刻之前副本停在同一步，用它算出这一场按开局的卡的结果，补进主状态刚生成的小结记录。
 // 效果记录的对照：玩家购买起降口升级、双层货箱、就近降落时，复制一份尚未购买的状态当副本，之后与主状态逐步同推，
 // 玩家的其他命令也做给它，小结生成之后把副本这一场的指标记进对应的效果跟踪（twins.ts）。
-// 副本由这里持有，不属于游戏状态，不进状态哈希和存档。读档之后、或者主状态被外部改过之后，这一场没有副本。
+// 副本由这里持有，不属于游戏状态，不进状态哈希和存档。读档之后、或者主状态被外部改过之后，这一场没有副本。读档时效果跟踪也全部删掉（核心的 dropEffectWatches）。
 // 复制状态用 structuredClone，副本里要做的事都是核心里的纯函数（core/campaign/shadow.ts、effects.ts）。
 // 界面和命令行工具推进状态、执行命令都经过这里，游戏的结果不受副本影响。
 // 两种副本都只读自己的小结记录里的几个数（准时、超时、取消、收入、各片区的数、等飞机的秒数、起降排队、每趟单数、回站飞行），推进它们用轻量的一步
 // （核心的 stepLight）：不算派单里「提前派出」的比较名单，这些数与用 step 推进时逐位相同。主状态永远用 step。
-import { applyCommand, attachBaseline, dayOf, finishShadow, forwardToShadow, openShadow, peakStartingAt, step, stepLight, summaryStep } from '../core/index.ts';
-import type { BaselineDraft, Command, CommandResult, EffectWatch, PeakName, Shadow, SimState } from '../core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, applyCommand, attachBaseline, businessSchedule, dayOf, finishShadow, forwardToShadow, openShadow, peakStartingAt, procurementCommand, step, stepLight, summaryStep } from '../core/index.ts';
+import type { BaselineDraft, Command, CommandResult, EffectWatch, PeakName, ProcurementPurchase, Shadow, SimState } from '../core/index.ts';
 import { createTwins } from './twins.ts';
 
 export interface PlayOptions {
@@ -19,6 +19,10 @@ export interface PlayOptions {
    * 整场用的是开局的卡时 draft 不是 null，但不会补进记录。给测试和统计工具看副本的结果用，不得修改状态。
    */
   onDraft?(day: number, peak: PeakName, draft: BaselineDraft | null): void;
+  /** 采购员成功购买时通知界面或自动玩家。 */
+  onProcurement?(purchase: ProcurementPurchase, price: number): void;
+  /** 用于只测经营进程的无头运行。关闭时不复制开局策略。 */
+  baseline?: boolean;
   /**
    * 要不要给效果记录开「不购买」的副本，缺省要。关掉之后购买照常记效果跟踪，但没有副本的数，日结里不写效果行，状态里也没有副本记下的数。
    * 只要小结对照的统计工具关掉它，免得每笔购买多推几份状态。
@@ -49,7 +53,16 @@ export function createPlay(state: SimState, options: PlayOptions = {}): Play {
   const light = options.light !== false;
   const twins = createTwins({ light });
   const useTwins = options.twins !== false;
+  const useBaseline = options.baseline !== false;
   const advanceShadow = light ? stepLight : step;
+
+  function command(command: Command): CommandResult {
+    const copy = useTwins ? twins.copyBefore(state, command) : null;
+    const result = applyCommand(state, command);
+    if (result.ok && shadow !== null) forwardToShadow(shadow, state, command);
+    if (result.ok && useTwins) twins.afterCommand(state, command, copy);
+    return result;
+  }
 
   return {
     step(): void {
@@ -57,8 +70,20 @@ export function createPlay(state: SimState, options: PlayOptions = {}): Play {
         step(state);
         return;
       }
-      const starting = peakStartingAt(state.step);
-      if (starting !== null) shadow = openShadow(structuredClone(state), dayOf(state.step), starting);
+      if (useBaseline) {
+        const day = dayOf(state.step);
+        const mealTick = BUSINESS_V1.lines[GROUP_MEAL_LINE]?.tick;
+        const mealStarting = state.step % DAY_STEPS === mealTick && businessSchedule(state, GROUP_MEAL_LINE) !== null;
+        const starting = mealStarting ? 'noon' : peakStartingAt(state.step);
+        if (starting !== null && (shadow?.day !== day || shadow.peak !== starting)) {
+          shadow = openShadow(structuredClone(state), day, starting);
+        }
+      }
+      const purchase = procurementCommand(state);
+      if (purchase !== null) {
+        const spent = state.campaign.spent;
+        if (command(purchase).ok) options.onProcurement?.(purchase, state.campaign.spent - spent);
+      }
       let draft: BaselineDraft | null = null;
       let finished: { day: number; peak: PeakName } | null = null;
       if (shadow !== null && state.step >= summaryStep(shadow.day, shadow.peak)) {
@@ -80,14 +105,7 @@ export function createPlay(state: SimState, options: PlayOptions = {}): Play {
       }
     },
 
-    command(command: Command): CommandResult {
-      // 会记效果跟踪的购买，要在主状态执行之前复制，副本里才没有这次购买
-      const copy = useTwins ? twins.copyBefore(state, command) : null;
-      const result = applyCommand(state, command);
-      if (result.ok && shadow !== null) forwardToShadow(shadow, state, command);
-      if (result.ok && useTwins) twins.afterCommand(state, command, copy);
-      return result;
-    },
+    command,
 
     drop(): void {
       shadow = null;

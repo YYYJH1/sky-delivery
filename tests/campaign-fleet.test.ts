@@ -185,7 +185,7 @@ describe('回站飞行：飞行并且在回站，是空载飞行的一部分，�
     const peak = campaignOf(state).tally.peak;
     expect([peak.back.length, peak.fleet.length, peak.takeoffWait.length, peak.queue.length, peak.sorties.length]).toEqual([1, 1, 1, 1, 1]);
     expect(emptyTally(3).peak.back).toEqual([0, 0, 0]);
-    expect(emptyTally(3).peak).toEqual({ steps: 0, fleet: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], back: [0, 0, 0], takeoffWait: [0, 0, 0], queue: [0, 0, 0], sorties: [0, 0, 0] });
+    expect(emptyTally(3).peak).toEqual({ steps: 0, handlingSteps: 0, fleet: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], back: [0, 0, 0], takeoffWait: [0, 0, 0], queue: [0, 0, 0], sorties: [0, 0, 0] });
   });
 });
 
@@ -631,7 +631,7 @@ describe('小结的记录：机队时间构成和各站的一行', () => {
   it('生成记录之后，当场高峰的计数清零，每座站的行留着，下一场高峰重新累计', () => {
     const state = quietState();
     recordWith(state, { steps: 900, takeoffWait: [5], queue: [6], sorties: [7], fleet: [[1, 2, 3, 4, 5]], back: [2] });
-    expect(campaignOf(state).tally.peak).toEqual({ steps: 0, fleet: [[0, 0, 0, 0, 0]], back: [0], takeoffWait: [0], queue: [0], sorties: [0] });
+    expect(campaignOf(state).tally.peak).toEqual({ steps: 0, handlingSteps: 0, fleet: [[0, 0, 0, 0, 0]], back: [0], takeoffWait: [0], queue: [0], sorties: [0] });
   });
 });
 

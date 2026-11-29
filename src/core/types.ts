@@ -2,6 +2,7 @@
 // 没有类实例、函数、Infinity、NaN 和 undefined。
 import type { RngState } from './rng.ts';
 import type { PeakName } from './systems/schedule.ts';
+import type { CityId } from '../content/cities_v1.ts';
 
 export type ScenarioId = 'oldStreet' | 'threeDistricts' | 'sparseOffice';
 export type LayoutId = 'default' | 'single' | 'three' | 'edge';
@@ -35,7 +36,9 @@ export interface SimConfig {
   rules: RuleSet; // 开局的规则
   orderEndStep: number | null; // 这一步及之后不再产生订单，null 表示一直产生
   mode: GameMode; // 经营模式用地图 v1 和内容表，场景、布局、地图种子、飞机数、来单率、起降间隔都不起作用
+  city?: CityId; // 缺省为原城，水乡有独立地图和经营规则
   returnRule: ReturnRule; // 开局的飞完回哪的规则，经营模式里买了就近降落或切换开关之后，现在的规则在 state.returnRule 里
+  keepHistory: boolean; // 保留全部历史：为 true 时，已经结束的订单和统计里按秒记的旧数据都不从状态里移出，要读全部订单的工具和测试用
 }
 
 // ---- 地图 ----
@@ -115,7 +118,9 @@ export interface Drone {
 }
 
 export interface Order {
+  regular?: true;
   id: number;
+  line: number; // 普通订单为 -1，业务订单为业务线编号
   tOrder: number;
   merchant: number;
   building: number;
@@ -160,7 +165,7 @@ export interface RuleChange {
 
 export interface Stats {
   stranded: number; // 电量耗尽的次数
-  // 按站、按秒累计：每步的等降落架数、空停机位数、停机位总数
+  // 按站、按秒累计：每步的等降落架数、空停机位数、停机位总数。每一行的第 k 个数记的是第 state.secondBase + k 秒
   landWait: number[][];
   bayEmpty: number[][];
   bayTotal: number[][];
@@ -185,7 +190,11 @@ export interface CampaignDistrict {
 
 export interface CampaignStation {
   roof: number; // 建在哪块候选屋顶上（地图 v1 里 roofs 的下标）
+  kind?: 'landingPad'; // 普通站点省略
+  extension?: { roof: number; purchase: Purchase }; // 并入这座站的第二块屋顶，共用原来的起降口
   gateLevel: number; // 起降口等级 1 到 3
+  gatePaid?: number; // 有过半价改装时保留实付总额，供当天退站使用
+  decoration?: Decoration;
   built: Purchase; // 建站
   bays: Purchase[]; // 在新站自带的停机位之外买的，按买的先后
 }
@@ -233,6 +242,18 @@ export type Unlocks = Record<UnlockKey, number>;
 export interface RuleSets {
   noon: RuleSet;
   evening: RuleSet;
+}
+
+export interface DispatchPlan {
+  rules: RuleSet;
+  fallback: { backlog: number; select: string } | null;
+}
+
+export interface DispatcherState {
+  periods: DispatchPlan[];
+  since: number;
+  triggeredAt: number | null;
+  manual: boolean;
 }
 
 /** 新店相对片区中心的方位。 */
@@ -287,9 +308,100 @@ export interface DayRecord {
   busy: number[] | null;
   /**
    * 效果：购买改装之后的几次日结里，每笔购买一行，写这项改装对应的指标现在的数值和不购买时的数值（见 effects.ts）。
-   * 购买前的数值、现在的数值或副本的数值没有的那一天不写这一行。存档格式 3 以前的记录为空
+   * 现在的数值或副本的数值没有的那一天不写这一行。存档格式 3 以前的记录为空
    */
   effects: EffectLine[];
+  business: BusinessDayRecord[];
+  businessNotice?: BusinessEvent;
+}
+
+export interface BusinessResult {
+  day: number;
+  total: number;
+  onTime: number;
+}
+
+export interface BusinessChange {
+  day: number;
+  shop: number | null;
+  tier: number;
+  paused: boolean;
+  end?: true;
+}
+
+export interface BusinessArrival {
+  tick: number;
+  shop: number;
+  building: number;
+  prepSteps: number;
+}
+
+export interface BusinessBatch {
+  day: number;
+  shop: number | null;
+  tier: number;
+  trial: boolean;
+  firstOrder: number;
+  total: number;
+  planned?: BusinessArrival[];
+  orderIds?: number[];
+}
+
+export interface BusinessDayRecord {
+  line: number;
+  tier: number | null; // null 表示试单
+  total: number;
+  onTime: number;
+  event: 'tierUnlocked' | 'downgraded' | 'paused' | null;
+  eventTier: number | null;
+  pending?: true;
+}
+
+export interface BusinessLineState {
+  phase: 'locked' | 'trial' | 'ready' | 'active' | 'paused';
+  openDay: number | null;
+  candidates: number[];
+  shop: number | null;
+  tier: number;
+  maxTier: number;
+  goodDays: number;
+  badDays: number;
+  trialDay: number | null;
+  trialResult: BusinessResult | null;
+  trialSign?: 'requested' | 'slotsFull';
+  startDay: number | null;
+  pending: BusinessChange | null;
+  batch: BusinessBatch | null;
+  recent: BusinessResult[];
+}
+
+export interface BusinessState {
+  officeOpenedDay: number | null;
+  lines: BusinessLineState[];
+  expansion?: BusinessExpansion;
+}
+
+export type BusinessEvent = { day: number; start: number; end: number } & (
+  { kind: 'rain' } | { kind: 'festival'; shop: number } | { kind: 'businessSurge'; line: number }
+);
+
+export interface LargeOrderOffer {
+  day: number; // 邀约发出日，旧存档中也作为已接单的出餐日
+  dispatchDay?: number; // 接下一次性大单后确认的出餐日
+  shop: number;
+  building: number;
+  count: number;
+  accepted: boolean;
+  batch: BusinessBatch | null;
+  result: BusinessResult | null;
+}
+
+export interface BusinessExpansion {
+  sinceDay: number;
+  specialistHired: boolean;
+  today: BusinessEvent | null;
+  tomorrow: BusinessEvent | null;
+  offer: LargeOrderOffer | null;
 }
 
 /** 高峰小结说明的主句。id 对应词表 summary.main 的键，参数名与词表一致。 */
@@ -382,6 +494,9 @@ export interface PeakRecord {
   revenue: number; // 进账
   districts: PeakDistrictRow[]; // 生成时开通的片区，按片区编号
   segments: PeakSegments | null; // 只统计已经送达的订单，没有送达的订单时为 null
+  roadSeconds?: number | null; // 已送达订单的平均在途秒数，旧记录没有
+  handlingSeconds?: number | null; // 高峰作业用秒数除以已送达单数，不含等待出餐
+  merchantWait?: MerchantWait[];
   select: string; // 生成时「调度策略」的卡。是「先到先送」时界面不显示「提前派出」那一段
   early: number | null; // 提前派出的订单数。这一场中途换过「调度策略」时为 null
   changedMidPeak: boolean; // 这一场中途换过「调度策略」
@@ -433,14 +548,29 @@ export type TipId =
   | 'canAddBay'
   | 'dataClerk'
   | 'gateBusy'
-  | 'openOffice';
+  | 'openOffice'
+  | 'businessOpened'
+  | 'businessTrialPassed'
+  | 'businessTrialFailed'
+  | 'businessTierUnlocked'
+  | 'businessDowngraded'
+  | 'businessPaused';
 
-/** 一条便签。id 对应词表 tips 的键，每条最多出现一次。界面显示之后用 readTip 命令标记已读。 */
+export interface BusinessTip {
+  line: number;
+  trialSign?: 'signed' | 'slotsFull';
+  count?: number;
+  onTime?: number;
+  tier?: number;
+}
+
+/** 一条便签。id 对应词表 tips 的键。业务事件可以重复出现，用步数区分。 */
 export interface TipRecord {
   id: TipId;
   step: number; // 出现的步
   station: number | null; // gateBusy 的站编号（n 号站是编号加一），其余为 null
   read: boolean;
+  business?: BusinessTip;
 }
 
 /** 结局：三个片区都到了四星。只记一次，之后照常运行。 */
@@ -470,6 +600,7 @@ export interface AwayRecord {
  */
 export interface PeakTally {
   steps: number; // 计数覆盖的步数，也就是这一场高峰里已经累加过的步数
+  handlingSteps: number; // 起飞、降落、取餐和送达的架·步数，不含等待出餐
   /** 按无人机的归属站（home）累计各类的「架·步」数。每座站一行，五项依次是：载货飞行、空载飞行、作业（含等待出餐）、排队、停放。 */
   fleet: number[][];
   /** 按无人机的归属站（home）累计回站飞行（飞行并且在回站）的「架·步」数，每座站一项。已经算在 fleet 的空载飞行里，这里另计一份，五类的数不变。 */
@@ -500,13 +631,19 @@ export interface ForecastState {
 }
 
 /**
- * 购买后写效果的三种改装，各自对应一个指标：
+ * 购买后写效果的改装，各自对应一个指标：
  * gate 起降口升级：这座站的起降排队秒数（PeakStationRow.gateWait）；
- * doubleBox 双层货箱：全场每趟单数，即这一场已送达的订单数（onTime 加 late 减 lateOpen）除以各站 sorties 的合计，合计为 0 时没有这项数据；
+ * doubleBox、tripleBox 货箱：全场每趟单数，即这一场已送达的订单数（onTime 加 late 减 lateOpen）除以各站 sorties 的合计，合计为 0 时没有这项数据；
  * nearest 就近降落：全场回站飞行占机队时间的百分数（PeakRecord.fleetBack），只算送完单回站的飞行，不含去店铺取餐的飞行。
+ * flightSpeed 机型提速：已送达订单的平均在途秒数。handling 快速交接：每单作业秒数，不含等待出餐。
  * 就近降落的开关、买无人机、加停机位和建站不记。
  */
-export type EffectKind = 'gate' | 'doubleBox' | 'nearest';
+export interface MerchantWait {
+  steps: number;
+  orders: number;
+}
+
+export type EffectKind = 'gate' | 'doubleBox' | 'tripleBox' | 'nearest' | 'flightSpeed' | 'handling' | 'landingPad';
 
 /**
  * 副本（不购买的一份）在某一场高峰里这项改装的指标。副本由会话层持有（src/app/twins.ts），不在状态里；
@@ -525,14 +662,15 @@ export interface EffectTwin {
  */
 export interface EffectWatch {
   kind: EffectKind;
+  merchantIds?: number[]; // 起降点建成时离它最近的店
   step: number; // 购买成功的步
   station: number | null; // gate 的站编号，其余为 null
-  level: number | null; // gate 升到的等级，其余为 null
+  level: number | null; // 起降口、机型提速或快速交接升到的等级，其余为 null
   peak: PeakName | null; // 购买前取数的那一场是午高峰还是晚高峰，购买时还没有小结记录为 null
   beforeDay: number | null; // 那一场的游戏日，购买时还没有小结记录为 null
   before: number | null; // 购买前的数值：原始的数，没有小结记录或者记录里没有这项数据为 null
   left: number; // 还要经过几次日结。每次日结减 1，减到 0 时这条记录删掉
-  /** 副本记下的数，按先后排。没有副本（读档之后，副本作废或被挤掉）时不再增加，这一天就写不出这一行 */
+  /** 副本记下的数，按先后排。没有副本（副本作废或被挤掉）时不再增加，这一天就写不出这一行。读档时跟踪全部删掉 */
   twins: EffectTwin[];
 }
 
@@ -543,13 +681,34 @@ export interface EffectWatch {
 export interface EffectLine {
   kind: EffectKind;
   station: number | null; // gate 的站编号（n 号站是编号加一），其余为 null
-  level: number | null; // gate 升到的等级，其余为 null
+  level: number | null; // 起降口、机型提速或快速交接升到的等级，其余为 null
   peak: PeakName; // 现在的数取自哪一类高峰
   beforeDay: number; // 购买前的数值取自哪一天的这场高峰
   afterDay: number; // 现在的数值取自哪一天的这场高峰，晚于 beforeDay。副本的数取自同一场
-  before: number; // 购买前的数值。gate 是秒，doubleBox 是单数，nearest 是百分数
+  before: number | null; // 购买前的数值，旧记录可能没有机型提速和快速交接的指标
   after: number; // 现在的数值，单位同上
   twin: number; // 不购买时同一场的数值，单位同上
+}
+
+export type MilestoneReward = 'businessSlot' | 'padSlot' | 'forecastSlot' | 'tierGroup' | 'tierTea' | 'tierNight' | 'halfPrice';
+
+export interface Milestone {
+  id: string;
+  step: number;
+  roof: number;
+  reward: MilestoneReward | null;
+}
+
+export interface ServiceProgress {
+  onTime: number;
+  milestones: Milestone[];
+  rewards: {
+    businessSlots: number;
+    padSlots: number;
+    forecastSlots: number;
+    businessTiers: number[];
+    discounts: number;
+  };
 }
 
 export interface CampaignState {
@@ -582,21 +741,63 @@ export interface CampaignState {
   tally: FleetTally; // 机队时间和排队的计数，只读状态累计，不影响任何决定
   forecast: ForecastState; // 推演次数，只记录，推演本身在应用层算
   effectWatches: EffectWatch[]; // 购买改装之后还在跟踪效果的记录，只读小结记录和会话层交来的副本的数，不影响任何决定
+  business: BusinessState;
+  progress: ServiceProgress;
+  dispatcher?: DispatcherState;
+  neighborhood?: RegularCustomer[];
+}
+
+export type Decoration = 'none' | 'plants' | 'lantern' | 'awning';
+
+export interface RegularCustomer {
+  building: number;
+  shop: number;
+  onTime: number;
+  repeats: number;
 }
 
 export interface SimState {
   config: SimConfig;
   world: World;
   step: number;
-  rng: { orders: RngState; dispatch: RngState };
+  rng: { orders: RngState; dispatch: RngState; business: RngState };
   rules: RuleSet;
-  capacity: number; // 载量（份）。沙盒取配置的值，经营模式里买了双层货箱之后改变
+  capacity: number; // 载量（份）。沙盒取配置的值，经营模式里购买货箱改装后改变
+  equipment: FleetEquipment;
+  procurement: ProcurementState;
   returnRule: ReturnRule; // 飞完回哪。沙盒取配置的值，经营模式里买下就近降落时变成 nearest，之后用 setNearestLanding 命令在 nearest 和 home 之间切换
   stations: Station[];
   drones: Drone[];
   orders: Order[];
+  /**
+   * orders 数组里第一张订单的编号，也就是已经移出状态的订单张数。编号为 id 的订单在 orders[id - orderBase]，
+   * 新订单的编号是 orderBase + orders.length。取订单一律用 orderById，不要把编号当作数组下标。
+   */
+  orderBase: number;
   pending: number[]; // 尚未派出的订单，按下单顺序
   openQueue: number[]; // 尚未取走的订单，按下单顺序，用于退单检查
   stats: Stats;
+  /** stats 里按秒记的三张表（landWait、bayEmpty、bayTotal）每一行里第一个数对应的秒：第 k 个数记的是第 secondBase + k 秒。 */
+  secondBase: number;
   campaign: CampaignState | null; // 沙盒模式为 null
+}
+
+export interface FleetEquipment {
+  mechanicHired: boolean;
+  speedFactor: number;
+  handlingFactor: number;
+}
+
+export interface ProcurementTarget {
+  station: number;
+  bays: number;
+  drones: number;
+}
+
+export interface ProcurementState {
+  hired: boolean;
+  reserve: number;
+  reserveCampus?: boolean;
+  reserveSpecialist?: boolean;
+  targets: ProcurementTarget[];
 }

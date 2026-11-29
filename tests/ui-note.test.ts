@@ -1,12 +1,13 @@
 // 片区纸条：按核心的 districtNote 选哪一条句子并填上参数。另测星的写法，以及多个片区时怎么轮换。
 // 句子里的准时率线、取消率线、订单的下限都取自内容表（STARS_V1），内容表重新校准之后这里不用改。文字取自词表。
 import { describe, expect, it } from 'vitest';
+import { DISTRICT_RATES_V1 } from '../src/content/districts_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
-import { DAY_STEPS, districtNote } from '../src/core/index.ts';
+import { DAY_STEPS, advance, applyCommand, districtNote, unlock } from '../src/core/index.ts';
 import type { NoteKind } from '../src/core/index.ts';
 import { noteDistrictFor, nextNoteDistrict, noteText, noteView, openDistricts, starsText } from '../src/ui/note.ts';
-import { batchOrders, campaignOf, campaignState } from './campaign-helpers.ts';
+import { batchOrders, campaignOf, campaignState, quietState } from './campaign-helpers.ts';
 
 /** 升到 star 星的条件，二星到五星。 */
 function rule(star: number): { onTimeMin: number; cancelBelow: number | null } {
@@ -189,6 +190,35 @@ describe('纸条的视图', () => {
     expect(view).toMatchObject({ name: '写字楼区', star: 3 });
     expect(view.text.startsWith('写字楼区　')).toBe(true);
     expect(view.kind).toBe('noData'); // 老街的订单不算写字楼区的
+  });
+
+  it('原城大学城从开通当天起显示各天开业倍率，开业期结束后收起', () => {
+    const state = quietState({}, false);
+    const campaign = campaignOf(state);
+    const campus = 2;
+    const openDay = 5;
+    advance(state, openDay * DAY_STEPS + 2700);
+    campaign.money = 10_000;
+    campaign.districts[1] = { open: true, star: 4 };
+    unlock(state, 'showCampus');
+    expect(noteView(state, campus).opening).toBeNull();
+    expect(applyCommand(state, { type: 'openDistrict', district: campus }).ok).toBe(true);
+
+    for (const [index, multiplier] of DISTRICT_RATES_V1[campus]!.opening!.entries()) {
+      expect(noteView(state, campus).opening).toBe(`开业第 ${index + 1} 天，订单量约为平时的 ${Math.round(100 * multiplier)}%`);
+      advance(state, (openDay + index + 1) * DAY_STEPS + 1 - state.step);
+    }
+    expect(noteView(state, campus).opening).toBeNull();
+  });
+
+  it('其他片区和水乡大学城开通时不显示此提示', () => {
+    const original = campaignState();
+    campaignOf(original).districts[1]!.open = true;
+    expect(noteView(original, 1).opening).toBeNull();
+
+    const waterTown = campaignState({ city: 'waterTown' });
+    campaignOf(waterTown).districts[2]!.open = true;
+    expect(noteView(waterTown, 2).opening).toBeNull();
   });
 });
 

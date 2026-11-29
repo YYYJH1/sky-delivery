@@ -20,7 +20,7 @@ function coreFailureCodes(): string[] {
 }
 
 /** 词表里有、核心不会返回的键：界面自己用的。 */
-const UI_ONLY_KEYS = ['noStationSelected', 'needDoubleBox'];
+const UI_ONLY_KEYS = ['noStationSelected', 'needDoubleBox', 'needPreviousFlightSpeed', 'needPreviousQuickHandover'];
 
 describe('对照表', () => {
   it('核心的每个原因代码都在表里，表里也没有核心没有的代码', () => {

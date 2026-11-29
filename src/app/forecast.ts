@@ -1,4 +1,4 @@
-// 推演：购买前的对照计算。给定一个经营模式的状态和一个选项（核心的一条命令），
+// 推演：购买前的对照计算。给定一个经营模式的状态和一个选项（单条命令或停机位和无人机的组合），
 // 用若干套订单序列分别运行「带选项」和「不带选项」两份状态，比较接下来两场高峰的小结，说明这个选项是更好、更差还是差别不明显。
 // 全部是纯函数，只读输入的状态，不写存档，不属于游戏状态，不进状态哈希。界面通过 forecast-client.ts 在后台线程里调用。
 //
@@ -6,14 +6,15 @@
 // 其中一份先执行选项，然后两份都推进到接下来第二场高峰的小结生成之后。订单随机数流只管来什么订单，
 // 派单的随机数流不动，所以两份状态里的订单完全相同，两个结果是同一批订单上的配对比较，差别只来自选项。
 //
-// 比较的量：推进期间新生成的小结记录里，准时单数的合计和收入的合计，带选项的减去不带选项的。
+// 比较推进期间新生成的小结里的准时单数和收入，带选项的减去不带选项的。
+// 多片区经营时，基础设施、改装和调度的推演也列出每个片区的准时单数差。
 //
 // 订单序列的种子：由状态里的 config.seed 和 step，再加上序列编号 r 和盐 salt，经整数混合得到（见 sequenceSeed）。
 // 同一个状态、同一个 r、同一个盐，种子相同，同一个局面推演两次的结果相同。盐不同，序列互不相关：推演用 0，
 // 核对方向用的「真值」用另一个盐，序列与推演的不同。种子不含购买记录，同一步上先后推演不同的选项时用的是同一批序列。
 //
 // 结论按符号检验：更好的次数不少于门槛时为「更好」，更差的次数不少于门槛时为「更差」，其余为「差别不明显」。
-// 门槛是双侧 5% 水平下的最小次数（见 signTestThreshold），16 套时为 13。
+// 门槛是双侧 5% 水平下的最小次数（见 signTestThreshold），32 套时为 23。
 //
 // 复制要快：已经送达或退单的订单不会再变，两份状态和输入的状态共用这些订单对象，只复制尚无结果的订单和状态的其余部分。
 // 整局的订单占状态的大头，第 30 天的局面有七千多张订单，其中绝大多数已有结果。
@@ -22,11 +23,14 @@
 // 推进要快：两份副本都用轻量的一步（核心的 stepLight）。它只比 step 少算派单里「按下单顺序的比较名单」和「提前派出」的记录，
 // 这些记录只进统计和小结的文字。推演只读小结记录里的准时单数和收入，派给哪架飞机、起降、进账都与 step 逐位相同，所以结果不变。
 // ForecastParams.light 设为 false 时改用 step，测试和耗时对照用。
-import { OrderStatus, applyCommand, createRng, dayOf, quoteCommand, step, stepLight, summaryStep } from '../core/index.ts';
-import type { Command, CommandFailure, Order, PeakName, SimState } from '../core/index.ts';
+import { DAY_STEPS, FORECAST_V1, GROUP_MEAL_LINE, LANDING_PADS_V1, OrderStatus, PROMISE_STEPS, applyCommand, createRng, dayOf, orderPromiseSteps, procurementCommand, quoteCommand, step, stepLight, summaryStep } from '../core/index.ts';
+import type { Command, CommandFailure, CommandQuote, Order, PeakName, SimState } from '../core/index.ts';
 
-/** 订单序列数的默认值。以后从内容表读，现在由调用方传入。 */
-export const DEFAULT_SEQUENCES = 16;
+/** 扩机组合只在推演副本执行，经营模式中仍分别购买两项。 */
+export type ForecastAction = Command | { readonly type: 'expandFleet'; readonly station: number };
+
+/** 订单序列数的默认值，取自内容表。界面发起推演时传入的也是内容表里的这个数。 */
+export const DEFAULT_SEQUENCES = FORECAST_V1.sequences;
 
 /** 推进到接下来第几场高峰的小结生成之后。当前正在进行的高峰算作第一场。 */
 export const HORIZON_PEAKS = 2;
@@ -74,6 +78,11 @@ export interface ForecastParams {
   timing?: ForecastTiming;
 }
 
+interface DistrictOnTimeSum {
+  district: number;
+  onTimeSum: number;
+}
+
 /** 一个选项在一段序列上的原始结果。几段合起来由 mergeForecast 得出 ForecastResult。 */
 export interface ForecastPart {
   ok: true;
@@ -81,6 +90,8 @@ export interface ForecastPart {
   from: number;
   onTimeDiffs: number[];
   revenueDiffs: number[];
+  /** 各已开通片区在这一段所有序列上的准时单数差的合计。 */
+  districtOnTimeSums?: readonly DistrictOnTimeSum[];
   startStep: number;
   endStep: number;
   price: number;
@@ -105,6 +116,8 @@ export interface ForecastDone {
   meanOnTime: number;
   /** 收入差的平均值 */
   meanRevenue: number;
+  /** 各已开通片区在这次推演统计时段里的准时单数差，按序列取平均。 */
+  districtOnTime?: readonly { district: number; meanOnTime: number }[];
   verdict: ForecastVerdict;
   /** 判「更好」或「更差」所需的最少套数，即这个序列数下符号检验的门槛 */
   threshold: number;
@@ -210,7 +223,7 @@ export function forecastEndStep(from: number): number {
 /**
  * 符号检验的门槛：序列数为 sequences 时，双侧 5% 水平下，判定「更好」或「更差」所需的最少套数。
  * 零假设是每一套里更好和更差的机会各占一半，次数服从二项分布 B(n, 1/2)。门槛是最小的 k，使得 2 × P(X ≥ k) 不大于 5%。
- * 16 套时 P(X ≥ 13) = 697 / 65536 = 1.06%，双侧 2.13%，P(X ≥ 12) = 3.84%，双侧 7.68%，所以门槛是 13。
+ * 32 套时 P(X ≥ 23) = 43081973 / 4294967296 = 1.00%，双侧 2.01%，P(X ≥ 22) = 2.51%，双侧 5.01%，超过 5%，所以门槛是 23。
  * 序列数不超过 5 时任何次数都达不到 5%，返回 sequences + 1，表示怎么都判不出来。
  */
 export function signTestThreshold(sequences: number): number {
@@ -288,50 +301,117 @@ export function openCopy(state: SimState, seed: number, copier: StateCopier = co
   return copy;
 }
 
+/** 先问一个停机位的价，再按多出这一个停机位的状态检查购机条件。 */
+export function quoteFleetExpansion(state: SimState, station: number): CommandQuote {
+  const bay = quoteCommand(state, { type: 'buyBay', station });
+  if (!bay.ok && bay.reason !== 'notEnoughMoney') return bay;
+  const stations = state.stations.map((entry, id) => id === station ? { ...entry, bays: entry.bays + 1 } : entry);
+  const drone = quoteCommand({ ...state, stations }, { type: 'buyDrone', station });
+  const price = bay.price + drone.price;
+  if (!drone.ok && drone.reason !== 'notEnoughMoney') return { ...drone, price };
+  const ok = (state.campaign?.money ?? 0) >= price;
+  return { ok, reason: ok ? null : 'notEnoughMoney', kind: 'buy', price };
+}
+
 /**
  * 在副本上执行选项。资金不足时先把余额补到刚好够，价签的开放不用补：副本复制自输入的状态，开放的情况相同，
  * 价签没开放的状态本来就买不了，推演之前的报价已经把它拦下了（见 forecastRuns）。
  * 返回 null 表示执行了，否则是失败原因。
  */
-export function applyOption(copy: SimState, option: Command, price: number, short: boolean): CommandFailure | null {
+export function applyOption(copy: SimState, option: ForecastAction, price: number, short: boolean): CommandFailure | null {
+  if (option.type === 'expandFleet') {
+    const quote = quoteFleetExpansion(copy, option.station);
+    if (!quote.ok && quote.reason !== 'notEnoughMoney') return quote.reason ?? 'unknownCommand';
+    if (!quote.ok && copy.campaign !== null) copy.campaign.money = quote.price;
+    const bay = applyCommand(copy, { type: 'buyBay', station: option.station });
+    if (!bay.ok) return bay.reason;
+    const drone = applyCommand(copy, { type: 'buyDrone', station: option.station });
+    return drone.ok ? null : drone.reason;
+  }
   if (short && copy.campaign !== null) copy.campaign.money = price;
   const result = applyCommand(copy, option);
-  return result.ok ? null : result.reason;
+  if (!result.ok) return result.reason;
+  // 只建空屋顶不能比较选址的新增运力。每个候选都按相同数量配置无人机。
+  if (option.type === 'buildLandingPad' && copy.campaign !== null) {
+    for (let i = 0; i < LANDING_PADS_V1.forecastDrones; i++) {
+      const buy = { type: 'buyDrone', station: result.id } as const;
+      const quote = quoteCommand(copy, buy);
+      if (quote.reason === 'notEnoughMoney') copy.campaign.money = quote.price;
+      const stocked = applyCommand(copy, buy);
+      if (!stocked.ok) return stocked.reason;
+    }
+  }
+  return null;
 }
 
 /** 推进到第 endStep 步之前，也就是 step 等于 endStep 时停下。light 为真时每一步用轻量的 stepLight，缺省用 step。 */
 export function advanceTo(copy: SimState, endStep: number, light = false): void {
-  if (light) while (copy.step < endStep) stepLight(copy);
-  else while (copy.step < endStep) step(copy);
+  const advance = light ? stepLight : step;
+  if (!copy.procurement.hired) {
+    while (copy.step < endStep) advance(copy);
+    return;
+  }
+  // 推演中的两份状态各按自己的可用资金采购，无需再创建小结或效果副本。
+  while (copy.step < endStep) {
+    const purchase = procurementCommand(copy);
+    if (purchase !== null) applyCommand(copy, purchase);
+    advance(copy);
+  }
 }
 
 interface Outcome {
   onTime: number;
   revenue: number;
+  districtOnTime: number[];
 }
 
-/** 推进期间新生成的小结记录里，准时单数和收入的合计。from 是推进之前已有的记录数。 */
-function outcomeOf(state: SimState, from: number): Outcome {
+/** 统计此次推进新生成的小结。from 是推进之前已有的记录数。 */
+function outcomeOf(state: SimState, from: number, period: ForecastPeriod, includeDistricts: boolean): Outcome {
   const peaks = state.campaign?.peaks ?? [];
   let onTime = 0;
   let revenue = 0;
+  const districtOnTime: number[] = [];
+  if (period.byOrderDay === true) {
+    const stop = period.firstStep + DAY_STEPS;
+    for (let i = state.orders.length - 1; i >= 0; i--) {
+      const order = state.orders[i] as Order;
+      if (order.tOrder < period.firstStep) break;
+      if (order.tOrder >= stop || order.tDeliver < 0) continue;
+      if (order.tDeliver - order.tOrder <= orderPromiseSteps(order)) onTime += 1;
+      revenue += order.rev;
+    }
+    return { onTime, revenue, districtOnTime };
+  }
   for (let i = from; i < peaks.length; i++) {
     const record = peaks[i];
-    if (record === undefined) continue;
+    if (record === undefined || record.step < period.firstStep) continue;
     onTime += record.onTime;
     revenue += record.revenue;
+    if (includeDistricts) {
+      for (const row of record.districts) {
+        districtOnTime[row.district] = (districtOnTime[row.district] ?? 0) + row.onTime;
+      }
+    }
   }
-  return { onTime, revenue };
+  return { onTime, revenue, districtOnTime };
+}
+
+interface ForecastPeriod {
+  firstStep: number;
+  endStep: number;
+  byOrderDay?: true;
 }
 
 /** 推演中还在算的一个选项。 */
 interface Live {
   index: number;
-  option: Command;
+  option: ForecastAction;
   price: number;
   short: boolean;
+  period: ForecastPeriod;
   onTime: number[];
   revenue: number[];
+  districtOnTimeSums?: DistrictOnTimeSum[];
 }
 
 /**
@@ -342,7 +422,7 @@ interface Live {
  */
 export function* forecastPartRuns(
   state: SimState,
-  options: readonly Command[],
+  options: readonly ForecastAction[],
   params: ForecastParams = {},
 ): Generator<number, (ForecastPart | ForecastUnavailable)[], undefined> {
   const sequences = params.sequences ?? DEFAULT_SEQUENCES;
@@ -354,21 +434,34 @@ export function* forecastPartRuns(
   const copier = params.copy ?? copyShared;
   const light = params.light ?? true;
   const timing = params.timing;
+  const startStep = state.step;
+  const ordinary = { firstStep: startStep, endStep: forecastEndStep(startStep) };
+  // 改档次日起生效。提前推演时，比较生效当天的午晚高峰。
+  const effectiveStep = (dayOf(startStep) + 1) * DAY_STEPS;
+  const business = { firstStep: effectiveStep, endStep: forecastEndStep(effectiveStep) };
+  // 下午茶和夜宵可能在高峰以外结束。跟踪生效日的订单，到次日 11:30。
+  const lateBusiness: ForecastPeriod = { firstStep: effectiveStep, endStep: effectiveStep + DAY_STEPS + 2 * PROMISE_STEPS, byOrderDay: true };
 
   // 先用只读的报价筛一遍：条件不满足的选项直接无法推演，资金不足的照样推演
   const results: (ForecastPart | ForecastUnavailable | null)[] = options.map(() => null);
+  const openDistricts = state.campaign?.districts.flatMap((entry, district) => entry.open ? [district] : []) ?? [];
   let live: Live[] = [];
   options.forEach((option, index) => {
-    const quote = quoteCommand(state, option);
+    const quote = option.type === 'expandFleet' ? quoteFleetExpansion(state, option.station) : quoteCommand(state, option);
     if (!quote.ok && quote.reason !== 'notEnoughMoney') {
       results[index] = { ok: false, reason: quote.reason ?? 'unknownCommand' };
       return;
     }
-    live.push({ index, option, price: quote.price, short: !quote.ok, onTime: [], revenue: [] });
+    const period = option.type !== 'setBusinessTier' ? ordinary : option.line === GROUP_MEAL_LINE ? business : lateBusiness;
+    const item: Live = { index, option, price: quote.price, short: !quote.ok, period, onTime: [], revenue: [] };
+    if (option.type === 'setRules' || (period === ordinary && openDistricts.length > 1)) {
+      item.districtOnTimeSums = openDistricts.map((district) => ({ district, onTimeSum: 0 }));
+    }
+    live.push(item);
   });
+  const includeDistricts = live.some((item) => item.districtOnTimeSums !== undefined);
+  const periods = [...new Set(live.map((item) => item.period))].sort((a, b) => a.endStep - b.endStep);
 
-  const startStep = state.step;
-  const endStep = forecastEndStep(startStep);
   const firstRecord = state.campaign?.peaks.length ?? 0;
   /** 距上一次调用的毫秒数，没有计时时为 0 */
   let mark = 0;
@@ -389,15 +482,21 @@ export function* forecastPartRuns(
       timing.copyMs += lap();
       timing.copies += 1;
     }
-    advanceTo(base, endStep, light);
-    if (timing !== undefined) {
-      timing.advanceMs += lap();
-      timing.steps += endStep - startStep;
+    const baseOutcomes = new Map<ForecastPeriod, Outcome>();
+    for (const period of periods) {
+      const before = base.step;
+      advanceTo(base, period.endStep, light);
+      if (timing !== undefined) {
+        timing.advanceMs += lap();
+        timing.steps += period.endStep - before;
+      }
+      baseOutcomes.set(period, outcomeOf(base, firstRecord, period, includeDistricts && period === ordinary));
     }
-    const baseOutcome = outcomeOf(base, firstRecord);
 
     const failed: Live[] = [];
     for (const item of live) {
+      const { endStep } = item.period;
+      const baseOutcome = baseOutcomes.get(item.period) as Outcome;
       lap();
       const copy = openCopy(state, seed, copier);
       const reason = applyOption(copy, item.option, item.price, item.short);
@@ -416,16 +515,24 @@ export function* forecastPartRuns(
         timing.advanceMs += lap();
         timing.steps += endStep - startStep;
       }
-      const outcome = outcomeOf(copy, firstRecord);
+      const districtSums = item.districtOnTimeSums;
+      const outcome = outcomeOf(copy, firstRecord, item.period, districtSums !== undefined);
       item.onTime.push(outcome.onTime - baseOutcome.onTime);
       item.revenue.push(outcome.revenue - baseOutcome.revenue);
+      if (districtSums !== undefined) {
+        for (const row of districtSums) {
+          row.onTimeSum += (outcome.districtOnTime[row.district] ?? 0) - (baseOutcome.districtOnTime[row.district] ?? 0);
+        }
+      }
     }
     if (failed.length > 0) live = live.filter((item) => !failed.includes(item));
     yield r - from + 1;
   }
 
   for (const item of live) {
-    results[item.index] = { ok: true, from, onTimeDiffs: item.onTime, revenueDiffs: item.revenue, startStep, endStep, price: item.price };
+    const part: ForecastPart = { ok: true, from, onTimeDiffs: item.onTime, revenueDiffs: item.revenue, startStep, endStep: item.period.endStep, price: item.price };
+    if (item.districtOnTimeSums !== undefined) part.districtOnTimeSums = item.districtOnTimeSums;
+    results[item.index] = part;
   }
   return results as (ForecastPart | ForecastUnavailable)[];
 }
@@ -442,20 +549,30 @@ export function mergeForecast(sequences: number, parts: readonly (ForecastPart |
   if (head === undefined) throw new RangeError('no parts to merge');
   const onTime: number[] = [];
   const revenue: number[] = [];
+  const districtSums = new Map<number, number>();
   for (const p of ok) {
     if (p.from !== onTime.length) throw new RangeError('parts must cover the sequences without gaps or overlaps');
     onTime.push(...p.onTimeDiffs);
     revenue.push(...p.revenueDiffs);
+    if (p.districtOnTimeSums !== undefined) {
+      for (const { district, onTimeSum } of p.districtOnTimeSums) {
+        districtSums.set(district, (districtSums.get(district) ?? 0) + onTimeSum);
+      }
+    }
   }
   if (onTime.length !== sequences) throw new RangeError('parts must cover all sequences');
-  return summarizeForecast(onTime, revenue, { startStep: head.startStep, endStep: head.endStep, price: head.price });
+  const summary = summarizeForecast(onTime, revenue, { startStep: head.startStep, endStep: head.endStep, price: head.price });
+  if (head.districtOnTimeSums !== undefined) {
+    summary.districtOnTime = Array.from(districtSums, ([district, onTimeSum]) => ({ district, meanOnTime: onTimeSum / sequences }));
+  }
+  return summary;
 }
 
 /**
  * 对一个或几个选项逐套订单序列推演，算全部序列。每算完一套序列让出一次，值是已经算完的套数。返回值是每个选项的结果，次序与 options 相同。
  * 几个选项放在一起算时，同一套序列上不带选项的那一份只运行一次，几个选项共用，结果与逐个推演的完全相同。
  */
-export function* forecastRuns(state: SimState, options: readonly Command[], params: ForecastParams = {}): Generator<number, ForecastResult[], undefined> {
+export function* forecastRuns(state: SimState, options: readonly ForecastAction[], params: ForecastParams = {}): Generator<number, ForecastResult[], undefined> {
   if (params.range !== undefined) throw new RangeError('forecastRuns computes every sequence, use forecastPartRuns for a range');
   const sequences = params.sequences ?? DEFAULT_SEQUENCES;
   const parts = yield* forecastPartRuns(state, options, params);
@@ -463,7 +580,7 @@ export function* forecastRuns(state: SimState, options: readonly Command[], para
 }
 
 /** 几个选项一起推演，同一套序列上不带选项的那一份只运行一次。结果与逐个调用 forecast 的相同。 */
-export function forecastBatch(state: SimState, options: readonly Command[], params: ForecastParams = {}): ForecastResult[] {
+export function forecastBatch(state: SimState, options: readonly ForecastAction[], params: ForecastParams = {}): ForecastResult[] {
   const run = forecastRuns(state, options, params);
   for (;;) {
     const next = run.next();
@@ -475,6 +592,6 @@ export function forecastBatch(state: SimState, options: readonly Command[], para
  * 推演一个选项。输入的状态不修改。选项在这个状态下不能执行时返回无法推演和失败原因，资金不足的选项照样推演。
  * 在后台线程里调用时用 forecast-client.ts。
  */
-export function forecast(state: SimState, option: Command, params: ForecastParams = {}): ForecastResult {
+export function forecast(state: SimState, option: ForecastAction, params: ForecastParams = {}): ForecastResult {
   return forecastBatch(state, [option], params)[0] as ForecastResult;
 }

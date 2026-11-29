@@ -59,7 +59,7 @@ export function liveView(state: SimState): LiveView | null {
   const far = farthestRow(view.rows);
   return {
     rows: view.rows.map((r) => {
-      const name = districtName(r.district as DistrictIndex);
+      const name = districtName(r.district as DistrictIndex, state.config.city);
       return {
         district: r.district,
         name,

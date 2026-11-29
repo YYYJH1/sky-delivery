@@ -19,6 +19,8 @@ export const SPEEDS = [1, 2, 3] as const;
 export type Speed = (typeof SPEEDS)[number];
 
 export interface LoopOptions {
+  /** 窗口恢复时只继续计时，不补算隐藏的时间。 */
+  catchUpWhenVisible?: boolean;
   speed?: Speed;
   paused?: boolean;
   maxStepsPerFrame?: number;
@@ -132,6 +134,7 @@ export function createLoop(options: LoopOptions = {}): Loop {
       const hiddenMs = Number.isFinite(wallMs) ? wallMs - from : 0;
       // 系统时间被调回过去：离开的秒数按 0 处理，什么也不补
       if (!(hiddenMs > 0)) return { kind: 'resumed', hiddenMs: 0, catchUpSteps: 0 };
+      if (options.catchUpWhenVisible === false) return { kind: 'resumed', hiddenMs, catchUpSteps: 0 };
       // 按程序关闭处理：游戏内时间不前进，不补算。此前没补完的也不再补
       if (hiddenMs >= awayAfterMs) {
         debt = 0;

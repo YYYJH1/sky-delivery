@@ -1,5 +1,6 @@
 // 「提前派出」的统计：规则让哪些订单比按下单顺序更早派出。
 import { DAY_STEPS } from '../constants.ts';
+import { orderById } from '../systems/orders.ts';
 import { peakAt } from '../systems/schedule.ts';
 import type { Order, SimState } from '../types.ts';
 
@@ -21,7 +22,7 @@ export function recordEarlyDispatches(
   const inRoster = new Set(roster);
   const counted: number[] = [];
   for (const id of dispatched) {
-    const o = state.orders[id] as Order;
+    const o = orderById(state, id) as Order;
     if (o.manualAt >= 0 || inRoster.has(id) || o.early) continue;
     o.early = true;
     counted.push(id);

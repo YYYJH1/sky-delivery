@@ -1,0 +1,53 @@
+import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
+import { ECONOMY_V1 } from '../../content/economy_v1.ts';
+import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
+import { STEPS_PER_SECOND } from '../constants.ts';
+import { fleetOf } from '../systems/stations.ts';
+import type { ProcurementState, SimState } from '../types.ts';
+import { DISTRICT_CAMPUS } from '../world.ts';
+import { quoteCommand } from './commands.ts';
+import type { Command } from './commands.ts';
+import { isUnlocked } from './unlocks.ts';
+
+export type ProcurementPurchase = Extract<Command, { type: 'buyBay' | 'buyDrone' }>;
+
+export function emptyProcurement(): ProcurementState {
+  return { hired: false, reserve: 0, targets: [] };
+}
+
+export function procurementAvailable(state: SimState): boolean {
+  const stations = state.campaign?.stations;
+  return stations !== undefined && stations.filter((station) => station.kind !== 'landingPad').length >= PROCUREMENT_V1.stationsRequired;
+}
+
+/** 大学城尚未开通时，可让采购员在它出现在地图后留出开通费。 */
+export function campusOpeningBudget(state: SimState): number | null {
+  return state.campaign?.districts[DISTRICT_CAMPUS]?.open === false ? ECONOMY_V1.districtOpenPrice[DISTRICT_CAMPUS] ?? null : null;
+}
+
+/** 商务专员可招聘但未到岗时可保留招聘费。 */
+export function specialistHiringBudget(state: SimState): number | null {
+  return state.campaign?.business.expansion?.specialistHired === false ? BUSINESS_EXPANSION_V1.specialistPrice : null;
+}
+
+/** 每个模拟秒最多购买一项。按站点编号检查，优先补该站的停机位。 */
+export function procurementCommand(state: SimState): ProcurementPurchase | null {
+  const { campaign, procurement } = state;
+  if (campaign === null || !procurement.hired || state.step % STEPS_PER_SECOND !== 0) return null;
+  const campus = procurement.reserveCampus === true && isUnlocked(state, 'showCampus') ? campusOpeningBudget(state) : null;
+  const specialist = procurement.reserveSpecialist === true ? specialistHiringBudget(state) : null;
+  const available = campaign.money - Math.max(procurement.reserve, campus ?? 0, specialist ?? 0);
+  if (available <= 0) return null;
+  for (const target of procurement.targets) {
+    const station = state.stations[target.station];
+    if (station === undefined || station.removed) continue;
+    const commands: ProcurementPurchase[] = [];
+    if (station.bays < target.bays) commands.push({ type: 'buyBay', station: station.id });
+    if (fleetOf(state, station.id) < target.drones) commands.push({ type: 'buyDrone', station: station.id });
+    for (const command of commands) {
+      const quote = quoteCommand(state, command);
+      if (quote.ok && quote.price <= available) return command;
+    }
+  }
+  return null;
+}

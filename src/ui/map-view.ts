@@ -6,8 +6,10 @@
 // 地图的画面状态跟着游戏内的时刻走：每帧按画面时刻算出这一刻是白天、傍晚、夜间，还是两种之间的渐变（render/daynight.ts），交给渲染器。
 // 下一种状态在要用之前就一层一层提前烘焙好，烘焙放在空闲的帧里：窗口大小在变和镜头在挪的时候不烘焙。
 // 网址里的 look= 是调试参数，给了就固定用那一种，不随时刻变。
-import { MAP_V1 } from '../content/map_v1.ts';
+import { mapForCity } from '../core/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
 import { SHOPS, districtName } from '../content/strings.zh.ts';
+import { activeBusinessEvent } from '../core/index.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import type { Camera } from '../render/camera.ts';
 import { generateCity } from '../render/city.ts';
@@ -75,6 +77,7 @@ export interface MapView {
 
 export interface MapViewOptions {
   readonly canvas: HTMLCanvasElement;
+  readonly city?: CityId;
   /** 画面状态的起点：第一次烘焙用它，之后每帧按时刻重新定（网址给了 look= 的话固定是它）。 */
   readonly look: Look;
   /** 游戏现在的步数。给了就直接烘焙这一刻用的状态，读档停在傍晚或夜里时省掉一次多余的烘焙。 */
@@ -125,7 +128,8 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
   const pinned = pinnedLook();
   const startLook = pinned ?? (opts.step === undefined ? opts.look : lookAtStep(opts.step).from);
   const t0 = performance.now();
-  const city = generateCity(citySpecFromMap(MAP_V1, MAP_PLAN.region, HELIPAD_NEAR));
+  const map = mapForCity(opts.city);
+  const city = generateCity(citySpecFromMap(map, MAP_PLAN.region, opts.city === 'waterTown' ? undefined : HELIPAD_NEAR));
   const t1 = performance.now();
   const director = new CameraDirector(opts.view, opts.modes);
   let renderer: MapRenderer | null = null;
@@ -144,12 +148,12 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
         look: startLook,
         fonts: { serif: 'SkySerif', hand: 'SkyHand' },
         sansFont: 'SkySans',
-        districtName: (d) => districtName(d as DistrictIndex),
+        districtName: (d) => districtName(d as DistrictIndex, opts.city),
         shopName: (shop) => SHOPS[shop]?.name ?? null,
         roofOfStation: roofIndexOfStation,
         shopOpen: shopIsOpen,
         bayLimit: bayLimitOf,
-        seed: MAP_V1.mapSeed,
+        seed: map.mapSeed,
       });
     } catch (error) {
       // 渲染器起不来：页面照常运行，只是没有地图
@@ -204,10 +208,14 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
     },
     draw(frame) {
       if (renderer === null) return;
-      const blend = lookAtStep(frame.nowSteps, pinned);
+      const rainy = activeBusinessEvent(frame.state)?.kind === 'rain';
+      const blend = lookAtStep(frame.nowSteps, pinned ?? (rainy ? 'rain' : null));
       renderer.setBlend(blend);
       // 空闲的帧里把接下来要用的状态提前烘焙好：渐变进行中、窗口大小在变（倍率马上要变）和镜头在挪的时候不烘焙，免得卡在渐变的画面上
-      if (blend.mix === 0 && timer === null && !director.moving) renderer.warmAhead(looksWithin(frame.nowSteps, PREBAKE_AHEAD_STEPS, pinned));
+      if (blend.mix === 0 && timer === null && !director.moving) {
+        const ahead = activeBusinessEvent(frame.state, frame.state.step + PREBAKE_AHEAD_STEPS)?.kind === 'rain';
+        renderer.warmAhead(ahead && pinned === null ? ['rain'] : looksWithin(frame.nowSteps, PREBAKE_AHEAD_STEPS, pinned));
+      }
       renderer.update(frame);
       renderer.render();
     },

@@ -3,6 +3,7 @@
 import { orderPatienceSteps, shortestPatienceSteps } from '../campaign/patience.ts';
 import { CANCEL_STEPS, OrderStatus } from '../constants.ts';
 import { dropFromRoute } from './drones.ts';
+import { orderById } from './orders.ts';
 import type { Drone, Order, SimState } from '../types.ts';
 
 export function cancelOrder(state: SimState, order: Order, now: number): void {
@@ -20,7 +21,7 @@ function expireByFixedLimit(state: SimState): void {
   const queue = state.openQueue;
   const now = state.step;
   while (queue.length > 0) {
-    const order = state.orders[queue[0] as number] as Order;
+    const order = orderById(state, queue[0] as number) as Order;
     if (order.status >= OrderStatus.Picked) {
       queue.shift();
     } else if (now - order.tOrder >= CANCEL_STEPS) {
@@ -43,7 +44,7 @@ function expireByStar(state: SimState): void {
   const shortest = shortestPatienceSteps();
   let i = 0;
   while (i < queue.length) {
-    const order = state.orders[queue[i] as number] as Order;
+    const order = orderById(state, queue[i] as number) as Order;
     if (order.status >= OrderStatus.Picked) {
       queue.splice(i, 1);
     } else if (now - order.tOrder < shortest) {

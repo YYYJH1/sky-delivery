@@ -28,9 +28,11 @@ import { deadlineRule, fifoRule, prioCampusRule, prioOfficeRule, prioOldRule, ro
 import { dist } from '../src/core/world.ts';
 import { OPENING, makeOrder } from './helpers.ts';
 
-/** pendingIds 缺省为全部订单。orders 的下标必须等于订单编号。 */
+/** pendingIds 缺省为全部订单。orders 的下标必须等于订单编号，所以状态里第一张订单的编号 orderBase 是 0。 */
 function ctxOf(orders: Order[], flyTime: number[], now: number, pendingIds?: number[]): DispatchContext {
-  return { state: { orders } as unknown as SimState, now, pendingIds: pendingIds ?? orders.map((o) => o.id), flyTime, tripTime: () => [] };
+  const state = createState(OPENING);
+  state.orders = orders;
+  return { state, now, pendingIds: pendingIds ?? orders.map((o) => o.id), flyTime, tripTime: () => [] };
 }
 
 describe('调度策略的两条规则', () => {
@@ -41,6 +43,17 @@ describe('调度策略的两条规则', () => {
     makeOrder({ id: 2, tOrder: 500, prepDone: 550, dMB: 330 }),
     makeOrder({ id: 3, tOrder: 990, prepDone: 1040, dMB: 220 }),
   ];
+
+  it('机型提速和快速交接后，能按时送达的临期单排在前面', () => {
+    const ctx = ctxOf([
+      makeOrder({ id: 0, tOrder: 800, dMB: 950 }),
+      makeOrder({ id: 1, tOrder: 940, dMB: 500 }),
+    ], [0, 0], 1000);
+    expect(deadlineRule.rank(ctx)).toEqual([1, 0]);
+    ctx.state.equipment.speedFactor = 1.15;
+    ctx.state.equipment.handlingFactor = 0.5;
+    expect(deadlineRule.rank(ctx)).toEqual([0, 1]);
+  });
   const fly = [5, 2, 1, Infinity]; // 第 4 张没有可用飞机
 
   it('先到先送：按下单时间排序', () => {

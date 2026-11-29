@@ -1,6 +1,7 @@
 // 日程纸条用到的时刻换算：游戏内一天 360 秒（3600 步）对应 9:30 到 21:30，两个高峰在纸条上各占一段。
 // 纯函数，只由步数决定，不读系统时钟，不碰 DOM。
-import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PeakId, peakAt } from '../core/index.ts';
+import { WATER_MARKET_RATE } from '../content/cities_v1.ts';
+import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PeakId, STEPS_PER_SECOND, peakAt } from '../core/index.ts';
 
 /** 一天从 9:30 开始，单位是分钟。 */
 export const DAY_START_MINUTES = 9 * 60 + 30;
@@ -20,8 +21,8 @@ export function minuteOfDay(step: number): number {
 }
 
 /** 游戏内的时刻，写成 12:05 这样。一天的最后一分钟是 21:29，再过一步就是第二天的 9:30。 */
-export function clockText(step: number): string {
-  const total = DAY_START_MINUTES + minuteOfDay(step);
+export function clockText(step: number, dayEnd = false): string {
+  const total = DAY_START_MINUTES + (dayEnd ? DAY_LENGTH_MINUTES : minuteOfDay(step));
   const hour = Math.floor(total / 60);
   const minute = total % 60;
   return `${hour}:${String(minute).padStart(2, '0')}`;
@@ -46,6 +47,29 @@ export const PEAK_BANDS: readonly PeakBand[] = [
   { key: 'noon', from: NOON_WINDOW.start / DAY_STEPS, to: NOON_WINDOW.end / DAY_STEPS },
   { key: 'evening', from: EVENING_WINDOW.start / DAY_STEPS, to: EVENING_WINDOW.end / DAY_STEPS },
 ];
+
+export interface MarketBand {
+  readonly from: number;
+  readonly to: number;
+  readonly start: string;
+  readonly end: string;
+}
+
+const { curveRate, curveSeconds } = WATER_MARKET_RATE;
+const marketMax = Math.max(...curveRate);
+const marketFirst = curveRate.indexOf(marketMax);
+const marketFall = curveRate.findIndex((rate, index) => index > marketFirst && rate < marketMax);
+const marketLast = marketFall < 0 ? curveRate.length - 1 : marketFall - 1;
+const marketStart = curveSeconds[marketFirst]! * STEPS_PER_SECOND;
+const marketEnd = curveSeconds[marketLast]! * STEPS_PER_SECOND;
+
+/** 渡口集市订单曲线达到峰值的一段，与午晚高峰的判定独立。 */
+export const WATER_MARKET_BAND: MarketBand = {
+  from: marketStart / DAY_STEPS,
+  to: marketEnd / DAY_STEPS,
+  start: clockText(marketStart),
+  end: clockText(marketEnd),
+};
 
 /** 当前落在哪个高峰里，不在高峰里为 null。进入高峰时，纸条上这一段加深。 */
 export function activePeak(step: number): PeakKey | null {

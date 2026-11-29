@@ -1,12 +1,16 @@
-// 打开页面：读档（没有存档、读到备份、全坏了）、同一个浏览器两个页面的运行权、调试参数。
+// 打开页面：读档（没有存档、读到备份、全坏了、存档里有效果跟踪）、打开页面时的提示、同一个浏览器两个页面的运行权、调试参数。
 import { describe, expect, it } from 'vitest';
+import { createPlay } from '../src/app/index.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
 import { DAY_STEPS, DroneState, advance, hashState } from '../src/core/index.ts';
-import { LocalStorageStore, MemoryStore, SLOTS, loadGame, quarantinePrefix, saveGame, slotKey } from '../src/save/index.ts';
-import { boot, formatSavedAt, newCampaign, randomSeed } from '../src/ui/boot.ts';
+import type { EffectLine, SimState } from '../src/core/index.ts';
+import { LocalStorageStore, MemoryStore, SLOTS, encodeSaveCode, loadGame, quarantinePrefix, saveGame, slotKey } from '../src/save/index.ts';
+import { boot, bootNotes, formatSavedAt, newCampaign, randomSeed, readImport } from '../src/ui/boot.ts';
+import type { BootResult } from '../src/ui/boot.ts';
 import { DEBUG_NAMESPACE, applyDebug, fastForward, forceHolding, parseGameParams } from '../src/ui/debug-params.ts';
 import { RUN_LOCK_NAME, acquireRunLock } from '../src/ui/lock.ts';
 import type { LockManagerLike } from '../src/ui/lock.ts';
+import { campaignOf, runningState, unlockAll } from './campaign-helpers.ts';
 import { WALL, readJson } from './save-helpers.ts';
 
 /** 走了一段的经营模式状态，里面有订单、余额和买过的东西。 */
@@ -145,6 +149,190 @@ describe('打开页面时读档', () => {
     await saveGame(store, newCampaign(4), WALL, { namespace: DEBUG_NAMESPACE });
     expect((await loadGame(store, WALL)).state?.config.seed).toBe(7);
     expect((await loadGame(store, WALL, { namespace: DEBUG_NAMESPACE })).state?.config.seed).toBe(4);
+  });
+});
+
+/** 一局里写出的全部效果行。 */
+function allLines(state: SimState): EffectLine[] {
+  return campaignOf(state).days.flatMap((d) => d.effects);
+}
+
+/**
+ * 买了双层货箱和起降口升级的一局，各有一条效果跟踪：购买在第 0 天午高峰的小结之后，经过会话层，副本在跟踪里记了数，
+ * 一直走到第 2 天开头，第 1 天的日结已经写过效果行。
+ */
+function boughtState(seed = 7): SimState {
+  const state = unlockAll(runningState(seed));
+  campaignOf(state).money = 50_000;
+  const play = createPlay(state);
+  for (let i = 0; i < 2000; i++) play.step();
+  expect(play.command({ type: 'buyDoubleBox' }).ok).toBe(true);
+  expect(play.command({ type: 'upgradeGate', station: 0 }).ok).toBe(true);
+  while (state.step < 2 * DAY_STEPS + 100) play.step();
+  return state;
+}
+
+describe('打开页面时读到效果跟踪', () => {
+  const SENTENCE = '重新打开页面后，日结不再对照之前购买的改装。';
+
+  it('提示是词表里的一句完整的话', () => {
+    expect(STR.system.effectsDropped).toBe(SENTENCE);
+  });
+
+  it('存档里有效果跟踪：读档时全部删掉，状态的其余部分和存的时候相同，提示里有这句话', async () => {
+    const store = new MemoryStore();
+    const state = boughtState();
+    expect(campaignOf(state).effectWatches.map((w) => w.kind)).toEqual(['doubleBox', 'gate']);
+    expect(allLines(state).length).toBeGreaterThan(0);
+    expect((await saveGame(store, state, WALL)).ok).toBe(true);
+    const result = await boot(store, WALL, { seed: 999 });
+    expect(result.status).toBe('ok');
+    expect(result.effectsDropped).toBe(2);
+    expect(campaignOf(result.state).effectWatches).toEqual([]);
+    expect(bootNotes(result)).toEqual([SENTENCE]);
+    // 只少了这些跟踪：同一局清掉跟踪之后与读到的状态逐位相同，日结记录里已经写出的效果行都在
+    const expected = structuredClone(state);
+    campaignOf(expected).effectWatches = [];
+    expect(hashState(result.state)).toBe(hashState(expected));
+    expect(allLines(result.state)).toEqual(allLines(state));
+    // 存档里的原件没有动：要等保存才写回去
+    expect(campaignOf((await loadGame(store, WALL)).state!).effectWatches).toHaveLength(2);
+  });
+
+  it('存档里没有效果跟踪：什么也不删，状态和存的时候完全相同，提示里没有这句话', async () => {
+    const store = new MemoryStore();
+    const state = playedState();
+    expect(campaignOf(state).effectWatches).toEqual([]);
+    expect((await saveGame(store, state, WALL)).ok).toBe(true);
+    const result = await boot(store, WALL, { seed: 999 });
+    expect(result.status).toBe('ok');
+    expect(result.effectsDropped).toBe(0);
+    expect(hashState(result.state)).toBe(hashState(state));
+    expect(bootNotes(result)).toEqual([]);
+  });
+
+  it('新开局、四份存档全坏、调试开局的空存档位置：没有跟踪可删，提示里没有这句话', async () => {
+    const fresh = await boot(new MemoryStore(), WALL, { seed: 5 });
+    expect(fresh.status).toBe('empty');
+    expect(fresh.effectsDropped).toBe(0);
+    expect(bootNotes(fresh)).toEqual([]);
+
+    const bad = new MemoryStore();
+    for (const slot of SLOTS) await bad.set(slotKey(slot), 'not a save');
+    const corrupt = await boot(bad, WALL, { seed: 11 });
+    expect(corrupt.status).toBe('corrupt');
+    expect(corrupt.effectsDropped).toBe(0);
+    expect(bootNotes(corrupt)).toEqual([STR.system.saveAllBad]);
+
+    // 调试开局用单独的存档位置，正常的存档位置里有跟踪也不去读，不去动
+    const normal = new MemoryStore();
+    await saveGame(normal, boughtState(), WALL);
+    const debug = await boot(normal, WALL, { seed: 4, save: { namespace: DEBUG_NAMESPACE } });
+    expect(debug.status).toBe('empty');
+    expect(debug.effectsDropped).toBe(0);
+    expect(bootNotes(debug)).toEqual([]);
+    expect(campaignOf((await loadGame(normal, WALL)).state!).effectWatches).toHaveLength(2);
+  });
+
+  it('调试开局的存档位置里有跟踪：照常读档，删掉，提示里有这句话', async () => {
+    const store = new MemoryStore();
+    expect((await saveGame(store, boughtState(), WALL, { namespace: DEBUG_NAMESPACE })).ok).toBe(true);
+    const result = await boot(store, WALL, { seed: 4, save: { namespace: DEBUG_NAMESPACE } });
+    expect(result.status).toBe('ok');
+    expect(result.effectsDropped).toBe(2);
+    expect(campaignOf(result.state).effectWatches).toEqual([]);
+    expect(bootNotes(result)).toEqual([SENTENCE]);
+  });
+
+  it('读到的是备份：备份里的效果跟踪也删，提示里先是读到备份，再是这句话', async () => {
+    const store = new MemoryStore();
+    const first = boughtState();
+    await saveGame(store, first, WALL);
+    await saveGame(store, first, WALL + 60_000); // 第二次保存：第一份挪成备份一
+    const good = await readJson(store, 'main');
+    await store.set(slotKey('main'), good.replace('"money"', '"money":NaN,"x"'));
+    const result = await boot(store, WALL, { seed: 1 }); // 离开的时间从备份的保存时间算起，这里是 0 秒
+    expect(result.status).toBe('restored');
+    expect(result.effectsDropped).toBe(2);
+    expect(campaignOf(result.state).effectWatches).toEqual([]);
+    expect(bootNotes(result)).toEqual([fmt(STR.system.saveCorrupt, { savedAt: formatSavedAt(WALL) }), SENTENCE]);
+  });
+
+  it('导入存档：导出码读成的状态里跟踪还在，存进存档、页面重新载入之后，读档时删掉，提示里有这句话', async () => {
+    const theirs = boughtState();
+    const code = await encodeSaveCode(theirs, WALL - 86_400_000); // 一天前导出的
+    if (!code.ok) throw new Error('export failed');
+    const imported = await readImport(code.code);
+    if (!imported.ok) throw new Error('import failed');
+    expect(campaignOf(imported.state).effectWatches).toHaveLength(2); // 导入只读不改，状态原样读出
+    expect(hashState(imported.state)).toBe(hashState(theirs));
+    const store = new MemoryStore();
+    const now = WALL + 5000;
+    expect((await saveGame(store, imported.state, now)).ok).toBe(true);
+    // 页面重新载入：和打开页面读档走同一条路，保存时间取导入的这一刻，离开 0 秒
+    const result = await boot(store, now, { seed: 1 });
+    expect(result.status).toBe('ok');
+    expect(result.effectsDropped).toBe(2);
+    expect(campaignOf(result.state).effectWatches).toEqual([]);
+    expect(bootNotes(result)).toEqual([SENTENCE]);
+  });
+
+  it('读档之后接着玩：这些改装不再写效果行，读档之前写出的行留着；读档之后再买的，照常有副本，照常写', async () => {
+    const state = boughtState();
+    const before = allLines(state);
+    expect(before.length).toBeGreaterThan(0);
+    const store = new MemoryStore();
+    expect((await saveGame(store, state, WALL)).ok).toBe(true);
+
+    const next = (await boot(store, WALL, { seed: 1 })).state;
+    const resumed = createPlay(next);
+    while (next.step < 8 * DAY_STEPS) resumed.step();
+    expect(allLines(next)).toEqual(before); // 读档之后一行也没有多
+    expect(campaignOf(next).effectWatches).toEqual([]);
+
+    const again = (await boot(store, WALL, { seed: 1 })).state;
+    const play = createPlay(again);
+    expect(play.command({ type: 'upgradeGate', station: 0 }).ok).toBe(true); // 起降口 3 级
+    const watch = campaignOf(again).effectWatches[0]!;
+    expect(campaignOf(again).effectWatches).toHaveLength(1);
+    expect(play.twinWatches()).toEqual([watch]);
+    while (again.step < 8 * DAY_STEPS) play.step();
+    const added = allLines(again).slice(before.length);
+    expect(allLines(again).slice(0, before.length)).toEqual(before);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.every((line) => line.kind === 'gate' && line.station === 0 && line.level === 3)).toBe(true);
+  });
+});
+
+describe('打开页面时的提示：bootNotes', () => {
+  /** 读到备份、有离开期间的进账、删掉了效果跟踪，三句话都有的一次读档。 */
+  function everything(): BootResult {
+    return {
+      state: newCampaign(1),
+      savedStep: 0,
+      notice: { kind: 'restored', savedAt: new Date(2026, 10, 12, 21, 30).getTime() },
+      status: 'restored',
+      contentChanged: false,
+      away: { step: 7200, seconds: 600, amount: 12 },
+      effectsDropped: 2,
+    };
+  }
+
+  it('三句话都有时，按读到备份、离线收益、效果跟踪的顺序，每一句是完整的一句', () => {
+    expect(bootNotes(everything())).toEqual([
+      '存档已损坏，已恢复为 2026-11-12 21:30 的备份。',
+      '获得离线收益 ¥12。',
+      '重新打开页面后，日结不再对照之前购买的改装。',
+    ]);
+  });
+
+  it('各句话互不依赖：缺哪一句就没有哪一句，别的照旧', () => {
+    expect(bootNotes({ ...everything(), effectsDropped: 0 })).toHaveLength(2);
+    expect(bootNotes({ ...everything(), away: null })).toEqual([expect.stringContaining('备份'), STR.system.effectsDropped]);
+    expect(bootNotes({ ...everything(), notice: null })).toEqual(['获得离线收益 ¥12。', STR.system.effectsDropped]);
+    expect(bootNotes({ ...everything(), notice: { kind: 'allBad' }, away: null, effectsDropped: 0 })).toEqual([STR.system.saveAllBad]);
+    expect(bootNotes({ ...everything(), notice: null, away: null, effectsDropped: 0 })).toEqual([]);
+    expect(bootNotes({ ...everything(), notice: null, away: null })).toEqual([STR.system.effectsDropped]);
   });
 });
 
@@ -296,6 +484,16 @@ describe('调试参数', () => {
     expect(campaign.opening.done).toBe(true);
     expect(state.orders.slice(0, 5).every((o) => o.manualAt >= 0)).toBe(true);
     expect(state.orders.length).toBeGreaterThan(5); // 随机订单开始产生
+  });
+
+  it('第一张订单的编号不是 0 时，开局的五张订单也按编号找到并点击', () => {
+    const state = newCampaign(42);
+    state.orderBase = 7;
+    fastForward(state, 100);
+    const campaign = state.campaign!;
+    expect(campaign.opening.orders).toEqual([7, 8, 9, 10, 11]);
+    expect(campaign.opening.done).toBe(true);
+    expect(state.orders.slice(0, 5).every((o) => o.manualAt >= 0)).toBe(true);
   });
 
   it('快进是确定的：同一个种子，同样的参数，状态的哈希相同', () => {

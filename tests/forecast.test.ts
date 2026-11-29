@@ -11,16 +11,17 @@ import {
   forecastBatch,
   forecastEndStep,
   openCopy,
+  quoteFleetExpansion,
   sequenceSeed,
   signTestThreshold,
   summarizeForecast,
   verdictOf,
 } from '../src/app/index.ts';
 import type { ForecastDone, ForecastResult, StateCopier } from '../src/app/index.ts';
-import { DAY_STEPS, OrderStatus, createRng, createState, hashState, quoteCommand, step } from '../src/core/index.ts';
+import { DAY_STEPS, DroneState, FORECAST_V1, GROUP_MEAL_LINE, LATE_NIGHT_LINE, OrderStatus, PROMISE_STEPS, applyCommand, createRng, createState, hashState, quoteCommand, stationBayCap, step } from '../src/core/index.ts';
 import type { Command, SimState } from '../src/core/index.ts';
 import { playGame } from '../tools/autoplay-lib.ts';
-import { campaignOf, campaignState, quietState, withMoney } from './campaign-helpers.ts';
+import { campaignOf, campaignState, must, quietState, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
 
 /** 第 6 天开始时的状态，和第 7 天午高峰中途（天内第 1000 步）的状态，种子 42，均衡玩法。后者有尚无结果的订单。 */
 let dayStart: SimState;
@@ -46,6 +47,69 @@ function done(result: ForecastResult): ForecastDone {
   if (!result.ok) throw new Error(`forecast unavailable: ${result.reason}`);
   return result;
 }
+
+it('改档在生效当天的两场高峰比较，批量推演里的其他选项仍按自己的时段', () => {
+  const state = withMoney(unlockAll(runningState(42)));
+  const line = campaignOf(state).business.lines[GROUP_MEAL_LINE]!;
+  Object.assign(line, { phase: 'active', shop: 0, tier: 1, maxTier: 2, startDay: 0 });
+  const command: Command = { type: 'setBusinessTier', line: GROUP_MEAL_LINE, tier: 2 };
+  expect(quoteCommand(state, command).ok).toBe(true);
+  const end = forecastEndStep(DAY_STEPS);
+  const seed = sequenceSeed(state, 0);
+  const base = openCopy(state, seed, copyFull);
+  const changed = openCopy(state, seed, copyFull);
+  expect(applyCommand(changed, command).ok).toBe(true);
+  advanceTo(base, end);
+  advanceTo(changed, end);
+  const basePeaks = campaignOf(base).peaks.filter((peak) => peak.day === 1);
+  const changedPeaks = campaignOf(changed).peaks.filter((peak) => peak.day === 1);
+  expect(changed.orders.filter((order) => order.line === GROUP_MEAL_LINE && order.tOrder >= DAY_STEPS)).toHaveLength(12);
+  expect(base.orders.filter((order) => order.line === GROUP_MEAL_LINE && order.tOrder >= DAY_STEPS)).toHaveLength(6);
+  const [ordinary, business] = forecastBatch(state, [FIFO, command], { sequences: 1 });
+  expect(ordinary).toEqual(forecast(state, FIFO, { sequences: 1 }));
+  expect(done(ordinary!).endStep).toBe(forecastEndStep(state.step));
+  expect(done(business!)).toMatchObject({
+    endStep: end,
+    onTimeDiffs: [changedPeaks.reduce((sum, peak, index) => sum + peak.onTime - basePeaks[index]!.onTime, 0)],
+    revenueDiffs: [
+      changedPeaks.reduce((sum, peak) => sum + peak.revenue, 0) - basePeaks.reduce((sum, peak) => sum + peak.revenue, 0),
+    ],
+  });
+});
+
+it('夜宵改档推演计入生效当晚下单、次日才送达的准时订单', () => {
+  const state = withMoney(unlockAll(runningState(45, [2, 1, 1])));
+  const line = campaignOf(state).business.lines[LATE_NIGHT_LINE]!;
+  Object.assign(line, { phase: 'active', tier: 1, maxTier: 2, startDay: 1 });
+  const change: Command = { type: 'setBusinessTier', line: LATE_NIGHT_LINE, tier: 2 };
+  const start = DAY_STEPS;
+  const midnight = start + DAY_STEPS;
+  const end = midnight + 2 * PROMISE_STEPS;
+  const seed = sequenceSeed(state, 0);
+  const baseline = openCopy(state, seed, copyFull);
+  const changed = openCopy(state, seed, copyFull);
+  expect(applyCommand(changed, change).ok).toBe(true);
+  for (const simulation of [baseline, changed]) advanceTo(simulation, end);
+  const placedThatDay = (simulation: SimState) => simulation.orders.filter(({ tOrder }) => tOrder >= start && tOrder < midnight);
+  const measures = (simulation: SimState) => {
+    const orders = placedThatDay(simulation);
+    return {
+      onTime: orders.filter(({ tDeliver, tOrder }) => tDeliver >= 0 && tDeliver - tOrder <= PROMISE_STEPS).length,
+      revenue: orders.reduce((sum, order) => sum + order.rev, 0),
+    };
+  };
+  expect(placedThatDay(baseline).filter(({ line }) => line === LATE_NIGHT_LINE)).toHaveLength(8);
+  expect(placedThatDay(changed).filter(({ line }) => line === LATE_NIGHT_LINE)).toHaveLength(16);
+  expect(placedThatDay(changed).some(({ line, tDeliver, tOrder }) =>
+    line === LATE_NIGHT_LINE && tDeliver >= midnight && tDeliver - tOrder <= PROMISE_STEPS,
+  )).toBe(true);
+  const result = done(forecast(state, change, { sequences: 1 }));
+  expect(result).toMatchObject({
+    endStep: end,
+    onTimeDiffs: [measures(changed).onTime - measures(baseline).onTime],
+  });
+  expect(result.revenueDiffs[0]).toBeCloseTo(measures(changed).revenue - measures(baseline).revenue, 8);
+});
 
 describe('推演的确定性', () => {
   it('同一个状态推演两次，结果完全相同', () => {
@@ -78,7 +142,7 @@ describe('推演的确定性', () => {
     expect(sequenceSeed(bought, 5)).toBe(sequenceSeed(midPeak, 5));
   });
 
-  it('十六套序列的种子互不相同，盐不同时也不同', () => {
+  it('默认套数的序列种子互不相同，盐不同时也不同', () => {
     const seeds = new Set<number>();
     for (const salt of [0, 1]) for (let r = 0; r < DEFAULT_SEQUENCES; r++) seeds.add(sequenceSeed(midPeak, r, salt));
     expect(seeds.size).toBe(2 * DEFAULT_SEQUENCES);
@@ -96,7 +160,9 @@ describe('推演的确定性', () => {
     expect(eight.onTimeDiffs.slice(0, 4)).toEqual(four.onTimeDiffs);
     expect(eight.revenueDiffs.slice(0, 4)).toEqual(four.revenueDiffs);
     const prefix = summarizeForecast(eight.onTimeDiffs.slice(0, 4), eight.revenueDiffs.slice(0, 4), { startStep: eight.startStep, endStep: eight.endStep, price: eight.price });
-    expect(prefix).toEqual(four);
+    const { districtOnTime, ...totals } = four;
+    expect(prefix).toEqual(totals);
+    expect(districtOnTime?.map((row) => row.district)).toEqual([0, 1]);
   });
 
   it('几个选项一起推演，每个选项的结果与单独推演的相同，无法推演的选项照样给出原因', () => {
@@ -138,6 +204,84 @@ describe('推演不修改输入的状态', () => {
     const poor = structuredClone(dayStart);
     campaignOf(poor).money = 0;
     expect(forecast(rich, GATE, { sequences: 2 })).toEqual(forecast(poor, GATE, { sequences: 2 }));
+  });
+});
+
+describe('同时增加一个停机位和一架无人机', () => {
+  const expand = { type: 'expandFleet', station: 0 } as const;
+  const bay = { type: 'buyBay', station: 0 } as const;
+  const drone = { type: 'buyDrone', station: 0 } as const;
+
+  it('停机位满时仍可提前问两笔总价，按总价核对现有资金', () => {
+    const state = withMoney(quietState(), 0);
+    const price = quoteCommand(state, bay).price + quoteCommand(state, drone).price;
+    expect(quoteCommand(state, drone).reason).toBe('fleetFull');
+    for (const amount of [0, price - 1, price, price + 20]) {
+      campaignOf(state).money = amount;
+      const original = hashState(state);
+      const ok = amount >= price;
+      expect(quoteFleetExpansion(state, 0)).toEqual({ ok, price, kind: 'buy', reason: ok ? null : 'notEnoughMoney' });
+      expect(hashState(state)).toBe(original);
+    }
+  });
+
+  it('保留屋顶上限和降落预约两种限制，不能扩机时不执行单独的停机位购买', () => {
+    const fullRoof = withMoney(quietState());
+    fullRoof.stations[0]!.bays = stationBayCap(fullRoof, 0);
+    expect(quoteFleetExpansion(fullRoof, 0).reason).toBe('bayLimit');
+    expect(forecast(fullRoof, expand, { sequences: 1 })).toEqual({ ok: false, reason: 'bayLimit' });
+
+    const reserved = withMoney(quietState({ returnRule: 'nearest' }));
+    const other = must(reserved, { type: 'buildStation', roof: 1 });
+    const returning = must(reserved, { type: 'buyDrone', station: other });
+    Object.assign(reserved.drones[returning]!, { returning: true, target: 0, station: -1, state: DroneState.Fly });
+    reserved.stations[other]!.occupied--;
+    expect(quoteCommand(reserved, bay).ok).toBe(true);
+    const before = hashState(reserved);
+    const quote = quoteFleetExpansion(reserved, 0);
+    expect(quote.reason).toBe('noFreeBay');
+    expect(applyOption(reserved, expand, quote.price, false)).toBe('noFreeBay');
+    expect(hashState(reserved)).toBe(before);
+  });
+
+  it('复制局面按总价执行两笔购买，与相同订单序列的手动购买完全一致', () => {
+    const main = withMoney(unlockAll(runningState(42, [4, 3, 1], [true, true, false])), 0);
+    const before = hashState(main);
+    const quote = quoteFleetExpansion(main, 0);
+    expect(quote.reason).toBe('notEnoughMoney');
+    const seed = sequenceSeed(main, 0);
+    const baseline = openCopy(main, seed);
+    const combined = openCopy(main, seed);
+    const manual = openCopy(main, seed);
+    campaignOf(manual).money = quote.price;
+    must(manual, bay);
+    must(manual, drone);
+    expect(applyOption(combined, expand, quote.price, true)).toBeNull();
+    expect(hashState(combined)).toBe(hashState(manual));
+    expect(combined.step).toBe(main.step);
+    expect(combined.stations[0]!.bays).toBe(main.stations[0]!.bays + 1);
+    expect(combined.drones).toHaveLength(main.drones.length + 1);
+    expect(campaignOf(combined).money).toBe(0);
+    expect(campaignOf(combined).spent - campaignOf(main).spent).toBe(quote.price);
+    const end = forecastEndStep(main.step);
+    advanceTo(baseline, end, true);
+    advanceTo(manual, end, true);
+    const total = (state: SimState, key: 'onTime' | 'revenue') => campaignOf(state).peaks.reduce((sum, peak) => sum + peak[key], 0);
+    const districtTotal = (state: SimState, district: number) => campaignOf(state).peaks.reduce(
+      (sum, peak) => sum + (peak.districts.find((row) => row.district === district)?.onTime ?? 0), 0,
+    );
+    const result = done(forecast(main, expand, { sequences: 1 }));
+    expect(result).toMatchObject({
+      price: quote.price,
+      onTimeDiffs: [total(manual, 'onTime') - total(baseline, 'onTime')],
+      revenueDiffs: [total(manual, 'revenue') - total(baseline, 'revenue')],
+      districtOnTime: [0, 1].map((district) => ({
+        district,
+        meanOnTime: districtTotal(manual, district) - districtTotal(baseline, district),
+      })),
+    });
+    expect(result.districtOnTime!.some((row) => row.meanOnTime !== 0)).toBe(true);
+    expect(hashState(main)).toBe(before);
   });
 });
 
@@ -344,10 +488,12 @@ describe('轻量推进', () => {
 });
 
 describe('结论的门槛', () => {
-  it('16 套时门槛是 13，对应符号检验的双侧 5%', () => {
-    expect(DEFAULT_SEQUENCES).toBe(16);
-    expect(signTestThreshold(16)).toBe(13);
-    // 13 次：双侧 2.13%，12 次：双侧 7.68%
+  it('内容表里的套数是 32，门槛是 23，对应符号检验的双侧 5%', () => {
+    const total = FORECAST_V1.sequences;
+    expect(DEFAULT_SEQUENCES).toBe(total);
+    expect(total).toBe(32);
+    expect(signTestThreshold(total)).toBe(23);
+    // 23 次：双侧 2.01%，22 次：双侧 5.01%，超过 5%
     const tail = (n: number, k: number): bigint => {
       let sum = 0n;
       let choose = 1n;
@@ -357,8 +503,11 @@ describe('结论的门槛', () => {
       }
       return sum;
     };
-    expect(tail(16, 13)).toBe(697n);
-    expect(tail(16, 12)).toBe(2517n);
+    expect(tail(total, 23)).toBe(43081973n);
+    expect(tail(total, 22)).toBe(107594213n);
+    // 双侧不大于 5% 等价于 40 × 尾部 ≤ 2^n
+    expect(40n * tail(total, 23) <= 2n ** BigInt(total)).toBe(true);
+    expect(40n * tail(total, 22) > 2n ** BigInt(total)).toBe(true);
   });
 
   it('其他序列数的门槛用同一个检验算出：最小的 k 使 2 × P(X ≥ k) 不大于 5%', () => {
@@ -387,18 +536,19 @@ describe('结论的门槛', () => {
   });
 
   it('更好的次数不少于门槛为更好，更差的次数不少于门槛为更差，其余差别不明显', () => {
-    expect(verdictOf(13, 0, 16)).toBe('better');
-    expect(verdictOf(16, 0, 16)).toBe('better');
-    expect(verdictOf(12, 0, 16)).toBe('unclear');
-    expect(verdictOf(12, 4, 16)).toBe('unclear');
-    expect(verdictOf(0, 13, 16)).toBe('worse');
-    expect(verdictOf(3, 13, 16)).toBe('worse');
-    expect(verdictOf(0, 12, 16)).toBe('unclear');
-    expect(verdictOf(4, 12, 16)).toBe('unclear');
-    expect(verdictOf(8, 8, 16)).toBe('unclear');
+    const n = FORECAST_V1.sequences;
+    const t = signTestThreshold(n);
+    expect(verdictOf(t, 0, n)).toBe('better');
+    expect(verdictOf(n, 0, n)).toBe('better');
+    expect(verdictOf(t - 1, 0, n)).toBe('unclear');
+    expect(verdictOf(t - 1, n - t + 1, n)).toBe('unclear');
+    expect(verdictOf(0, t, n)).toBe('worse');
+    expect(verdictOf(n - t, t, n)).toBe('worse');
+    expect(verdictOf(0, t - 1, n)).toBe('unclear');
+    expect(verdictOf(n - t + 1, t - 1, n)).toBe('unclear');
+    expect(verdictOf(n / 2, n / 2, n)).toBe('unclear');
     // 持平的套数不算更好，也不算更差
-    expect(verdictOf(12, 0, 16)).toBe('unclear');
-    expect(verdictOf(0, 0, 16)).toBe('unclear');
+    expect(verdictOf(0, 0, n)).toBe('unclear');
     // 序列数不同时门槛不同
     expect(verdictOf(8, 0, 8)).toBe('better');
     expect(verdictOf(7, 0, 8)).toBe('unclear');
@@ -407,23 +557,25 @@ describe('结论的门槛', () => {
   });
 
   it('汇总：次数、平均值、结论和门槛', () => {
-    const onTime = [3, 2, 0, -1, 4, 0, 5, 1, 2, 3, 1, 1, 2, 2, 6, 1];
+    const half = [3, 2, 0, -1, 4, 0, 5, 1, 2, 3, 1, 1, 2, 2, 6, 1];
+    const onTime = [...half, ...half];
     const revenue = onTime.map((d) => d * 4.5);
     const r = summarizeForecast(onTime, revenue, { startStep: 10, endStep: 3411, price: 240 });
-    expect(r).toMatchObject({ sequences: 16, better: 13, worse: 1, tied: 2, verdict: 'better', threshold: 13, steps: 3401, price: 240 });
-    expect(r.meanOnTime).toBeCloseTo(32 / 16, 12);
-    expect(r.meanRevenue).toBeCloseTo((32 * 4.5) / 16, 12);
+    expect(r).toMatchObject({ sequences: 32, better: 26, worse: 2, tied: 4, verdict: 'better', threshold: 23, steps: 3401, price: 240 });
+    expect(r.meanOnTime).toBeCloseTo(64 / 32, 12);
+    expect(r.meanRevenue).toBeCloseTo((64 * 4.5) / 32, 12);
     const flipped = summarizeForecast(onTime.map((d) => -d), revenue.map((d) => -d), { startStep: 10, endStep: 3411, price: 0 });
-    expect(flipped).toMatchObject({ better: 1, worse: 13, tied: 2, verdict: 'worse' });
+    expect(flipped).toMatchObject({ better: 2, worse: 26, tied: 4, verdict: 'worse' });
   });
 
-  it('真实状态上默认 16 套，结论与次数一致', () => {
+  it('真实状态上默认取内容表的套数，结论与次数一致', () => {
+    const n = FORECAST_V1.sequences;
     const r = done(forecast(dayStart, FIFO));
-    expect(r.sequences).toBe(16);
-    expect(r.threshold).toBe(13);
-    expect(r.onTimeDiffs).toHaveLength(16);
-    expect(r.revenueDiffs).toHaveLength(16);
-    expect(r.verdict).toBe(verdictOf(r.better, r.worse, 16));
+    expect(r.sequences).toBe(n);
+    expect(r.threshold).toBe(signTestThreshold(n));
+    expect(r.onTimeDiffs).toHaveLength(n);
+    expect(r.revenueDiffs).toHaveLength(n);
+    expect(r.verdict).toBe(verdictOf(r.better, r.worse, n));
   }, 60_000);
 });
 

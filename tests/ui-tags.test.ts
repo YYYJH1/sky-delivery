@@ -3,13 +3,41 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { bayPrice, dronePrice, gatePrice, hashState, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
+import { bayPrice, dronePrice, gatePrice, hashState, landingPadPrice, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
 import { candidateRoofs } from '../src/ui/roofs.ts';
-import { buildTag, doubleBoxItem, gateItem, gateRows, nearbyLandingItem, stationTags, tagFromQuote } from '../src/ui/tags.ts';
+import { buildTag, doubleBoxItem, gateItem, gateRows, nearbyLandingItem, openDistrictTags, stationTags, tagFromQuote } from '../src/ui/tags.ts';
 import { campaignOf, campaignState as lockedState, must, quietState, unlockAll, withMoney } from './campaign-helpers.ts';
 
 /** 这个文件里的测试都要能买东西，所以开局先把价签、双层货箱这些开放项全部打开。开放条件本身的测试在 ui-unlocks.test.ts。 */
 const campaignState = (): ReturnType<typeof lockedState> => unlockAll(lockedState());
+
+it('大学城开通价签另列起降点和四架无人机的最低启动费用', () => {
+  const state = withMoney(campaignState());
+  const campaign = campaignOf(state);
+  Object.assign(campaign.districts[1]!, { open: true, star: 4 });
+  const campusTag = () => openDistrictTags(state).find((tag) => tag.district === 2);
+  expect(campusTag()).toBeDefined();
+  expect(campusTag()?.startupBudget).toBeUndefined();
+
+  const officeRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
+  const campusRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 2 ? [index] : []);
+  must(state, { type: 'buildStation', roof: officeRoofs[0]! });
+  const openingPrice = quoteCommand(state, { type: 'openDistrict', district: 2 }).price;
+  const fleetCost = [1, 2, 3, 4].reduce((sum, n) => sum + dronePrice(n), 0) + bayPrice(3) + bayPrice(4);
+  const total = (pads: number) => openingPrice + Math.min(...campusRoofs.map((roof) => landingPadPrice(pads, roof))) + fleetCost;
+  campaign.money = 0;
+  expect(campusTag()).toMatchObject({ price: openingPrice, dim: true, startupBudget: total(0) });
+
+  for (const roof of campusRoofs) campaign.roofStation[roof] = 1;
+  expect(campusTag()?.startupBudget).toBeUndefined();
+  for (const roof of campusRoofs) campaign.roofStation[roof] = -1;
+
+  withMoney(state);
+  must(state, { type: 'buildLandingPad', roof: officeRoofs[1]! });
+  expect(campusTag()?.startupBudget).toBe(total(1));
+  must(state, { type: 'buildLandingPad', roof: officeRoofs[2]! });
+  expect(campusTag()?.startupBudget).toBeUndefined();
+});
 
 describe('由报价做成价签', () => {
   it('能买：价格照核心的，不变淡', () => {

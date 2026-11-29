@@ -43,11 +43,12 @@
 // 4 只买飞机（dronesOnly）。只买飞机和放下这些飞机必须的停机位，不建站，不升起降口，不买货箱，换卡和均衡相同。
 //   开通写字楼区和大学城不算「买其他」：它们是片区的开通，不是对运力的投入，不开通就无法继续往前走。
 // 5 不操作（idle）。点完开局的五张订单之后什么也不做，作为参照。
-import { MAP_V1 } from '../src/content/map_v1.ts';
 import { createPlay } from '../src/app/play.ts';
+import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
+import type { CityId } from '../src/content/cities_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
-import { applyCommand, bayCap, createState, EVENING_WINDOW, fleetOf, hashState, isUnlocked, NOON_WINDOW, quoteCommand, ruleOpen, step, DAY_STEPS } from '../src/core/index.ts';
-import type { CampaignState, Command, CommandResult, PeakRecord, RuleColumn, RuleSet, SimState, Station } from '../src/core/index.ts';
+import { FLEET_UPGRADES_V1, GROUP_MEAL_LINE, LANDING_PADS_V1, applyCommand, businessMaxTier, businessShopSeconds, createState, EVENING_WINDOW, fleetOf, fleetUpgradeLevel, hashState, isLandingPad, isUnlocked, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mechanicAvailable, milestoneOptions, NOON_WINDOW, orderById, procurementAvailable, quoteCommand, regularStationCount, ruleOpen, stationBayCap, step, DAY_STEPS, mapForCity } from '../src/core/index.ts';
+import type { BusinessDayRecord, CampaignState, Command, CommandResult, Order, PeakRecord, RuleColumn, RuleSet, SimState, Station } from '../src/core/index.ts';
 
 // ---- 常量 ----
 
@@ -157,7 +158,7 @@ export function stepsToMinutes(steps: number): number {
 export interface PurchaseRecord {
   step: number;
   type: string;
-  /** 站的编号（添飞机、加停机位、升级起降口），屋顶的下标（建站），片区编号（开通），其余为 null */
+  /** 站号、屋顶编号、片区编号或全机队改装的等级。其余为 null。 */
   target: number | null;
   price: number;
   /** 与上一次购买相隔的步数，第一次购买从第 0 步算起 */
@@ -165,6 +166,7 @@ export interface PurchaseRecord {
   /** 这段间隔里，清单上第一个可以买的东西买不起的步数，也就是在攒钱的时间 */
   saving: number;
   balance: number; // 买完之后的余额
+  automatic?: true;
 }
 
 export interface DayLine {
@@ -182,6 +184,7 @@ export interface DayOut {
   income: number; // 这一天送达的订单进账
   spent: number; // 这一天买东西花的钱
   lines: DayLine[]; // 日结之后各开通片区的星级、最近两天的准时率和退单率
+  business?: BusinessDayRecord[];
   stations: number; // 日结时没退回的站数
   drones: number; // 日结时的飞机数
   bays: number; // 日结时的停机位总数
@@ -229,6 +232,7 @@ export interface RunRecord {
   crossRiver: CrossRiver | null;
   final: { money: number; spent: number; stars: number[]; open: boolean[]; stations: number; drones: number; bays: number; rules: { select: string; zone: string; pool: string } };
   shadow?: ShadowStat;
+  expansion?: { milestones: number; claimed: number; pending: number; firstUnlock: Record<string, number> };
   hash: string;
 }
 
@@ -239,6 +243,7 @@ export interface SelectCards {
 }
 
 export interface PlayOptions {
+  city?: CityId;
   days?: number;
   clickDelay?: number;
   decideEvery?: number;
@@ -246,6 +251,16 @@ export interface PlayOptions {
   selectCards?: SelectCards;
   /** 测试用：开局多给的钱，缺省 0 */
   startMoney?: number;
+  /** 核对工具需要完整订单历史时可以开启。节奏表在每天结束时累计，不依赖历史保留。 */
+  keepHistory?: boolean;
+  /** 均衡和全程不换卡的玩法可以招募机务员、购买全机队改装。缺省沿用 E3 的购买规则。 */
+  maintenance?: MaintenancePolicy;
+  /** 让均衡和全程不换卡的玩法使用 E5 至 E8 的新增决策。 */
+  expanded?: boolean;
+  /** 原城的可选经营路线：留出大学城起降点及配机资金，先配本地机队。 */
+  campusSetup?: boolean;
+  /** 历史对照用。禁止所有业务订单，包括开局试单。 */
+  business?: boolean;
   /** 命令和推进经过 createPlay，每场高峰同时按开局的卡算出对照，写进记录的 shadow 字段。对照只加记录，不改变游戏，也不改变自动玩家的决定。缺省不算 */
   shadow?: boolean;
   /** 经过 createPlay 时（shadow 为真）是否开效果记录里不购买的副本，缺省不开：只要小结的对照时，不必为每笔购买多推几份状态 */
@@ -258,6 +273,8 @@ export interface PlayOptions {
    */
   onStep?: (state: SimState) => void;
 }
+
+export type MaintenancePolicy = 'early' | 'staged';
 
 export interface PlayOutcome {
   record: RunRecord;
@@ -277,12 +294,7 @@ function liveStations(state: SimState): Station[] {
 
 function stationDistrict(state: SimState, id: number): number {
   const roof = (campaignOf(state).stations[id] as { roof: number }).roof;
-  return (MAP_V1.roofs[roof] as { district: number }).district;
-}
-
-function stationCap(state: SimState, id: number): number {
-  const roof = (campaignOf(state).stations[id] as { roof: number }).roof;
-  return bayCap((MAP_V1.roofs[roof] as { size: 'small' | 'medium' | 'large' }).size);
+  return mapForCity(state.config.city).roofs[roof]!.district;
 }
 
 function gateLevel(state: SimState, id: number): number {
@@ -308,19 +320,20 @@ function meanDistance(from: { x: number; y: number }, points: readonly { x: numb
  */
 export function chooseRoof(state: SimState, district: number): number {
   const campaign = campaignOf(state);
+  const map = mapForCity(state.config.city);
   const free: number[] = [];
-  MAP_V1.roofs.forEach((roof, i) => {
+  map.roofs.forEach((roof, i) => {
     if (roof.district === district && campaign.roofStation[i] === -1) free.push(i);
   });
   if (free.length === 0) return -1;
-  const roomy = free.filter((i) => (MAP_V1.roofs[i] as { size: string }).size !== 'small');
+  const roomy = free.filter((i) => map.roofs[i]!.size !== 'small');
   const pool = roomy.length > 0 ? roomy : free;
-  const shops = MAP_V1.shops.filter((s, i) => s.district === district && campaign.shopOpen[i] === true);
-  const buildings = MAP_V1.buildings.filter((b) => b.district === district);
+  const shops = map.shops.filter((s, i) => s.district === district && campaign.shopOpen[i] === true);
+  const buildings = map.buildings.filter((b) => b.district === district);
   let best = -1;
   let bestScore = Infinity;
   for (const i of pool) {
-    const roof = MAP_V1.roofs[i] as { x: number; y: number };
+    const roof = map.roofs[i]!;
     const score = meanDistance(roof, shops) + meanDistance(roof, buildings);
     if (score < bestScore) {
       best = i;
@@ -353,7 +366,7 @@ function growthCommand(state: SimState, spec: PolicySpec): Command | null {
     if (pick !== null) return { type: 'buyDrone', station: pick.id };
   }
   if (spec.buys.bay) {
-    const growable = live.filter((s) => fleetOf(state, s.id) >= s.bays && s.bays < stationCap(state, s.id));
+    const growable = live.filter((s) => fleetOf(state, s.id) >= s.bays && s.bays < stationBayCap(state, s.id));
     const pick = fewestDrones(state, growable);
     if (pick !== null) return { type: 'buyBay', station: pick.id };
   }
@@ -387,7 +400,7 @@ export function gateCommand(state: SimState, last: PeakRecord | undefined): Comm
 /** 建新站：已开通的片区里，优先选还没有站的片区，其次站最少的片区，片区编号小的优先，片区里选址见 chooseRoof。 */
 function stationCommand(state: SimState): Command | null {
   const campaign = campaignOf(state);
-  const live = liveStations(state);
+  const live = liveStations(state).filter((station) => !isLandingPad(state, station.id));
   const open = campaign.districts.map((d, k) => ({ k, open: d.open })).filter((d) => d.open);
   const ranked = open
     .map((d) => ({ k: d.k, count: live.filter((s) => stationDistrict(state, s.id) === d.k).length }))
@@ -400,12 +413,15 @@ function stationCommand(state: SimState): Command | null {
 }
 
 /** 屋顶放满之后在双层货箱、起降口升级、建新站之间选，按最近一场高峰小结的主句排顺序。 */
-function fullRoofChoices(state: SimState, spec: PolicySpec): Command[] {
-  const peaks = campaignOf(state).peaks;
+function fullRoofChoices(state: SimState, spec: PolicySpec, expanded: boolean): Command[] {
+  const campaign = campaignOf(state);
+  const peaks = campaign.peaks;
   const last = peaks.length > 0 ? (peaks[peaks.length - 1] as PeakRecord) : undefined;
   const box: Command | null = spec.buys.box ? { type: 'buyDoubleBox' } : null;
   const gate = spec.buys.gate ? gateCommand(state, last) : null;
-  const station = spec.buys.station ? stationCommand(state) : null;
+  // 给尚未开通的大学城留一座普通站点，特别是两次操作之间可能跨过几天时。
+  const reserveCampus = expanded && campaign.districts[CAMPUS]?.open !== true && regularStationCount(state) >= ECONOMY_V1.maxStations - 1;
+  const station = spec.buys.station && !reserveCampus ? stationCommand(state) : null;
   const main = last?.main.id;
   let order: (Command | null)[];
   if (main === 'waitGate') order = [gate, station, box];
@@ -416,18 +432,80 @@ function fullRoofChoices(state: SimState, spec: PolicySpec): Command[] {
 
 /** 这个片区里有没有没退回的站。 */
 function hasStationIn(state: SimState, district: number): boolean {
-  return liveStations(state).some((s) => stationDistrict(state, s.id) === district);
+  return liveStations(state).some((s) => !isLandingPad(state, s.id) && stationDistrict(state, s.id) === district);
+}
+
+/** 有第三个普通站点后，在已开通片区的空屋顶中选一处起降点。 */
+function padCommand(state: SimState): Command | null {
+  if (regularStationCount(state) < 3 || landingPadCount(state) >= Math.min(2, landingPadLimit(state))) return null;
+  const campaign = campaignOf(state);
+  const map = mapForCity(state.config.city);
+  const district = campaign.districts[CAMPUS]?.open ? CAMPUS : OFFICE;
+  const shops = map.shops.filter((shop, i) => shop.district === district && campaign.shopOpen[i] === true);
+  const working = liveStations(state);
+  let roof = -1;
+  let best = 0;
+  for (const [id, candidate] of map.roofs.entries()) {
+    if (candidate.district !== district || campaign.roofStation[id] !== -1) continue;
+    const score = shops.reduce((sum, shop) => sum + Math.max(0,
+      Math.min(...working.map((station) => distance(station, shop))) - distance(candidate, shop)), 0);
+    if (score > best) {
+      best = score;
+      roof = id;
+    }
+  }
+  return roof < 0 ? null : { type: 'buildLandingPad', roof };
+}
+
+/** 有扩机空间且等无人机更久时优先扩机。其余情况下先提速，再交替购买两类改装。 */
+function maintenanceCommand(state: SimState, growth: Command | null, policy: MaintenancePolicy): Command | null {
+  if (!mechanicAvailable(state)) return null;
+  const segments = campaignOf(state).peaks.at(-1)?.segments;
+  if (growth !== null && (segments == null || segments.road <= segments.waitDrone)) return null;
+  if (!state.equipment.mechanicHired) return { type: 'hireMechanic' };
+  const speed = fleetUpgradeLevel(state, 'speed');
+  const handling = fleetUpgradeLevel(state, 'handling');
+  const earlyStages = policy === 'staged' && campaignOf(state).districts[CAMPUS]?.open !== true;
+  const speedLimit = earlyStages ? 1 : FLEET_UPGRADES_V1.speed.prices.length;
+  const handlingLimit = earlyStages ? 1 : FLEET_UPGRADES_V1.handling.prices.length;
+  if (speed <= handling && speed < speedLimit) {
+    return { type: 'upgradeFlightSpeed', level: speed + 1 };
+  }
+  if (handling < handlingLimit) return { type: 'upgradeHandling', level: handling + 1 };
+  return null;
 }
 
 /** 购物清单，按优先级。每个命令的开放条件由核心的报价判断，这里不重复。 */
-export function shoppingList(state: SimState, spec: PolicySpec): Command[] {
+export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: MaintenancePolicy, expanded = false, campusSetup = false): Command[] {
   const campaign = campaignOf(state);
   const list: Command[] = [];
   const office = campaign.districts[OFFICE] as { open: boolean };
   const campus = campaign.districts[CAMPUS] as { open: boolean };
+  const prepareCampus = campusSetup && expanded && state.config.city !== 'waterTown';
+  const padSlot = prepareCampus && landingPadCount(state) < landingPadLimit(state);
   // 片区还没显示或上一个片区还没到三星时，核心的报价说不能买，清单跳过它，继续看后面的
   if (spec.buys.district && !office.open) list.push({ type: 'openDistrict', district: OFFICE });
-  if (spec.buys.district && office.open && !campus.open) list.push({ type: 'openDistrict', district: CAMPUS });
+  if (spec.buys.district && office.open && !campus.open) {
+    const open: Command = { type: 'openDistrict', district: CAMPUS };
+    if (padSlot && isUnlocked(state, 'showCampus') && campaign.districts[OFFICE]!.star >= ECONOMY_V1.districtOpenStars) {
+      const roof = chooseRoof(state, CAMPUS);
+      const setup = roof < 0 ? 0 : landingPadPrice(landingPadCount(state), roof, state.config.city) + landingPadFleetPrice();
+      if (campaign.money < quoteCommand(state, open).price + setup) return [];
+    }
+    list.push(open);
+  }
+  if (prepareCampus && campus.open) {
+    const sites = liveStations(state).filter((station) => stationDistrict(state, station.id) === CAMPUS);
+    if (sites.length === 0 && spec.buys.station && padSlot) {
+      const roof = chooseRoof(state, CAMPUS);
+      if (roof >= 0) return [...list, { type: 'buildLandingPad', roof }];
+    }
+    const starter = sites.find((station) => fleetOf(state, station.id) < Math.min(LANDING_PADS_V1.bayLimit, stationBayCap(state, station.id)));
+    if (starter !== undefined && spec.buys.drone) {
+      if (fleetOf(state, starter.id) < starter.bays) list.push({ type: 'buyDrone', station: starter.id });
+      else if (spec.buys.bay && starter.bays < stationBayCap(state, starter.id)) list.push({ type: 'buyBay', station: starter.id });
+    }
+  }
   for (const district of [OFFICE, CAMPUS]) {
     const open = (campaign.districts[district] as { open: boolean }).open;
     if (spec.buys.station && open && !hasStationIn(state, district)) {
@@ -435,9 +513,21 @@ export function shoppingList(state: SimState, spec: PolicySpec): Command[] {
       if (roof >= 0) list.push({ type: 'buildStation', roof });
     }
   }
+  // 第二座站建成且已有基本运力后，先用双层货箱再看全机队改装。
+  if (expanded && spec.buys.box && state.capacity < ECONOMY_V1.doubleBoxCapacity &&
+    regularStationCount(state) >= 2 && state.drones.length >= 5) list.push({ type: 'buyDoubleBox' });
   const growth = growthCommand(state, spec);
-  if (growth !== null) list.push(growth);
-  else list.push(...fullRoofChoices(state, spec));
+  if (maintenance !== undefined && (spec.id === 'balanced' || spec.id === 'noCards')) {
+    const command = maintenanceCommand(state, growth, maintenance);
+    if (command !== null) list.push(command);
+  }
+  if (expanded) {
+    if (!state.procurement.hired && procurementAvailable(state)) list.push({ type: 'hireProcurement' });
+    const pad = padCommand(state);
+    if (pad !== null) list.push(pad);
+  }
+  if (growth !== null && !state.procurement.hired) list.push(growth);
+  else list.push(...fullRoofChoices(state, spec, expanded));
   return list;
 }
 
@@ -498,9 +588,13 @@ function targetOf(command: Command): number | null {
     case 'upgradeGate':
       return command.station;
     case 'buildStation':
+    case 'buildLandingPad':
       return command.roof;
     case 'openDistrict':
       return command.district;
+    case 'upgradeFlightSpeed':
+    case 'upgradeHandling':
+      return command.level;
     default:
       return null;
   }
@@ -511,11 +605,88 @@ function clickOpening(state: SimState, clickDelay: number, run: (command: Comman
   const campaign = campaignOf(state);
   if (campaign.opening.done) return;
   for (const id of campaign.opening.orders) {
-    const order = state.orders[id];
+    const order = orderById(state, id);
     if (order !== undefined && order.manualAt < 0 && state.step >= order.tOrder + clickDelay) {
       run({ type: 'prioritizeOrder', order: id });
     }
   }
+}
+
+/** 试单通过后签约。均衡玩法参考全城近两日的准时率，决定是否升档。 */
+function businessCommand(state: SimState, policy: PolicyId, line = GROUP_MEAL_LINE, expanded = false): Command | null {
+  const campaign = campaignOf(state);
+  const business = campaign.business.lines[line];
+  if (business === undefined || business.pending !== null) return null;
+  if (business.phase === 'trial' && (business.trialResult !== null || line !== GROUP_MEAL_LINE) && business.trialDay === null) {
+    return { type: 'retryBusinessTrial', line };
+  }
+  if (business.phase === 'ready') {
+    if (line !== GROUP_MEAL_LINE) return { type: 'signBusiness', line };
+    let bestShop: number | null = null;
+    let bestSeconds = Number.POSITIVE_INFINITY;
+    for (const shop of business.candidates) {
+      const seconds = businessShopSeconds(state, shop);
+      if (seconds !== null && seconds < bestSeconds) {
+        bestShop = shop;
+        bestSeconds = seconds;
+      }
+    }
+    return bestShop === null ? null : { type: 'signBusiness', line, shop: bestShop };
+  }
+  if (policy !== 'balanced') return null;
+  if (business.phase === 'paused') return { type: 'setBusinessPaused', line, paused: false };
+  const maxTier = expanded ? businessMaxTier(state, line) : business.maxTier;
+  if (business.phase !== 'active' || business.tier >= maxTier) return null;
+  const latest = campaign.days[campaign.days.length - 1];
+  const update = latest?.business.find((row) => row.line === line);
+  if (latest === undefined || (!expanded && update?.event !== 'tierUnlocked')) return null;
+  const orders = latest.districts.reduce((total, row) => total + row.n, 0);
+  const onTime = latest.districts.reduce((total, row) => total + row.onTime, 0);
+  return orders > 0 && 100 * onTime >= 80 * orders ? { type: 'setBusinessTier', line, tier: expanded ? business.tier + 1 : maxTier } : null;
+}
+
+function claimRewards(state: SimState, run: (command: Command) => CommandResult): void {
+  const progress = campaignOf(state).progress;
+  for (const milestone of progress.milestones) {
+    const options = milestoneOptions(progress, milestone.id);
+    const reward = options.includes('businessSlot') ? 'businessSlot' : options.includes('halfPrice') ? 'halfPrice' : options[0];
+    if (reward !== undefined) run({ type: 'claimMilestoneReward', milestone: milestone.id, reward });
+  }
+}
+
+function manageProcurement(state: SimState, run: (command: Command) => CommandResult, reserve: number): void {
+  if (!state.procurement.hired) return;
+  if (state.procurement.reserve !== reserve) run({ type: 'setProcurementReserve', reserve });
+  for (const station of liveStations(state)) {
+    const cap = stationBayCap(state, station.id);
+    const count = isLandingPad(state, station.id) && state.config.city !== 'waterTown' ? Math.min(2, cap) : cap;
+    const target = state.procurement.targets.find((entry) => entry.station === station.id);
+    if (target?.bays !== count || target.drones !== count) {
+      run({ type: 'setProcurementTarget', station: station.id, bays: count, drones: count });
+    }
+  }
+}
+
+function expansionRecord(state: SimState, purchases: readonly PurchaseRecord[]): NonNullable<RunRecord['expansion']> {
+  const campaign = campaignOf(state);
+  const { milestones } = campaign.progress;
+  const claimed = milestones.filter((milestone) => milestone.reward !== null).length;
+  const firstUnlock: Record<string, number> = {};
+  for (const [item, step] of Object.entries(campaign.unlocks)) if (step >= 0) firstUnlock[item] = step;
+  const [second, third] = purchases.filter((row) => row.type === 'buildStation');
+  if (second !== undefined) {
+    firstUnlock.mechanic = second.step;
+    firstUnlock.landingPad = second.step;
+  }
+  if (third !== undefined) firstUnlock.procurement = third.step;
+  for (const tip of campaign.tips) {
+    if (tip.business === undefined) continue;
+    if (tip.id === 'businessOpened') firstUnlock[`business-${tip.business.line}`] ??= tip.step;
+    if (tip.id === 'businessTrialPassed') firstUnlock[`business-sign-${tip.business.line}`] ??= tip.step;
+    if (tip.id === 'businessTierUnlocked') firstUnlock[`business-tier-${tip.business.line}-${tip.business.tier}`] ??= tip.step;
+  }
+  for (const milestone of milestones) firstUnlock[`milestone-${milestone.id}`] = milestone.step;
+  return { milestones: milestones.length, claimed, pending: milestones.length - claimed, firstUnlock };
 }
 
 /** 从日结记录和购买记录里提取节点。 */
@@ -558,37 +729,24 @@ export function extractNodes(state: SimState, purchases: readonly PurchaseRecord
   };
 }
 
-/** 写字楼区开通之后头几天，送往写字楼区的订单有多少来自老街的店。没开通写字楼区时为 null。 */
-function crossRiverOf(state: SimState, purchases: readonly PurchaseRecord[]): CrossRiver | null {
-  const open = purchases.find((p) => p.type === 'openDistrict' && p.target === OFFICE);
-  if (open === undefined) return null;
-  const orders = [0, 0, 0, 0, 0];
-  const fromOld = [0, 0, 0, 0, 0];
-  for (const o of state.orders) {
-    if (o.district !== OFFICE || o.tOrder < open.step) continue;
-    const k = Math.floor((o.tOrder - open.step) / DAY_STEPS);
-    if (k >= orders.length) continue;
-    orders[k] = (orders[k] as number) + 1;
-    if ((state.world.merchants[o.merchant] as { district: number }).district === OLD) fromOld[k] = (fromOld[k] as number) + 1;
-  }
-  return { openStep: open.step, orders, fromOld };
+function emptyPeakOrders(districts: number, days: number): PeakOrders {
+  const make = (): number[][] => Array.from({ length: Math.ceil(days) }, () => new Array<number>(districts).fill(0));
+  return { noon: make(), evening: make() };
+}
+
+function countPeakOrder(peaks: PeakOrders, order: Order): void {
+  const day = Math.floor(order.tOrder / DAY_STEPS);
+  const tick = order.tOrder % DAY_STEPS;
+  let row: number[] | undefined;
+  if (tick >= NOON_WINDOW.start && tick < NOON_WINDOW.end) row = peaks.noon[day];
+  else if (tick >= EVENING_WINDOW.start && tick < EVENING_WINDOW.end) row = peaks.evening[day];
+  if (row !== undefined) row[order.district] = (row[order.district] as number) + 1;
 }
 
 /** 数每个游戏日两场高峰的下单时段内，送往各片区的订单。days 带小数时（玩到某一天的中途），最后不满一天的那天也数。 */
 export function peakOrdersOf(state: SimState, days: number): PeakOrders {
-  const districts = campaignOf(state).districts.length;
-  const span = Math.ceil(days);
-  const make = (): number[][] => Array.from({ length: span }, () => new Array<number>(districts).fill(0));
-  const out: PeakOrders = { noon: make(), evening: make() };
-  for (const o of state.orders) {
-    const day = Math.floor(o.tOrder / DAY_STEPS);
-    if (day >= span) continue;
-    const tick = o.tOrder % DAY_STEPS;
-    const peak = tick >= NOON_WINDOW.start && tick < NOON_WINDOW.end ? out.noon : tick >= EVENING_WINDOW.start && tick < EVENING_WINDOW.end ? out.evening : null;
-    if (peak === null) continue;
-    const row = peak[day] as number[];
-    row[o.district] = (row[o.district] as number) + 1;
-  }
+  const out = emptyPeakOrders(campaignOf(state).districts.length, days);
+  for (const order of state.orders) countPeakOrder(out, order);
   return out;
 }
 
@@ -601,13 +759,12 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   const clickDelay = options.clickDelay ?? CLICK_DELAY;
   const decideEvery = options.decideEvery ?? DECIDE_EVERY;
   const spec = POLICIES[policyId];
-  const state = createState({ mode: 'campaign', seed });
+  const state = createState({ mode: 'campaign', seed, city: options.city, keepHistory: options.keepHistory ?? false });
   const campaign = campaignOf(state);
   campaign.money += options.startMoney ?? 0;
-  // 要对照时，命令和推进都经过 createPlay，由它持有每场高峰的副本。否则直接用核心的函数。
-  // 缺省只要小结的对照，不开效果记录里不购买的副本：它们要多推几份状态，也会往状态里写副本的数
-  const play = options.shadow === true ? createPlay(state, { twins: options.twins ?? false, light: options.light }) : null;
-  const run = (command: Command): CommandResult => (play === null ? applyCommand(state, command) : play.command(command));
+  if (options.business === false) campaign.business.lines = [];
+  const managed = options.expanded === true && (policyId === 'balanced' || policyId === 'noCards');
+  const maintenance = options.maintenance ?? (managed ? 'staged' : undefined);
 
   const purchases: PurchaseRecord[] = [];
   const snapshots: { balance: number; stations: number; drones: number; bays: number }[] = [];
@@ -615,22 +772,56 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   let saving = 0;
   let cardChanges = 0;
   let cardStep: number | null = null;
+  const peakOrders = emptyPeakOrders(campaign.districts.length, days);
+  let crossRiver: CrossRiver | null = null;
+  let nextOrder = 0;
+
+  function recordPurchase(command: Command, price: number, automatic?: true): void {
+    const at = state.step;
+    purchases.push({ step: at, type: command.type, target: targetOf(command), price, gap: at - lastPurchase, saving, balance: campaign.money, ...(automatic ? { automatic } : {}) });
+    if (command.type === 'openDistrict' && command.district === OFFICE) {
+      crossRiver = { openStep: at, orders: [0, 0, 0, 0, 0], fromOld: [0, 0, 0, 0, 0] };
+    }
+    lastPurchase = at;
+    saving = 0;
+  }
+
+  // 扩展玩法的自动采购通过会话入口。没有对照要求时无需创建两类副本。
+  const play = options.shadow === true || managed ? createPlay(state, {
+    baseline: options.shadow === true, twins: options.twins ?? false, light: options.light,
+    onProcurement: (command, price) => recordPurchase(command, price, true),
+  }) : null;
+  const run = (command: Command): CommandResult => play === null ? applyCommand(state, command) : play.command(command);
+
+  function collectOrders(): void {
+    // 在日结之前统计当天新下的订单，避免在结束时读已移出的订单。
+    for (let i = nextOrder - state.orderBase; i < state.orders.length; i++) {
+      const order = state.orders[i] as Order;
+      countPeakOrder(peakOrders, order);
+      if (crossRiver === null || order.district !== OFFICE || order.tOrder < crossRiver.openStep) continue;
+      const day = Math.floor((order.tOrder - crossRiver.openStep) / DAY_STEPS);
+      if (day >= crossRiver.orders.length) continue;
+      crossRiver.orders[day] = (crossRiver.orders[day] as number) + 1;
+      const shop = state.world.merchants[order.merchant];
+      if (shop?.district === OLD) crossRiver.fromOld[day] = (crossRiver.fromOld[day] as number) + 1;
+    }
+    nextOrder = state.orderBase + state.orders.length;
+  }
 
   /** 清单上第一个可以买的东西：钱够就买，钱不够就等着攒。买了返回 true。 */
+  let reserved = 0;
   const buyNext = (): boolean => {
-    for (const command of shoppingList(state, spec)) {
+    for (const command of shoppingList(state, spec, maintenance, managed, options.campusSetup)) {
       const quote = quoteCommand(state, command);
       if (quote.ok) {
         const result = run(command);
         if (!result.ok) return false;
-        const at = state.step;
-        purchases.push({ step: at, type: command.type, target: targetOf(command), price: quote.price, gap: at - lastPurchase, saving, balance: campaign.money });
-        lastPurchase = at;
-        saving = 0;
+        recordPurchase(command, quote.price);
         return true;
       }
       if (quote.reason === 'notEnoughMoney') {
         saving += decideEvery;
+        reserved = quote.price;
         return false;
       }
     }
@@ -642,18 +833,31 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     options.onStep?.(state);
     clickOpening(state, clickDelay, run);
     if (state.step % decideEvery === 0) {
+      if (managed) claimRewards(state, run);
       for (const command of ruleCommands(state, spec, options.selectCards)) {
         if (run(command).ok) {
           cardChanges += 1;
           if (cardStep === null) cardStep = state.step;
         }
       }
+      reserved = 0;
       for (let n = 0; n < MAX_BUYS_PER_DECISION; n++) if (!buyNext()) break;
+      if (managed) {
+        manageProcurement(state, run, reserved);
+        for (const line of campaign.business.lines.keys()) {
+          const command = businessCommand(state, policyId, line, true);
+          if (command !== null) run(command);
+        }
+      } else {
+        const command = businessCommand(state, policyId);
+        if (command !== null) run(command);
+      }
     }
     if (play === null) step(state);
     else play.step();
     if (state.step % DAY_STEPS === 0) {
       // 一天最后一步结束，日结之前
+      collectOrders();
       const live = liveStations(state);
       snapshots.push({
         balance: campaign.money,
@@ -663,6 +867,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
       });
     }
   }
+  collectOrders();
 
   const daily: DayOut[] = Array.from({ length: days }, (_, d) => {
     const record = campaign.days[d];
@@ -674,6 +879,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
       income: campaign.income[d] ?? 0,
       spent: purchases.filter((p) => p.step >= from && p.step < from + DAY_STEPS).reduce((sum, p) => sum + p.price, 0),
       lines: (record?.districts ?? []).map((l) => ({ district: l.district, star: l.star, n: l.n, onTimePct: l.onTimePct, cancelPct: l.cancelPct, kind: l.kind })),
+      ...(record?.business.length ? { business: record.business } : {}),
       stations: snapshot.stations,
       drones: snapshot.drones,
       bays: snapshot.bays,
@@ -687,12 +893,12 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     days,
     nodes: extractNodes(state, purchases, cardStep),
     daily,
-    peakOrders: peakOrdersOf(state, days),
+    peakOrders,
     purchases,
     cardChanges,
     maxGap: purchases.reduce((m, p) => Math.max(m, p.gap), 0),
     maxSaving: purchases.reduce((m, p) => Math.max(m, p.saving), 0),
-    crossRiver: crossRiverOf(state, purchases),
+    crossRiver,
     final: {
       money: campaign.money,
       spent: campaign.spent,
@@ -705,7 +911,8 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     },
     hash: hashState(state),
   };
-  if (play !== null) {
+  if (options.expanded === true) record.expansion = expansionRecord(state, purchases);
+  if (options.shadow === true) {
     const gains = campaign.peaks.map((p) => (p.baseline === null ? null : p.onTime - p.baseline.onTime));
     const known = gains.filter((g): g is number => g !== null);
     record.shadow = { compared: known.length, total: known.reduce((sum, g) => sum + g, 0), gains };

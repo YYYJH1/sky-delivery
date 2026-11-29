@@ -1,11 +1,14 @@
 // 「调度策略」栏。
-import { DROP_SECONDS, DT, PICK_SECONDS, PROMISE_SECONDS, SPEED } from '../constants.ts';
+import { DROP_SECONDS, DT, PICK_SECONDS } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
+import { fleetFlightSpeed } from '../equipment.ts';
+import { orderById } from '../systems/orders.ts';
 import type { Order } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
 import type { DispatchContext, SelectRule } from './types.ts';
 
 function ordersOf(ctx: DispatchContext): Order[] {
-  return ctx.pendingIds.map((id) => ctx.state.orders[id] as Order);
+  return ctx.pendingIds.map((id) => orderById(ctx.state, id) as Order);
 }
 
 function indices(n: number): number[] {
@@ -31,13 +34,16 @@ export const fifoRule: SelectRule = {
  */
 function deadlineKeys(ctx: DispatchContext, orders: readonly Order[]): { group: number[]; slack: number[] } {
   const nowSeconds = ctx.now * DT;
+  const speed = fleetFlightSpeed(ctx.state);
+  const pickSeconds = PICK_SECONDS * ctx.state.equipment.handlingFactor;
+  const dropSeconds = DROP_SECONDS * ctx.state.equipment.handlingFactor;
   const group: number[] = [];
   const slack: number[] = [];
   orders.forEach((o, k) => {
     const fly = ctx.flyTime[k] as number;
     if (fly < Infinity) {
       const pickStart = Math.max(nowSeconds + fly, o.prepDone * DT);
-      const s = o.tOrder * DT + PROMISE_SECONDS - (pickStart + PICK_SECONDS + o.dMB / SPEED + DROP_SECONDS);
+      const s = o.tOrder * DT + orderPromiseSteps(o) * DT - (pickStart + pickSeconds + o.dMB / speed + dropSeconds);
       group.push(s >= 0 ? 0 : 1);
       slack.push(s >= 0 ? s : 0);
     } else {
@@ -79,14 +85,15 @@ export const roundtripRule: SelectRule = {
   rank(ctx) {
     const orders = ordersOf(ctx);
     const trip = ctx.tripTime();
+    const speed = fleetFlightSpeed(ctx.state);
     const open = (k: number): boolean => (trip[k] as number) < Infinity;
     return indices(orders.length).sort((p, q) => {
       const a = orders[p] as Order;
       const b = orders[q] as Order;
       const lead = (open(p) ? 0 : 1) - (open(q) ? 0 : 1);
       if (lead !== 0) return lead;
-      const timeP = open(p) ? (trip[p] as number) : a.dMB / SPEED;
-      const timeQ = open(q) ? (trip[q] as number) : b.dMB / SPEED;
+      const timeP = open(p) ? (trip[p] as number) : a.dMB / speed;
+      const timeQ = open(q) ? (trip[q] as number) : b.dMB / speed;
       return timeP - timeQ || a.tOrder - b.tOrder || a.id - b.id;
     });
   },

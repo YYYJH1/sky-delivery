@@ -2,20 +2,24 @@
 // 核心把便签放进 campaign.tips（编号、出现的步、参数），界面读出还没读的，同一时刻只贴最早的一张，其余排队。
 // 点击便签发 readTip 命令，核心标成已读，下一张才出现。
 // 纯函数，不碰 DOM 和状态。
+import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { gainTotal, unreadTips } from '../core/index.ts';
+import { BUSINESS_V1, GROUP_MEAL_LINE, gainTotal, unreadTips } from '../core/index.ts';
 import type { SimState, TipId, TipRecord } from '../core/index.ts';
+import { businessLineName, businessTierName } from './business.ts';
 import { gainTotalLine } from './tickets.ts';
 
 export interface TipView {
   readonly id: TipId;
   readonly text: string;
+  readonly step?: number;
   /** 排在它后面、还没读的便签有几张。 */
   readonly queued: number;
 }
 
 /** 一条便签的文字。「起降口忙不过来」带站号，站号是核心里的编号加一，写成汉字。 */
-export function tipText(tip: TipRecord): string {
+export function tipText(tip: TipRecord, city?: CityId): string {
+  const other = tip.business === undefined || tip.business.line === GROUP_MEAL_LINE ? null : businessLineName(tip.business.line);
   switch (tip.id) {
     case 'firstOrder':
       return STR.tips.firstOrder;
@@ -32,7 +36,25 @@ export function tipText(tip: TipRecord): string {
     case 'gateBusy':
       return fmt(STR.tips.gateBusy, { station: stationNumeral((tip.station ?? 0) + 1) });
     case 'openOffice':
-      return STR.tips.openOffice;
+      return city === 'waterTown' ? STR.city.marketTip : STR.tips.openOffice;
+    case 'businessOpened':
+      return other === null ? fmt(STR.tips.businessOpened, { count: tip.business?.count ?? BUSINESS_V1.trialCount })
+        : fmt(STR.business.otherOpened, { line: other });
+    case 'businessTrialPassed':
+      if (other !== null && tip.business?.trialSign === 'signed') return fmt(STR.business.otherTrialSigned, { line: other });
+      if (other !== null && tip.business?.trialSign === 'slotsFull') return fmt(STR.business.otherTrialSlotsFull, { line: other });
+      return other === null ? STR.tips.businessTrialPassed : fmt(STR.business.otherTrialPassed, { line: other });
+    case 'businessTrialFailed':
+      return other === null ? fmt(STR.tips.businessTrialFailed, { onTime: tip.business?.onTime ?? 0 })
+        : fmt(STR.business.otherTrialFailed, { line: other, onTime: tip.business?.onTime ?? 0 });
+    case 'businessTierUnlocked':
+      return other === null ? fmt(STR.tips.businessTierUnlocked, { tier: businessTierName(tip.business?.tier ?? 1) })
+        : fmt(STR.business.otherTierUnlocked, { line: other, tier: businessTierName(tip.business?.tier ?? 1) });
+    case 'businessDowngraded':
+      return other === null ? fmt(STR.tips.businessDowngraded, { tier: businessTierName(tip.business?.tier ?? 1) })
+        : fmt(STR.business.otherDowngraded, { line: other, tier: businessTierName(tip.business?.tier ?? 1) });
+    case 'businessPaused':
+      return other === null ? STR.tips.businessPaused : fmt(STR.business.otherPaused, { line: other });
   }
 }
 
@@ -40,7 +62,12 @@ export function tipText(tip: TipRecord): string {
 export function currentTip(state: SimState): TipView | null {
   const unread = unreadTips(state);
   const first = unread[0];
-  return first === undefined ? null : { id: first.id, text: tipText(first), queued: unread.length - 1 };
+  return first === undefined ? null : {
+    id: first.id,
+    text: tipText(first, state.config.city),
+    queued: unread.length - 1,
+    ...(first.business === undefined ? {} : { step: first.step }),
+  };
 }
 
 /** 结局的文字按句分行：每个句号收一行，免得一句话在中间折成两行。句号写成转义，代码里不出现中文标点。 */

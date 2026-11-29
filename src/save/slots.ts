@@ -20,12 +20,12 @@
 // 写进存储的存档文本默认先压缩（见 code.ts，和导出码是同一种写法），读档时压缩的和没有压缩的都能读。
 // 压缩是异步的，所以放在排队执行的任务里做，不然先发出的保存可能后写入，把新的存档顶掉。
 // 环境里没有压缩流（很旧的浏览器）时，退回写 JSON 原文，保存照常进行。
-import type { SimState } from '../core/index.ts';
+import type { CityId, SimState } from '../core/index.ts';
 import { crc32, hex8, utf8Encode, utf8Length } from './bytes.ts';
 import { encodeSaveText, parseStoredSave } from './code.ts';
 import type { CodeOptions } from './code.ts';
-import { serializeSave } from './format.ts';
-import type { FailureReason } from './format.ts';
+import { failure, serializeSave } from './format.ts';
+import type { FailureReason, ParseResult } from './format.ts';
 import { StoreError } from './store.ts';
 import type { KeyValueStore, StoreErrorKind } from './store.ts';
 
@@ -38,8 +38,25 @@ export const DEFAULT_NAMESPACE = 'sky-delivery.';
 
 export interface SlotOptions extends CodeOptions {
   namespace?: string;
+  expectedCity?: CityId;
   /** 写进存储之前先压缩，默认是。设为 false 写 JSON 原文，测试里要看存档原文时用。读档不受这个选项影响。 */
   compress?: boolean;
+}
+
+export function citySlotOptions(city: CityId, namespace?: string): SlotOptions {
+  return {
+    namespace: city === 'original' ? namespace : `${namespace ?? DEFAULT_NAMESPACE}city.${city}.`,
+    expectedCity: city,
+  };
+}
+
+function cityMatches(state: SimState, options: SlotOptions): boolean {
+  return options.expectedCity === undefined || (state.config.city ?? 'original') === options.expectedCity;
+}
+
+async function parseSlot(text: string, options: SlotOptions): Promise<ParseResult> {
+  const result = await parseStoredSave(text, options);
+  return result.ok && !cityMatches(result.state, options) ? failure('schema', 'the save belongs to a different city') : result;
 }
 
 export function slotKey(slot: SlotName, namespace: string = DEFAULT_NAMESPACE): string {
@@ -172,11 +189,12 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
   try {
     const { text, packed } = await storedForm(json, options);
     const mainKey = slotKey('main', namespace);
+    const verifiedKey = `${mainKey}/${options.expectedCity ?? '*'}`;
     const previous = await store.get(mainKey);
     let rotate = false;
-    const trusted = usesDefaultChecks(options) ? verified.get(store)?.get(mainKey) : undefined;
+    const trusted = usesDefaultChecks(options) ? verified.get(store)?.get(verifiedKey) : undefined;
     if (previous !== null) {
-      const check = previous === trusted ? ({ ok: true } as const) : await parseStoredSave(previous, options);
+      const check = previous === trusted ? ({ ok: true } as const) : await parseSlot(previous, options);
       if (check.ok) {
         rotate = true;
       } else {
@@ -203,7 +221,7 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
     }
     if (usesDefaultChecks(options)) {
       const remembered = verified.get(store) ?? new Map<string, string>();
-      remembered.set(mainKey, text);
+      remembered.set(verifiedKey, text);
       verified.set(store, remembered);
     }
     return { ok: true, bytes: utf8Length(text), rawBytes: utf8Length(json), packed, savedAt: nowMs, quarantined, warnings };
@@ -218,7 +236,7 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
  * nowMs 是调用方传入的墙上时间，写进存档，也用于副本的键。
  */
 export function saveGame(store: KeyValueStore, state: SimState, nowMs: number, options: SlotOptions = {}): Promise<SaveOutcome> {
-  const serialized = serializeSave(state, nowMs, options);
+  const serialized = cityMatches(state, options) ? serializeSave(state, nowMs, options) : failure('schema', 'the save belongs to a different city');
   if (!serialized.ok) {
     return Promise.resolve({
       ok: false,
@@ -289,7 +307,7 @@ async function readSlots(store: KeyValueStore, nowMs: number, options: SlotOptio
         continue;
       }
       sawContent = true;
-      const parsed = await parseStoredSave(text, options);
+      const parsed = await parseSlot(text, options);
       if (parsed.ok) {
         return {
           status: slot === 'main' ? 'ok' : 'restored',

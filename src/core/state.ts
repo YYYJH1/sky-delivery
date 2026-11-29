@@ -1,13 +1,16 @@
 // 创建状态，以及玩家对状态的两类操作：换策略卡、点击订单插队。
 // 经营模式里玩家的其他操作（建站、购买、退回等）是命令，见 campaign/commands.ts。
 import { createCampaignState } from './campaign/create.ts';
+import { emptyProcurement } from './campaign/procurement.ts';
 import { ruleSetInForce } from './campaign/rulesets.ts';
 import { makeConfig } from './config.ts';
 import type { ConfigOverrides } from './config.ts';
 import { OrderStatus } from './constants.ts';
 import { createDrones } from './systems/drones.ts';
 import { hasRule } from './dispatch/registry.ts';
-import { createRng } from './rng.ts';
+import { orderById } from './systems/orders.ts';
+import { createBusinessRng, createRng } from './rng.ts';
+import { createFleetEquipment } from './equipment.ts';
 import type { PeakName } from './systems/schedule.ts';
 import { createStations } from './systems/stations.ts';
 import type { RuleColumn, RuleSet, SimState, World } from './types.ts';
@@ -36,13 +39,16 @@ export function createState(overrides: ConfigOverrides = {}, prebuiltWorld?: Wor
     world,
     step: 0,
     // 订单用独立的随机数流，换规则时订单完全相同
-    rng: { orders: createRng(config.seed), dispatch: createRng(config.seed + 100000) },
+    rng: { orders: createRng(config.seed), dispatch: createRng(config.seed + 100000), business: createBusinessRng(config.seed) },
     rules: { ...config.rules },
     capacity: config.capacity,
+    equipment: createFleetEquipment(),
+    procurement: emptyProcurement(),
     returnRule: config.returnRule,
     stations,
     drones: createDrones(plans),
     orders: [],
+    orderBase: 0,
     pending: [],
     openQueue: [],
     stats: {
@@ -55,6 +61,7 @@ export function createState(overrides: ConfigOverrides = {}, prebuiltWorld?: Wor
       flightTotal: [],
       flightLoaded: [],
     },
+    secondBase: 0,
     campaign: null,
   };
 }
@@ -98,7 +105,7 @@ export function setRules(state: SimState, patch: Partial<RuleSet>, peak?: PeakNa
 
 /** 玩家点击一张等待中的订单：排到最前，下一架可用的飞机优先去送。已经派出的订单不能插队。 */
 export function prioritizeOrder(state: SimState, orderId: number): boolean {
-  const order = state.orders[orderId];
+  const order = orderById(state, orderId);
   if (!order || order.status !== OrderStatus.Pending || order.manualAt >= 0) return false;
   order.manualAt = state.step;
   return true;

@@ -2,11 +2,11 @@
 // 文字全部取自词表，规则编号和开放条件取自核心。点一张卡发的命令只带这一栏，见 ruleCommand。
 // 每一栏列哪些卡由内容表 rules_v1 决定，调度台里没有「单独配送」：词表里它的文字还在，沙盒模式用。
 // 纯函数，不碰 DOM 和状态。
+import type { CityId } from '../content/cities_v1.ts';
 import { CAMPAIGN_RULES_V1 } from '../content/rules_v1.ts';
-import { UNLOCKS_V1 } from '../content/unlocks_v1.ts';
-import { RULE_IDS, STR, districtName, fmt, peakName, ruleCard, ruleName } from '../content/strings.zh.ts';
+import { RULE_IDS, STR, districtName, fmt, peakName, ruleCard } from '../content/strings.zh.ts';
 import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.zh.ts';
-import { isUnlocked, lastPeakTicket, ruleLock, ruleSetInForce } from '../core/index.ts';
+import { isUnlocked, lastPeakTicket, ruleLock, ruleOpen, ruleSetInForce } from '../core/index.ts';
 import type { Command, RuleSet, SimState, UnlockKey } from '../core/index.ts';
 import type { ForecastOption } from './forecast.ts';
 import { wholeMoney } from './money.ts';
@@ -35,11 +35,6 @@ function isOffered(column: RuleColumnKey, id: string): boolean {
   return CAMPAIGN_RULES_V1[column].includes(id);
 }
 
-function prioDistrictOf(id: string): number | null {
-  const k = PRIO_RULES.indexOf(id as RuleId);
-  return k < 0 ? null : k;
-}
-
 export interface BoardCard {
   /** 在界面里的键：规则编号，三张「{片区}优先」合成的那一张是 prio。 */
   readonly key: string;
@@ -47,7 +42,7 @@ export interface BoardCard {
   readonly name: string;
   /** 卡名下的一句说明。 */
   readonly desc: string;
-  /** 代价，悬停时显示。 */
+  /** 卡面说明下方的取舍。 */
   readonly cost: string;
   readonly selected: boolean;
   readonly locked: boolean;
@@ -59,11 +54,9 @@ export interface BoardCard {
   readonly rule: RuleId | null;
   /** 没开放的条件很长，这张卡占满一行。 */
   readonly wide: boolean;
-  /** 在两列磁贴里排在左列还是右列。占满一行的卡在左列。悬停的代价按它放在白板左边。 */
-  readonly col: 0 | 1;
   /**
    * 磁贴上的「推演」按钮推演什么：把这一栏改成这张卡，分成午晚两套时改的是白板上现在显示的那一套。
-   * 现在选中的卡和没开放的卡没有。「{片区}优先」推演的是磁贴上写着的那个片区。
+   * 现在选中的卡和没开放的卡没有。片区优先按候选片区分别推演。
    */
   readonly forecast: ForecastOption | null;
 }
@@ -83,6 +76,7 @@ export interface PickerChoice {
   readonly name: string;
   readonly rule: RuleId;
   readonly selected: boolean;
+  readonly forecast: ForecastOption | null;
 }
 
 export interface BoardTab {
@@ -110,16 +104,16 @@ export interface BoardView {
 }
 
 /** 没开放的卡和栏，各写哪一条条件。 */
-function lockText(key: UnlockKey): string | null {
+function lockText(key: UnlockKey, city?: CityId): string | null {
   switch (key) {
     case 'poolColumn':
       return STR.board.locked.pool;
     case 'zoneColumn':
       return STR.board.locked.zone;
     case 'prioDistrict':
-      return STR.board.locked.prioDistrict;
+      return city === 'waterTown' ? STR.city.marketPrio : STR.board.locked.prioDistrict;
     case 'roundtrip':
-      return STR.board.locked.roundtrip;
+      return city === 'waterTown' ? STR.city.marketRoundtrip : STR.board.locked.roundtrip;
     default:
       return null;
   }
@@ -132,7 +126,7 @@ function setShown(state: SimState, peak: PeakKey | null): RuleSet {
 }
 
 function cardOf(state: SimState, column: RuleColumnKey, id: RuleId, selectedId: string, peak: PeakKey | null): BoardCard {
-  const text = ruleCard(id);
+  const text = ruleCard(id, state.config.city);
   const lock = ruleLock(state, column, id);
   const locked = lock !== null;
   const selected = !locked && selectedId === id;
@@ -144,55 +138,42 @@ function cardOf(state: SimState, column: RuleColumnKey, id: RuleId, selectedId: 
     cost: text.cost,
     selected,
     locked,
-    lockText: lock === null ? null : lockText(lock),
+    lockText: lock === null ? null : lockText(lock, state.config.city),
     pick: false,
     rule: locked ? null : id,
     wide: false,
-    col: 0,
     forecast: locked || selected ? null : { kind: 'card', column, rule: id, peak },
   };
 }
 
-/** 三张「{片区}优先」合成的那一张。选中了其中一张时，名称是那个片区的，没选中时用默认的片区（写字楼区）。 */
-function prioCardOf(state: SimState, selectedId: string, peak: PeakKey | null): BoardCard {
-  const chosen = prioDistrictOf(selectedId);
-  const shownRule = PRIO_RULES[chosen ?? UNLOCKS_V1.prioDistrict] as RuleId;
-  const text = ruleCard(shownRule);
-  const lock = ruleLock(state, 'select', shownRule);
+/** 三张「{片区}优先」共用一项开放条件，选中时写出实际优先的片区。 */
+function prioCardOf(state: SimState, selectedId: string): BoardCard {
+  const chosen = PRIO_RULES.find((id) => id === selectedId);
+  const text = STR.board.cards.prioDistrict;
+  const lock = ruleLock(state, 'select', 'prioOld');
   const locked = lock !== null;
-  const selected = !locked && chosen !== null;
   return {
     key: PRIO_KEY,
     column: 'select',
-    name: text.name,
+    name: chosen === undefined || locked ? STR.board.prioName : ruleCard(chosen, state.config.city).name,
     desc: text.desc,
     cost: text.cost,
-    selected,
+    selected: !locked && chosen !== undefined,
     locked,
-    lockText: lock === null ? null : lockText(lock),
+    lockText: lock === null ? null : lockText(lock, state.config.city),
     pick: !locked,
     rule: null,
     wide: false,
-    col: 0,
-    forecast: locked || selected ? null : { kind: 'card', column: 'select', rule: shownRule, peak },
+    forecast: null,
   };
 }
 
 /** 没开放的条件超过这么多个字，卡占满一行，免得在半栏宽的磁贴下面折成好几行。 */
 export const WIDE_LOCK_CHARS = 14;
 
-/** 一栏的卡排成两列：一行两张，没开放的条件很长的卡占满一行。算出每张卡的列。 */
+/** 一栏的卡排成两列。没开放的条件很长的卡占满一行。 */
 export function layoutCards(cards: readonly BoardCard[]): BoardCard[] {
-  let next: 0 | 1 = 0;
-  return cards.map((card) => {
-    if (card.lockText !== null && card.lockText.length > WIDE_LOCK_CHARS) {
-      next = 0;
-      return { ...card, wide: true, col: 0 };
-    }
-    const placed: BoardCard = { ...card, wide: false, col: next };
-    next = next === 0 ? 1 : 0;
-    return placed;
-  });
+  return cards.map((card) => ({ ...card, wide: (card.lockText?.length ?? 0) > WIDE_LOCK_CHARS }));
 }
 
 /** 「合单策略」和「协同策略」整栏一起开放，整栏锁着时返回锁它的那一项。「调度策略」的卡各有各的条件，没有整栏的锁。 */
@@ -210,7 +191,7 @@ function columnOf(state: SimState, column: RuleColumnKey, selectedId: string, pe
   let prioDone = false;
   for (const id of offeredRules(column)) {
     if (column === 'select' && PRIO_RULES.includes(id)) {
-      if (!prioDone) cards.push(prioCardOf(state, selectedId, peak));
+      if (!prioDone) cards.push(prioCardOf(state, selectedId));
       prioDone = true;
       continue;
     }
@@ -219,13 +200,20 @@ function columnOf(state: SimState, column: RuleColumnKey, selectedId: string, pe
   return { key: column, title, locked: false, lockText: null, cards: layoutCards(cards) };
 }
 
-/** 选片区时的候选：已经开通的片区，每个对应一张「{片区}优先」。 */
-export function pickerChoices(state: SimState, selectedId: string): PickerChoice[] {
+/** 选片区时的候选：有可用策略的已开通片区，未选中的片区可以推演。 */
+export function pickerChoices(state: SimState, selectedId: string, peak: PeakKey | null): PickerChoice[] {
   const out: PickerChoice[] = [];
   state.campaign?.districts.forEach((d, k) => {
     const rule = PRIO_RULES[k];
-    if (!d.open || rule === undefined) return;
-    out.push({ district: k, name: districtName(k as DistrictIndex), rule, selected: selectedId === rule });
+    if (!d.open || rule === undefined || !ruleOpen(state, 'select', rule)) return;
+    const selected = selectedId === rule;
+    out.push({
+      district: k,
+      name: districtName(k as DistrictIndex, state.config.city),
+      rule,
+      selected,
+      forecast: selected ? null : { kind: 'card', column: 'select', rule, peak },
+    });
   });
   return out;
 }
@@ -246,11 +234,11 @@ export function ticketLine(state: SimState, peak: PeakKey): string {
  * 调度台现在的样子。「调度策略」一栏开放之前没有白板，返回 null。
  * boardPeak 是展开后页签选的那一套，null 表示跟着现在生效的那一套。
  */
-export function computeBoard(state: SimState, boardPeak: PeakKey | null): BoardView | null {
+export function computeBoard(state: SimState, boardPeak: PeakKey | null, inForce: PeakKey = ruleSetInForce(state)): BoardView | null {
   const campaign = state.campaign;
   if (campaign === null || !isUnlocked(state, 'selectColumn')) return null;
-  const split = campaign.ruleSets !== null;
-  const inForce = ruleSetInForce(state);
+  const dispatched = campaign.dispatcher !== undefined;
+  const split = campaign.ruleSets !== null && !dispatched;
   const shownPeak: PeakKey | null = split ? (boardPeak ?? inForce) : null;
   const shown = setShown(state, shownPeak);
   const columns = COLUMN_ORDER.map((column) => columnOf(state, column, shown[column], shownPeak));
@@ -262,9 +250,10 @@ export function computeBoard(state: SimState, boardPeak: PeakKey | null): BoardV
   for (const column of COLUMN_ORDER) {
     if (columnLockOf(state, column) !== null) continue;
     const id = active[column];
-    if (isRuleId(id) && isOffered(column, id)) picked.push(ruleName(id));
+    if (isRuleId(id) && isOffered(column, id)) picked.push(ruleCard(id, state.config.city).name);
   }
-  const sub = !split ? STR.board.collapsed.all : inForce === 'noon' ? STR.board.collapsed.noon : STR.board.collapsed.evening;
+  const sub = dispatched ? STR.dispatchPlan.current : !split ? STR.board.collapsed.all
+    : inForce === 'noon' ? STR.board.collapsed.noon : STR.board.collapsed.evening;
   const tabs: BoardTab[] | null = split
     ? (['noon', 'evening'] as const).map((peak) => ({ peak, name: peakName(peak), on: peak === shownPeak }))
     : null;
@@ -275,7 +264,7 @@ export function computeBoard(state: SimState, boardPeak: PeakKey | null): BoardV
     tabs,
     shownPeak,
     columns,
-    picker: pickerChoices(state, shown.select),
+    picker: pickerChoices(state, shown.select, shownPeak),
     pickPrompt: STR.board.pickDistrict,
     ticket: ticketLine(state, shownPeak ?? inForce),
   };

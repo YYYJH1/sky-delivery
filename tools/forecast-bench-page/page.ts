@@ -1,8 +1,9 @@
 // 推演耗时测量页：在浏览器里通过后台线程推演一个局面，记下每次的耗时。由 tools/forecast-bench.ts 用无头 Chrome 打开。
-// 地址的参数：workers 并行的线程数，runs 重复几次，sequences 订单序列数。
+// 地址的参数：workers 并行的线程数，runs 重复几次，sequences 订单序列数（缺省取内容表里一次推演用的套数）。
 // 局面和选项从同目录的 state.json 和 option.json 读，结果放在 window.__bench，测量脚本从那里取。
 // 这个文件在 tools/ 下，按没有 DOM 类型的配置检查，所以页面全局用 globalThis 取。
 import { createForecastClient } from '../../src/app/forecast-client.ts';
+import { FORECAST_V1 } from '../../src/content/forecast_v1.ts';
 import type { Command, SimState } from '../../src/core/index.ts';
 
 interface Run {
@@ -25,7 +26,7 @@ async function main(): Promise<void> {
   const query = new URLSearchParams(g.location.search);
   const workers = Number(query.get('workers') ?? '1');
   const runs = Number(query.get('runs') ?? '5');
-  const sequences = Number(query.get('sequences') ?? '16');
+  const sequences = Number(query.get('sequences') ?? String(FORECAST_V1.sequences));
   const [stateText, optionText] = await Promise.all([fetch('state.json').then((r) => r.text()), fetch('option.json').then((r) => r.text())]);
   const parseStart = performance.now();
   const state = JSON.parse(stateText) as SimState;

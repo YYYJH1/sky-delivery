@@ -581,7 +581,7 @@ describe('真实的运行：每场高峰在小结时刻生成一条记录', () =
   let cached: SimState | null = null;
   function realRun(): SimState {
     if (cached === null) {
-      const state = campaignState({ seed: 42 });
+      const state = campaignState({ seed: 42, keepHistory: true });
       for (let i = 0; i < 2 * DAY_STEPS + 1; i++) {
         clickOpening(state);
         step(state);

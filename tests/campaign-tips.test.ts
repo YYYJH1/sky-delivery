@@ -22,6 +22,7 @@ import { campaignOf, campaignState, clickOpening, expectRejected, must, outcomeO
 
 const OLD_SMALL = roofWhere((r) => r.district === 0 && r.size === 'small');
 const OFFICE_ROOF = roofWhere((r) => r.district === 1);
+const INTRO_TIPS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder', 'boardReady', 'canAddBay', 'dataClerk', 'gateBusy', 'openOffice'];
 
 function tipSteps(state: SimState): [TipId, number][] {
   return campaignOf(state).tips.map((t) => [t.id, t.step]);
@@ -29,7 +30,7 @@ function tipSteps(state: SimState): [TipId, number][] {
 
 describe('便签：八个时机，每条最多出现一次', () => {
   it('八条便签的编号就是词表 tips 的键，顺序相同', () => {
-    expect(TIP_IDS).toEqual(['firstOrder', 'autoDispatchOn', 'firstRedOrder', 'boardReady', 'canAddBay', 'dataClerk', 'gateBusy', 'openOffice']);
+    expect(TIP_IDS.slice(0, INTRO_TIPS.length)).toEqual(INTRO_TIPS);
   });
 
   it('开局没有便签；游戏开始、第一张订单出现的那一步放出「点击订单，派出一架无人机」，出现的步是 0', () => {
@@ -197,7 +198,7 @@ describe('便签：八个时机，每条最多出现一次', () => {
       step(state);
     }
     const tips = campaign.tips;
-    expect(tips.map((t) => t.id).sort()).toEqual([...TIP_IDS].sort());
+    expect(tips.map((t) => t.id).sort()).toEqual([...INTRO_TIPS].sort());
     expect(tips.length).toBe(8);
     expect(tips.map((t) => t.step)).toEqual([...tips.map((t) => t.step)].sort((a, b) => a - b));
     const at = (id: TipId): number => tips.find((t) => t.id === id)?.step ?? -1;
@@ -321,6 +322,7 @@ describe('结局：三个片区都到了四星', () => {
 
   it('真实的运行：三个片区一开始就是四星，第一次日结记下结局，送达的订单数与到那一步为止送达的订单一致', () => {
     const state = runningState(12, [4, 4, 4], [true, true, true]);
+    state.config.keepHistory = true;
     for (let i = 0; i < 3 * DAY_STEPS + 1; i++) step(state);
     const ending = campaignOf(state).ending;
     expect(ending?.step).toBe(DAY_STEPS);

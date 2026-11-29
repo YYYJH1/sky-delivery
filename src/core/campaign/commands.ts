@@ -6,34 +6,74 @@
 // 价签、双层货箱、片区的显示、调度台的栏和卡都有开放条件（见 unlocks.ts），没开放时命令失败。
 // 经营模式的调度台只有内容表 rules_v1 列出的卡，换成表外的卡（例如「单独配送」）同样失败，原因也是 ruleLocked。
 // quoteCommand 是只读的，返回某个命令现在的价格和能不能执行，给界面的价签用。
+import { BUSINESS_EXPANSION_V1, BUSINESS_LINES, GROUP_MEAL_LINE } from '../../content/business_v1.ts';
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { MAP_V1 } from '../../content/map_v1.ts';
+import { FLEET_UPGRADES_V1 } from '../../content/fleet_upgrades_v1.ts';
+import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
+import { EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../../content/postgame_upgrades_v1.ts';
+import { mapForCity } from '../cities.ts';
+import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
 import { DAY_STEPS, DroneState, OrderStatus, RANGE, STEPS_PER_SECOND } from '../constants.ts';
 import { hasRule } from '../dispatch/registry.ts';
+import { fleetUpgradeLevel, mechanicAvailable, setHandlingFactor } from '../equipment.ts';
 import { prioritizeOrder, setRules } from '../state.ts';
-import { nearestStation } from '../systems/orders.ts';
+import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
-import type { CampaignState, Drone, Order, RuleColumn, RuleSet, SimState, Station, TipId } from '../types.ts';
+import type { Decoration } from '../types.ts';
+import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, Order, RuleColumn, RuleSet, SimState, Station, TipId } from '../types.ts';
+import { DISTRICT_CAMPUS, DISTRICT_OFFICE } from '../world.ts';
+import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { watchPurchase } from './effects.ts';
+import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
+import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationCount, stationBayCap } from './landing-pads.ts';
 import { refreshShops } from './map.ts';
-import { bayCap, bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
-import { autoPoolAfterDoubleBox } from './rulesets.ts';
+import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
+import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
+import { applyServiceReward, milestoneOptions } from './progress.ts';
+import { DECORATIONS, canDecorate, neighborhoodAvailable } from './neighborhood.ts';
+import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
+import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
 import { isUnlocked, refreshUnlocks, ruleOpen, showKeyOf } from './unlocks.ts';
 
 export type Command =
   | { type: 'buildStation'; roof: number }
+  | { type: 'buildLandingPad'; roof: number }
+  | { type: 'extendStation'; station: number; roof: number }
   | { type: 'buyDrone'; station: number }
   | { type: 'buyBay'; station: number }
   | { type: 'upgradeGate'; station: number }
   | { type: 'buyDoubleBox' }
+  | { type: 'buyTripleBox' }
   | { type: 'buyNearestLanding' }
   | { type: 'setNearestLanding'; on: boolean } // 买下就近降落之后，随时免费开启或关闭
   | { type: 'openDistrict'; district: number }
   | { type: 'setRules'; rules: Partial<RuleSet>; peak?: PeakName } // 开通写字楼区之后，peak 指定改午高峰还是晚高峰的一套，不写就改现在生效的那一套
   | { type: 'prioritizeOrder'; order: number }
-  | { type: 'readTip'; tip: TipId }
+  | { type: 'readTip'; tip: TipId; step?: number }
+  | { type: 'retryBusinessTrial'; line: number; signAfterTrial?: boolean }
+  | { type: 'signBusiness'; line: number; shop?: number }
+  | { type: 'setBusinessShop'; line: number; shop: number }
+  | { type: 'setBusinessTier'; line: number; tier: number }
+  | { type: 'setBusinessPaused'; line: number; paused: boolean }
+  | { type: 'endBusiness'; line: number }
+  | { type: 'hireBusinessSpecialist' }
+  | { type: 'acceptLargeOrder'; offerDay?: number }
   | { type: 'useForecast' } // 数据员的推演：免费，扣一次推演次数。推演本身在应用层算，不改模拟，也不做给小结对照的副本
+  | { type: 'hireMechanic' }
+  | { type: 'upgradeFlightSpeed'; level: number }
+  | { type: 'upgradeHandling'; level: number }
+  | { type: 'hireProcurement' }
+  | { type: 'setProcurementTarget'; station: number; bays: number; drones: number }
+  | { type: 'setProcurementReserve'; reserve: number }
+  | { type: 'setProcurementCampusReserve'; enabled: boolean }
+  | { type: 'setProcurementSpecialistReserve'; enabled: boolean }
+  | { type: 'claimMilestoneReward'; milestone: string; reward: MilestoneReward }
+  | { type: 'hireDispatcher' }
+  | { type: 'setDispatchPlan'; period: number; plan: DispatchPlan }
+  | { type: 'resumeDispatchPlan' }
+  | { type: 'enableRegulars' }
+  | { type: 'decorateStation'; station: number; decoration: Decoration }
   | { type: 'refundDrone'; drone: number }
   | { type: 'refundBay'; station: number }
   | { type: 'refundStation'; station: number };
@@ -48,6 +88,7 @@ export type CommandFailure =
   | 'districtClosed' // 屋顶所在的片区还没开通
   | 'roofTaken' // 屋顶上已经有站
   | 'stationLimit' // 站数已到上限
+  | 'landingPadLimit'
   | 'fleetFull' // 这座站的飞机数已等于停机位数
   | 'noFreeBay' // 这座站没有空着的停机位（占用的和预约降落的已经占满）
   | 'bayTotalFull' // 全城的飞机数已经不少于停机位总数。开过就近降落时，这座站自己有空位也可能碰到
@@ -67,10 +108,34 @@ export type CommandFailure =
   | 'notEnoughMoney' // 余额不够
   | 'priceTagsLocked' // 价签还没开放：第一次日结之后余额达到内容表里的数才开放
   | 'doubleBoxLocked' // 双层货箱还没开放：它随价签开放，价签没开放时先报 priceTagsLocked，所以只有状态被外部改过之后才会遇到
+  | 'postEndingLocked'
+  | 'needDoubleBox'
+  | 'roofNotNearby'
   | 'districtHidden' // 这个片区还没显示：内容表 UNLOCKS_V1.show 里显示它的条件还没达到过
   | 'ruleLocked' // 这一栏或这张策略卡还没开放，或者经营模式的调度台里没有这张卡。开关就近降落（飞完回哪的规则）时，还没有买下就近降落也是这个原因。使用推演时，数据员还没到岗也是这个原因
   | 'noRuleSets' // 还没有分成午晚两套（开通写字楼区之前），不能指定改哪一套
-  | 'noForecastCharge'; // 推演次数不足，已经用完
+  | 'noForecastCharge' // 推演次数不足，已经用完
+  | 'businessUnavailable'
+  | 'businessShopsClosed'
+  | 'businessTrialPending'
+  | 'businessChangePending'
+  | 'businessNotSigned'
+  | 'businessSlotsFull'
+  | 'businessTierLocked'
+  | 'businessSpecialistLocked'
+  | 'largeOrderUnavailable'
+  | 'mechanicUnavailable'
+  | 'mechanicRequired'
+  | 'upgradeLevelLocked'
+  | 'procurementUnavailable'
+  | 'procurementRequired'
+  | 'procurementTargetInvalid'
+  | 'milestoneRewardUnavailable'
+  | 'dispatcherUnavailable'
+  | 'dispatchPlanInvalid'
+  | 'neighborhoodLocked'
+  | 'decorationLocked'
+  | 'procurementReserveInvalid';
 
 export type CommandResult = { ok: true; id: number } | { ok: false; reason: CommandFailure };
 
@@ -96,6 +161,15 @@ const COLUMNS: readonly RuleColumn[] = ['select', 'zone', 'pool'];
 
 function fail(reason: CommandFailure, kind: PriceKind = 'free', price = 0): Evaluation {
   return { ok: false, reason, kind, price };
+}
+
+function upgradePrice(campaign: CampaignState, price: number): number {
+  return campaign.progress.rewards.discounts > 0 ? Math.ceil(price / 2) : price;
+}
+
+function spendUpgrade(campaign: CampaignState, price: number): void {
+  spend(campaign, price);
+  if (campaign.progress.rewards.discounts > 0) campaign.progress.rewards.discounts--;
 }
 
 function plan(kind: PriceKind, price: number, run: () => number): Evaluation {
@@ -136,7 +210,7 @@ function baysNeeded(state: SimState, s: Station): number {
 /** 新建或退回一座站之后，还在等待派单的订单重新找离店最近的站。已派出的订单是历史，不改。 */
 function reassignPendingHomes(state: SimState): void {
   for (const id of state.pending) {
-    const order = state.orders[id] as Order;
+    const order = orderById(state, id) as Order;
     const shop = state.world.merchants[order.merchant] as { x: number; y: number };
     order.home = nearestStation(state, shop.x, shop.y);
   }
@@ -148,15 +222,18 @@ function evaluate(state: SimState, command: Command): Evaluation {
   const today = Math.floor(state.step / DAY_STEPS);
 
   switch (command.type) {
-    case 'buildStation': {
-      const roof = Number.isInteger(command.roof) ? MAP_V1.roofs[command.roof] : undefined;
+    case 'buildStation':
+    case 'buildLandingPad': {
+      const { city } = state.config;
+      const roof = Number.isInteger(command.roof) ? mapForCity(city).roofs[command.roof] : undefined;
       if (roof === undefined) return fail('unknownTarget', 'buy');
-      const count = stationCount(state);
-      const price = stationPrice(count, command.roof);
+      const pad = command.type === 'buildLandingPad';
+      const count = pad ? landingPadCount(state) : regularStationCount(state);
+      const price = pad ? landingPadPrice(count, command.roof, city) : stationPrice(count, command.roof, city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (!(campaign.districts[roof.district] as { open: boolean }).open) return fail('districtClosed', 'buy', price);
       if (campaign.roofStation[command.roof] !== -1) return fail('roofTaken', 'buy', price);
-      if (count >= ECONOMY_V1.maxStations) return fail('stationLimit', 'buy', price);
+      if (count >= (pad ? landingPadLimit(state) : ECONOMY_V1.maxStations)) return fail(pad ? 'landingPadLimit' : 'stationLimit', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         const id = state.stations.length;
@@ -164,7 +241,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
           id,
           x: roof.x,
           y: roof.y,
-          bays: ECONOMY_V1.baysAtBuild,
+          bays: pad ? LANDING_PADS_V1.baysAtBuild : ECONOMY_V1.baysAtBuild,
           occupied: 0,
           queue: [],
           gateFree: state.step,
@@ -174,10 +251,12 @@ function evaluate(state: SimState, command: Command): Evaluation {
         state.stats.landWait.push([]);
         state.stats.bayEmpty.push([]);
         state.stats.bayTotal.push([]);
-        campaign.stations.push({ roof: command.roof, gateLevel: 1, built: { day: today, paid: price }, bays: [] });
+        campaign.stations.push({ roof: command.roof, gateLevel: 1, built: { day: today, paid: price }, bays: [], ...(pad ? { kind: 'landingPad' as const } : {}) });
+        if (!pad) recordBusinessStation(state);
         campaign.roofStation[command.roof] = id;
         spend(campaign, price);
         reassignPendingHomes(state);
+        if (pad) watchPurchase(state, 'landingPad', id, null, landingPadMerchants(state, id));
         return id;
       });
     }
@@ -224,13 +303,36 @@ function evaluate(state: SimState, command: Command): Evaluation {
       });
     }
 
+    case 'extendStation': {
+      const station = liveStation(state, command.station);
+      const roofs = mapForCity(state.config.city).roofs;
+      const roof = Number.isInteger(command.roof) ? roofs[command.roof] : undefined;
+      if (station === null || roof === undefined || isLandingPad(state, station.id)) return fail('unknownTarget', 'buy');
+      const info = campaign.stations[station.id] as CampaignStation;
+      const price = roofExtensionPrice(roof);
+      if (campaign.ending === null) return fail('postEndingLocked', 'buy', price);
+      if (info.extension !== undefined) return fail('alreadyOwned', 'buy', price);
+      const primary = roofs[info.roof];
+      if (primary === undefined || !nearbyRoof(primary, roof)) return fail('roofNotNearby', 'buy', price);
+      if (campaign.roofStation[command.roof] !== -1) return fail('roofTaken', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        const trait = EXTENSION_TRAITS[roof.size];
+        info.extension = { roof: command.roof, purchase: { day: today, paid: price } };
+        campaign.roofStation[command.roof] = station.id;
+        station.bays += trait.installedBays;
+        station.gateInterval = gateSteps(info.gateLevel) - trait.gateReduction;
+        spend(campaign, price);
+        return station.id;
+      });
+    }
+
     case 'buyBay': {
       const s = liveStation(state, command.station);
       if (s === null) return fail('unknownTarget', 'buy');
       const price = bayPrice(s.bays + 1);
-      const roof = MAP_V1.roofs[(campaign.stations[s.id] as { roof: number }).roof] as { size: 'small' | 'medium' | 'large' };
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
-      if (s.bays >= bayCap(roof.size)) return fail('bayLimit', 'buy', price);
+      if (s.bays >= stationBayCap(state, s.id)) return fail('bayLimit', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         s.bays += 1;
@@ -243,31 +345,33 @@ function evaluate(state: SimState, command: Command): Evaluation {
     case 'upgradeGate': {
       const s = liveStation(state, command.station);
       if (s === null) return fail('unknownTarget', 'buy');
-      const info = campaign.stations[s.id] as { gateLevel: number };
+      const info = campaign.stations[s.id] as CampaignStation;
       const maxed = info.gateLevel >= ECONOMY_V1.gateSeconds.length;
-      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', maxed ? 0 : gatePrice(info.gateLevel + 1));
+      const price = maxed ? 0 : upgradePrice(campaign, gatePrice(info.gateLevel + 1));
+      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (maxed) return fail('gateMax', 'buy');
       const next = info.gateLevel + 1;
-      const price = gatePrice(next);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
+        if (price !== gatePrice(next) || info.gatePaid !== undefined) info.gatePaid = (info.gatePaid ?? gateUpgradesTotal(info.gateLevel)) + price;
         info.gateLevel = next;
-        s.gateInterval = gateSteps(next); // 立即生效，下一次放行就按新的间隔
-        spend(campaign, price);
+        const roof = extensionRoof(state, s.id);
+        s.gateInterval = gateSteps(next) - (roof === undefined ? 0 : EXTENSION_TRAITS[roof.size].gateReduction);
+        spendUpgrade(campaign, price);
         watchPurchase(state, 'gate', s.id, next);
         return s.id;
       });
     }
 
     case 'buyDoubleBox': {
-      const price = ECONOMY_V1.doubleBoxPrice;
+      const price = upgradePrice(campaign, ECONOMY_V1.doubleBoxPrice);
       if (state.capacity >= ECONOMY_V1.doubleBoxCapacity) return fail('alreadyOwned', 'buy', price);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (!isUnlocked(state, 'doubleBox')) return fail('doubleBoxLocked', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         state.capacity = ECONOMY_V1.doubleBoxCapacity;
-        spend(campaign, price);
+        spendUpgrade(campaign, price);
         // 买下的同时「合单策略」一栏开放（refreshUnlocks），这一栏自动从「单独配送」换成「顺路合并」，
         // 否则买了货箱也不会一起送。这次自动换卡不算玩家换卡，不记进 stats.ruleChanges
         autoPoolAfterDoubleBox(state);
@@ -276,8 +380,22 @@ function evaluate(state: SimState, command: Command): Evaluation {
       });
     }
 
+    case 'buyTripleBox': {
+      const price = upgradePrice(campaign, TRIPLE_BOX_PRICE);
+      if (state.capacity >= TRIPLE_BOX_CAPACITY) return fail('alreadyOwned', 'buy', price);
+      if (campaign.ending === null) return fail('postEndingLocked', 'buy', price);
+      if (state.capacity < ECONOMY_V1.doubleBoxCapacity) return fail('needDoubleBox', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        state.capacity = TRIPLE_BOX_CAPACITY;
+        spendUpgrade(campaign, price);
+        watchPurchase(state, 'tripleBox');
+        return -1;
+      });
+    }
+
     case 'buyNearestLanding': {
-      const price = ECONOMY_V1.nearestLandingPrice;
+      const price = upgradePrice(campaign, ECONOMY_V1.nearestLandingPrice);
       // 买过就是买过：关掉之后（state.returnRule 回到 home）再买仍是 alreadyOwned，不重复收费
       if (campaign.nearestOwned) return fail('alreadyOwned', 'buy', price);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
@@ -286,7 +404,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       return plan('buy', price, () => {
         campaign.nearestOwned = true;
         state.returnRule = 'nearest'; // 买下时开着
-        spend(campaign, price);
+        spendUpgrade(campaign, price);
         watchPurchase(state, 'nearest'); // 只记买下这一次，之后的开关不记
         return -1;
       });
@@ -315,6 +433,8 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         district.open = true; // 星级不变，开通的这一步只是让片区开始用
+        if (k === DISTRICT_OFFICE) campaign.business.officeOpenedDay = today;
+        if (k === DISTRICT_CAMPUS) delete state.procurement.reserveCampus;
         spend(campaign, price);
         refreshShops(state);
         return k;
@@ -337,12 +457,82 @@ function evaluate(state: SimState, command: Command): Evaluation {
       }
       return plan('free', 0, () => {
         setRules(state, command.rules, command.peak);
+        if (campaign.dispatcher !== undefined && (command.peak === undefined || command.peak === ruleSetInForce(state))) {
+          campaign.dispatcher.manual = true;
+        }
         return -1;
       });
     }
 
+    case 'hireDispatcher': {
+      if (campaign.dispatcher !== undefined) return fail('alreadyOwned', 'buy', DISPATCHER_PRICE);
+      if (!dispatcherAvailable(state)) return fail('dispatcherUnavailable', 'buy', DISPATCHER_PRICE);
+      if (campaign.money < DISPATCHER_PRICE) return fail('notEnoughMoney', 'buy', DISPATCHER_PRICE);
+      return plan('buy', DISPATCHER_PRICE, () => {
+        campaign.dispatcher = createDispatcher(state);
+        applyDispatcher(state);
+        spend(campaign, DISPATCHER_PRICE);
+        return -1;
+      });
+    }
+
+    case 'setDispatchPlan': {
+      const dispatcher = campaign.dispatcher;
+      if (dispatcher === undefined) return fail('dispatcherUnavailable');
+      const current = Number.isInteger(command.period) ? dispatcher.periods[command.period] : undefined;
+      const proposed = command.plan;
+      if (current === undefined || proposed?.rules == null || COLUMNS.some((col) =>
+        !(col === 'pool' && proposed.rules[col] === 'single' && state.capacity === 1) && !ruleOpen(state, col, proposed.rules[col])
+      )) return fail('dispatchPlanInvalid');
+      const fallback = proposed.fallback;
+      if (fallback !== null && (fallback === undefined || !Number.isInteger(fallback.backlog) ||
+          fallback.backlog < 1 || fallback.backlog > DISPATCH_BACKLOG_MAX || !ruleOpen(state, 'select', fallback.select))) {
+        return fail('dispatchPlanInvalid');
+      }
+      return plan('free', 0, () => {
+        dispatcher.periods[command.period] = { rules: { ...proposed.rules }, fallback: fallback === null ? null : { ...fallback } };
+        if (dispatchPeriodAt(state.step) === command.period && !dispatcher.manual) {
+          dispatcher.triggeredAt = null;
+          applyDispatcher(state, true);
+        }
+        return command.period;
+      });
+    }
+
+    case 'resumeDispatchPlan': {
+      const dispatcher = campaign.dispatcher;
+      if (dispatcher === undefined) return fail('dispatcherUnavailable');
+      return plan('free', 0, () => {
+        dispatcher.manual = false;
+        dispatcher.triggeredAt = null;
+        applyDispatcher(state, true);
+        return -1;
+      });
+    }
+
+    case 'enableRegulars': {
+      if (!neighborhoodAvailable(state)) return fail('neighborhoodLocked');
+      return plan('free', 0, () => {
+        campaign.neighborhood ??= [];
+        return -1;
+      });
+    }
+
+    case 'decorateStation': {
+      const info = liveStation(state, command.station) === null ? undefined : campaign.stations[command.station];
+      if (info === undefined) return fail('unknownTarget');
+      if (!neighborhoodAvailable(state)) return fail('neighborhoodLocked');
+      if (command.decoration !== 'none' && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
+      if (!canDecorate(state, command.station, command.decoration)) return fail('decorationLocked');
+      return plan('free', 0, () => {
+        if (command.decoration === 'none') delete info.decoration;
+        else info.decoration = command.decoration;
+        return command.station;
+      });
+    }
+
     case 'prioritizeOrder': {
-      const order = Number.isInteger(command.order) ? state.orders[command.order] : undefined;
+      const order = Number.isInteger(command.order) ? orderById(state, command.order) : undefined;
       if (order === undefined) return fail('unknownTarget');
       if (order.status !== OrderStatus.Pending || order.manualAt >= 0) return fail('orderNotWaiting');
       return plan('free', 0, () => {
@@ -353,10 +543,201 @@ function evaluate(state: SimState, command: Command): Evaluation {
 
     case 'readTip': {
       // 已经读过的再标一次也算成功，什么也不变
-      const tip = typeof command.tip === 'string' ? campaign.tips.find((t) => t.id === command.tip) : undefined;
+      const matches = campaign.tips.filter((t) => t.id === command.tip && (command.step === undefined || t.step === command.step));
+      const tip = matches.find((t) => !t.read) ?? matches[0];
       if (tip === undefined) return fail('unknownTarget');
       return plan('free', 0, () => {
         tip.read = true;
+        return -1;
+      });
+    }
+
+    case 'hireBusinessSpecialist': {
+      const expansion = campaign.business.expansion;
+      const price = BUSINESS_EXPANSION_V1.specialistPrice;
+      if (expansion === undefined) return fail('businessSpecialistLocked', 'buy', price);
+      if (expansion.specialistHired) return fail('alreadyOwned', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        spend(campaign, price);
+        expansion.specialistHired = true;
+        delete state.procurement.reserveSpecialist;
+        openLargeOrderOffer(state, today);
+        return -1;
+      });
+    }
+
+    case 'acceptLargeOrder': {
+      const offer = campaign.business.expansion?.offer;
+      if (offer == null || offer.accepted || today >= largeOrderExpiresDay(offer) ||
+          (command.offerDay !== undefined && command.offerDay !== offer.day)) return fail('largeOrderUnavailable');
+      return plan('free', 0, () => {
+        offer.accepted = true;
+        offer.dispatchDay = today + 1;
+        return -1;
+      });
+    }
+
+    case 'retryBusinessTrial':
+    case 'signBusiness':
+    case 'setBusinessShop':
+    case 'setBusinessTier':
+    case 'setBusinessPaused':
+    case 'endBusiness': {
+      const { line } = command;
+      const info = Number.isInteger(line) ? campaign.business.lines[line] : undefined;
+      if (info === undefined) return fail('unknownTarget');
+      if (info.phase === 'locked' || BUSINESS_LINES[line]?.enabled !== true) return fail('businessUnavailable');
+      const day = today + 1;
+      if (command.type === 'retryBusinessTrial') {
+        if (command.signAfterTrial === true && !allowsTrialAutoSign(line)) return fail('unknownTarget');
+        if (info.phase !== 'trial' || info.trialDay !== null ||
+          (info.trialResult === null && (line === GROUP_MEAL_LINE || info.batch !== null))) return fail('businessTrialPending');
+        if (!businessHasShops(state, line)) return fail('businessShopsClosed');
+        return plan('free', 0, () => {
+          info.trialDay = day;
+          if (command.signAfterTrial === true) info.trialSign = 'requested';
+          else delete info.trialSign;
+          return line;
+        });
+      }
+      if (command.type === 'signBusiness') {
+        if (info.phase !== 'ready') return fail('businessTrialPending');
+        const shop = command.shop ?? null;
+        if (line === GROUP_MEAL_LINE ? shop === null || !info.candidates.includes(shop) : shop !== null) return fail('unknownTarget');
+        if (businessReservedSlots(state) >= businessSlotLimit(state)) return fail('businessSlotsFull');
+        return plan('free', 0, () => {
+          activateBusinessContract(info, shop, day);
+          return line;
+        });
+      }
+      const shop = info.shop;
+      if ((info.phase !== 'active' && info.phase !== 'paused') || info.pending?.end === true) return fail('businessNotSigned');
+      if (info.pending !== null && info.pending.day <= today) return fail('businessChangePending');
+      const change = { ...(info.pending ?? { shop, tier: info.tier, paused: info.phase === 'paused' }), day };
+      if (command.type === 'setBusinessShop') {
+        if (line !== GROUP_MEAL_LINE || !info.candidates.includes(command.shop)) return fail('unknownTarget');
+        change.shop = command.shop;
+      } else if (command.type === 'setBusinessTier') {
+        if (!Number.isInteger(command.tier) || command.tier < 1 || command.tier > businessMaxTier(state, line)) return fail('businessTierLocked');
+        change.tier = command.tier;
+      } else if (command.type === 'endBusiness') {
+        return plan('free', 0, () => {
+          info.pending = { ...change, end: true };
+          return line;
+        });
+      } else {
+        if (typeof command.paused !== 'boolean') return fail('unknownTarget');
+        change.paused = command.paused;
+      }
+      return plan('free', 0, () => {
+        info.pending = change;
+        return line;
+      });
+    }
+
+    case 'hireMechanic': {
+      const price = FLEET_UPGRADES_V1.mechanicPrice;
+      if (state.equipment.mechanicHired) return fail('alreadyOwned', 'buy', price);
+      if (!mechanicAvailable(state)) return fail('mechanicUnavailable', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        state.equipment.mechanicHired = true;
+        spend(campaign, price);
+        return -1;
+      });
+    }
+
+    case 'upgradeFlightSpeed':
+    case 'upgradeHandling': {
+      const kind = command.type === 'upgradeFlightSpeed' ? 'speed' : 'handling';
+      const { level } = command;
+      const line = FLEET_UPGRADES_V1[kind];
+      const fullPrice = line.prices[level - 1];
+      const factor = line.factors[level];
+      if (fullPrice === undefined || factor === undefined) return fail('upgradeLevelLocked', 'buy');
+      const price = upgradePrice(campaign, fullPrice);
+      if (!state.equipment.mechanicHired) return fail('mechanicRequired', 'buy', price);
+      const owned = fleetUpgradeLevel(state, kind);
+      if (level <= owned) return fail('alreadyOwned', 'buy', price);
+      if (level !== owned + 1) return fail('upgradeLevelLocked', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        if (kind === 'speed') state.equipment.speedFactor = factor;
+        else setHandlingFactor(state, factor);
+        spendUpgrade(campaign, price);
+        watchPurchase(state, kind === 'speed' ? 'flightSpeed' : 'handling', null, level);
+        return -1;
+      });
+    }
+
+    case 'hireProcurement': {
+      const price = PROCUREMENT_V1.hirePrice;
+      if (state.procurement.hired) return fail('alreadyOwned', 'buy', price);
+      if (!procurementAvailable(state)) return fail('procurementUnavailable', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        state.procurement.hired = true;
+        spend(campaign, price);
+        return -1;
+      });
+    }
+
+    case 'setProcurementTarget': {
+      if (!state.procurement.hired) return fail('procurementRequired');
+      const station = liveStation(state, command.station);
+      if (station === null) return fail('unknownTarget');
+      const { bays, drones } = command;
+      if (!Number.isInteger(bays) || !Number.isInteger(drones) || drones < 0 || drones > bays || bays > stationBayCap(state, station.id)) {
+        return fail('procurementTargetInvalid');
+      }
+      return plan('free', 0, () => {
+        const targets = state.procurement.targets.filter((target) => target.station !== station.id);
+        if (bays > 0) targets.push({ station: station.id, bays, drones });
+        state.procurement.targets = targets.sort((a, b) => a.station - b.station);
+        return station.id;
+      });
+    }
+
+    case 'setProcurementReserve': {
+      if (!state.procurement.hired) return fail('procurementRequired');
+      const { reserve } = command;
+      if (!Number.isSafeInteger(reserve) || reserve < 0) return fail('procurementReserveInvalid');
+      return plan('free', 0, () => {
+        state.procurement.reserve = reserve;
+        return -1;
+      });
+    }
+
+    case 'setProcurementCampusReserve': {
+      if (!state.procurement.hired) return fail('procurementRequired');
+      if (typeof command.enabled !== 'boolean') return fail('unknownTarget');
+      if (command.enabled && campusOpeningBudget(state) === null) return fail('alreadyOpen');
+      return plan('free', 0, () => {
+        if (command.enabled) state.procurement.reserveCampus = true;
+        else delete state.procurement.reserveCampus;
+        return -1;
+      });
+    }
+
+    case 'setProcurementSpecialistReserve': {
+      if (!state.procurement.hired) return fail('procurementRequired');
+      if (typeof command.enabled !== 'boolean') return fail('unknownTarget');
+      if (command.enabled && specialistHiringBudget(state) === null) {
+        return fail(campaign.business.expansion === undefined ? 'businessSpecialistLocked' : 'alreadyOwned');
+      }
+      return plan('free', 0, () => {
+        if (command.enabled) state.procurement.reserveSpecialist = true;
+        else delete state.procurement.reserveSpecialist;
+        return -1;
+      });
+    }
+
+    case 'claimMilestoneReward': {
+      const milestone = campaign.progress.milestones.find((item) => item.id === command.milestone);
+      if (milestone === undefined || !milestoneOptions(campaign.progress, command.milestone).includes(command.reward)) return fail('milestoneRewardUnavailable');
+      return plan('free', 0, () => {
+        applyServiceReward(campaign.progress, milestone, command.reward);
         return -1;
       });
     }
@@ -409,16 +790,11 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (isRefunded(state.stations, command.station)) return fail('alreadyRefunded', 'refund');
       const s = liveStation(state, command.station);
       if (s === null) return fail('unknownTarget', 'refund');
-      const info = campaign.stations[s.id] as {
-        roof: number;
-        gateLevel: number;
-        built: { day: number; paid: number };
-        bays: { day: number; paid: number }[];
-      };
+      const info = campaign.stations[s.id] as CampaignStation;
       if (info.built.day !== today) return fail('notBoughtToday', 'refund');
-      // 当天建的站，自带之外买的停机位和起降口升级也都是当天买的，一起原价退回。
-      // 起降口的升级价是固定的，所以按现在的等级把 2 级到现在等级的升级价加起来，就是当天实付的
-      const total = info.bays.reduce((sum, b) => sum + b.paid, info.built.paid) + gateUpgradesTotal(info.gateLevel);
+      // 按实际支出退回；旧站没有记录实付值时按未折扣的起降口价格计算。
+      const total = info.bays.reduce((sum, b) => sum + b.paid, info.built.paid) +
+        (info.gatePaid ?? gateUpgradesTotal(info.gateLevel)) + (info.extension?.purchase.paid ?? 0);
       if (fleetOf(state, s.id) > 0 || s.occupied > 0 || inboundTo(state, s.id) > 0) return fail('stationNotEmpty', 'refund', total);
       // 站里没有飞机也不行：别的站归属超员时，退掉这座站，它的停机位一起没了，停机位总数不能少于飞机总数
       if (bayCount(state) - s.bays < droneCount(state)) return fail('baysInUse', 'refund', total);
@@ -429,8 +805,15 @@ function evaluate(state: SimState, command: Command): Evaluation {
         s.queue = [];
         info.bays = [];
         info.gateLevel = 1; // 退回的站不留任何购买的痕迹：起降口回到 1 级，间隔也跟着回去
+        delete info.gatePaid;
         s.gateInterval = gateSteps(1);
         campaign.roofStation[info.roof] = -1;
+        if (info.extension !== undefined) {
+          campaign.roofStation[info.extension.roof] = -1;
+          delete info.extension;
+        }
+        if (isLandingPad(state, s.id)) campaign.effectWatches = campaign.effectWatches.filter((watch) => watch.kind !== 'landingPad' || watch.station !== s.id);
+        state.procurement.targets = state.procurement.targets.filter((target) => target.station !== s.id);
         refund(campaign, total);
         reassignPendingHomes(state);
         return s.id;

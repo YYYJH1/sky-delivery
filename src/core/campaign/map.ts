@@ -1,5 +1,6 @@
 // 经营模式的地图：由内容表 map_v1 做成核心用的 World，以及开店之后重算抽店的累计权重。
-import { MAP_V1 } from '../../content/map_v1.ts';
+import { mapForCity } from '../cities.ts';
+import type { CityId } from '../../content/cities_v1.ts';
 import { detExp, detLn } from '../detmath.ts';
 import { Hasher } from '../hash.ts';
 import type { Building, Merchant, SimState, World } from '../types.ts';
@@ -9,8 +10,8 @@ import { DISTANCE_SCALE, HEAT_EXPONENT, SAME_DISTRICT_BONUS, dist } from '../wor
  * 地图 v1 的 World：28 家店、42 栋楼、三个片区的范围。店的热度权重与沙盒相同，按热度名次算。
  * 抽店的累计权重随开张的店变化，放在 state.campaign.cumWeights 里，所以这里的 cumWeights 是空的。
  */
-export function buildCampaignWorld(): World {
-  const map = MAP_V1;
+export function buildCampaignWorld(city?: CityId): World {
+  const map = mapForCity(city);
   const merchants: Merchant[] = map.shops.map((s) => ({
     x: s.x,
     y: s.y,
@@ -36,14 +37,15 @@ export function buildCampaignWorld(): World {
     cumWeights: [],
     digest: '',
   };
-  world.digest = digestCampaignWorld(world);
+  world.digest = digestCampaignWorld(world, map.version, city);
   return world;
 }
 
-function digestCampaignWorld(world: World): string {
+function digestCampaignWorld(world: World, version: number, city?: CityId): string {
   const h = new Hasher();
   h.str('campaign');
-  h.num(MAP_V1.version);
+  h.num(version);
+  if (city === 'waterTown') h.str(city);
   h.num(world.merchants.length);
   for (const m of world.merchants) {
     h.num(m.x);
@@ -73,7 +75,7 @@ export function refreshShops(state: SimState): void {
   if (campaign === null) throw new Error('refreshShops is only for the campaign mode');
   const { merchants, buildings } = state.world;
   const before = campaign.shopOpen;
-  campaign.shopOpen = MAP_V1.shops.map((shop, i) => {
+  campaign.shopOpen = mapForCity(state.config.city).shops.map((shop, i) => {
     const district = campaign.districts[shop.district];
     return before[i] === true || (district !== undefined && district.open && district.star >= shop.opensAtStar);
   });

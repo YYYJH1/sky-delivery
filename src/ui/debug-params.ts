@@ -14,7 +14,7 @@
 // 打开「合单策略」一栏（poolColumn，包括 unlock=all）时，这一栏同时从「单独配送」换成「顺路合并」，与买下双层货箱一样。
 // 只要给了上面任何一个参数，就用单独的存档位置，不读也不写正常的存档。
 // 纯函数，不碰 DOM。
-import { DroneState, UNLOCK_KEYS, applyCommand, autoPoolAfterDoubleBox, isUnlocked, markTipRead, refreshShops, refreshUnlocks, step, unlock } from '../core/index.ts';
+import { DroneState, UNLOCK_KEYS, applyCommand, autoPoolAfterDoubleBox, isUnlocked, markTipRead, orderById, refreshShops, refreshUnlocks, step, unlock } from '../core/index.ts';
 import type { SimState, UnlockKey } from '../core/index.ts';
 import { LOOK_NAMES } from '../render/look.ts';
 import type { Look } from '../render/look.ts';
@@ -48,7 +48,7 @@ export interface GameParams {
 /** 调试开局用的存档键前缀，和正常存档（sky-delivery.）分开。 */
 export const DEBUG_NAMESPACE = 'sky-delivery.debug.';
 
-const KNOWN = ['seed', 'ff', 'money', 'pause', 'unlock', 'open', 'stars', 'misses', 'readtips', 'drones', 'look'];
+const KNOWN = ['seed', 'ff', 'money', 'pause', 'unlock', 'open', 'stars', 'misses', 'readtips', 'drones', 'look', 'challenge'];
 
 /** 午晚两套策略不能直接打开：它在开通写字楼区时才出现，分成两套的同时开放。 */
 const ALL_UNLOCKS: readonly UnlockKey[] = UNLOCK_KEYS.filter((key) => key !== 'ruleSets');
@@ -115,7 +115,7 @@ export function fastForward(state: SimState, seconds: number): void {
     const campaign = state.campaign;
     if (campaign !== null && !campaign.opening.done) {
       for (const id of campaign.opening.orders) {
-        const order = state.orders[id];
+        const order = orderById(state, id);
         if (order !== undefined && order.manualAt < 0 && state.step >= order.tOrder + CLICK_DELAY_STEPS) {
           applyCommand(state, { type: 'prioritizeOrder', order: id });
         }
