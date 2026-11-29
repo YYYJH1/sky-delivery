@@ -8,6 +8,8 @@ import type { BuildingKind } from '../content/table_types.ts';
 import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
+import type { DistrictActivityDistrict } from '../core/index.ts';
+import { districtActivityName } from './district-activities.ts';
 
 /** 第 n 个字母（n 从 0 起）：0 是 A，25 是 Z，26 是 AA，27 是 AB。 */
 export function letterOf(n: number): string {
@@ -76,7 +78,7 @@ export function placeOfBuilding(building: number, city?: CityId): string {
 }
 
 /** 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。 */
-export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true; readonly southMarketFair?: true }, nowSteps: number, city?: CityId): string {
+export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true; readonly southMarketFair?: true; readonly districtActivity?: DistrictActivityDistrict }, nowSteps: number, city?: CityId): string {
   const places = city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES;
   const place = places[order.building];
   const shop = SHOPS[order.merchant];
@@ -84,6 +86,7 @@ export function orderHoverText(order: { readonly merchant: number; readonly buil
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
   const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
   if (order.southMarketFair === true) return fmt(STR.business.orderHover, { line: STR.southFair.order, order: text });
+  if (order.districtActivity !== undefined) return fmt(STR.business.orderHover, { line: districtActivityName(order.districtActivity), order: text });
   if (order.regular === true) return fmt(STR.cityLife.regularTag, { order: text });
   const line = order.line === undefined ? undefined : STR.business.lines[order.line];
   return line === undefined ? text : fmt(STR.business.orderHover, { line, order: text });

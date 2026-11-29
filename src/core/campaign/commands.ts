@@ -21,10 +21,11 @@ import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
+import type { CampaignState, CampaignStation, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { watchPurchase } from './effects.ts';
+import { DISTRICT_ACTIVITIES, districtActivityDonors, districtActivityOffer } from './district-activities.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
 import { refreshShops, southMarketShown } from './map.ts';
@@ -63,6 +64,7 @@ export type Command =
   | { type: 'hireBusinessSpecialist' }
   | { type: 'acceptLargeOrder'; offerDay?: number }
   | { type: 'bookSouthMarketFair'; day: number; slot: SouthMarketFairSlot }
+  | { type: 'bookDistrictActivity'; district: DistrictActivityDistrict; day: number; mode: DistrictActivityMode; donor?: { station: number; count: 1 | 2 } }
   | { type: 'useForecast' } // 数据员的推演：免费，扣一次推演次数。推演本身在应用层算，不改模拟，也不做给小结对照的副本
   | { type: 'hireMechanic' }
   | { type: 'upgradeFlightSpeed'; level: number }
@@ -134,6 +136,7 @@ export type CommandFailure =
   | 'businessSpecialistLocked'
   | 'largeOrderUnavailable'
   | 'southMarketFairUnavailable'
+  | 'districtActivityUnavailable'
   | 'mechanicUnavailable'
   | 'mechanicRequired'
   | 'upgradeLevelLocked'
@@ -651,6 +654,28 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (offer === null || offer.day !== day || (slot !== 'early' && slot !== 'late')) return fail('southMarketFairUnavailable');
       return plan('free', 0, () => {
         campaign.southMarketFair = { ...offer, slot, orderIds: [], result: null };
+        return day;
+      });
+    }
+
+    case 'bookDistrictActivity': {
+      const { district, day, mode, donor } = command;
+      const offer = districtActivityOffer(state, district);
+      if (offer === null || offer.day !== day) return fail('districtActivityUnavailable');
+      const modes: readonly DistrictActivityMode[] = DISTRICT_ACTIVITIES[district].modes;
+      if (!modes.includes(mode)) return fail('districtActivityUnavailable');
+      let crew: DistrictActivityCrew | null = null;
+      if (mode === 'dedicated') {
+        if (donor == null || (donor.count !== 1 && donor.count !== 2)) return fail('districtActivityUnavailable');
+        const station = districtActivityDonors(state).find((option) => option.station === donor.station);
+        if (station === undefined || station.drones.length < donor.count) return fail('districtActivityUnavailable');
+        crew = { station: station.station, drones: station.drones.slice(0, donor.count) };
+      } else if (donor !== undefined) {
+        return fail('districtActivityUnavailable');
+      }
+      const shops = mode === 'singleShop' ? offer.shops.slice(0, 1) : offer.shops;
+      return plan('free', 0, () => {
+        campaign.districtActivity = { district, day, shops, mode, crew, orderIds: [], result: null };
         return day;
       });
     }

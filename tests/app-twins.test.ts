@@ -388,6 +388,7 @@ describe('命令做不做给副本：twinCommand', () => {
     hireBusinessSpecialist: { type: 'hireBusinessSpecialist' },
     acceptLargeOrder: { type: 'acceptLargeOrder' },
     bookSouthMarketFair: { type: 'bookSouthMarketFair', day: 12, slot: 'early' },
+    bookDistrictActivity: { type: 'bookDistrictActivity', district: 0, day: 12, mode: 'singleShop' },
     setRules: { type: 'setRules', rules: { select: 'deadline' } },
     prioritizeOrder: { type: 'prioritizeOrder', order: 4 },
     readTip: { type: 'readTip', tip: 'firstOrder' },

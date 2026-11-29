@@ -19,6 +19,7 @@ import type { ServiceCommand } from './service.ts';
 import type { DispatchUiCommand } from './dispatcher.ts';
 import type { NeighborhoodCommand } from './neighborhood.ts';
 import type { OperatingWeekCommand } from './operating-week.ts';
+import type { DistrictActivityCommand } from './district-activities.ts';
 import type { SouthFairCommand } from './south-fair.ts';
 import type { UpgradeItem } from './tags.ts';
 import type { UiData } from './view-model.ts';
@@ -97,7 +98,7 @@ export const procurementOpen = signal(false);
 export const serviceOpen = signal(false);
 export const dispatcherOpen = signal(false);
 export const operatingWeekOpen = signal(false);
-export const southFairOpen = signal(false);
+export const activityDistrict = signal<number | null>(null);
 export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
 export const challengePanel = signal<(ChallengeView & {
@@ -169,7 +170,9 @@ export interface Actions {
   clickOperatingWeek(): void;
   openWeekMealBusiness(): void;
   runOperatingWeek(command: OperatingWeekCommand): void;
-  clickSouthFair(): void;
+  openDistrictActivities(district: number): void;
+  closeDistrictActivities(): void;
+  bookDistrictActivity(command: DistrictActivityCommand): void;
   bookSouthFair(command: SouthFairCommand): void;
   runNeighborhood(command: NeighborhoodCommand): void;
   openMiniWindow(): void;
@@ -255,7 +258,9 @@ export const actions: Actions = {
   clickOperatingWeek: none,
   openWeekMealBusiness: none,
   runOperatingWeek: none,
-  clickSouthFair: none,
+  openDistrictActivities: none,
+  closeDistrictActivities: none,
+  bookDistrictActivity: none,
   bookSouthFair: none,
   runNeighborhood: none,
   openMiniWindow: none,

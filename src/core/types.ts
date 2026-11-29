@@ -123,6 +123,10 @@ export interface Order {
   weekSupport?: true;
   /** 玩家约定的南岸赶集活动订单。配送沿用普通订单的规则。 */
   southMarketFair?: true;
+  /** 原城片区活动，0 也是有效片区编号。 */
+  districtActivity?: DistrictActivityDistrict;
+  /** 这张活动单曾由站务员安排的专班飞机接单。 */
+  districtActivityCrew?: true;
   id: number;
   line: number; // 普通订单为 -1，业务订单为业务线编号
   tOrder: number;
@@ -763,6 +767,25 @@ export interface SouthMarketFair {
   result: { onTime: number; total: number; bonus: number } | null;
 }
 
+export type DistrictActivityDistrict = 0 | 1 | 2;
+export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated';
+
+export interface DistrictActivityCrew {
+  station: number;
+  drones: number[];
+}
+
+export interface DistrictActivity {
+  district: DistrictActivityDistrict;
+  /** 出餐日，从 0 开始。 */
+  day: number;
+  shops: number[];
+  mode: DistrictActivityMode;
+  crew: DistrictActivityCrew | null;
+  orderIds: number[];
+  result: { onTime: number; total: number; bonus: number; crewOnTime: number } | null;
+}
+
 export interface CampaignState {
   contentVersion: number; // 内容表的版本号，存档只记它，不记内容本身
   money: number; // 余额
@@ -799,6 +822,7 @@ export interface CampaignState {
   neighborhood?: RegularCustomer[];
   operatingWeek?: OperatingWeek;
   southMarketFair?: SouthMarketFair;
+  districtActivity?: DistrictActivity;
 }
 
 export type Decoration = 'none' | 'plants' | 'lantern' | 'awning';

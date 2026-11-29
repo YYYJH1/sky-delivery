@@ -6,13 +6,15 @@
 // 实际派单再执行这串动作，名单只取动作里的订单编号。
 // 只读结果的副本（推演、小结的对照、效果记录里不购买的副本）用轻量派单，不算比较名单，见 dispatchRound 的 light 参数。
 import { HOVER_MARGIN, RESERVE } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
+import { activeDistrictActivityCrew } from '../campaign/district-activities.ts';
 import { activeWeekSupport } from '../campaign/operating-week.ts';
 import { fleetFlightSpeed } from '../equipment.ts';
 import { assignToDockedDrone, insertIntoRoute, isAvailable } from '../systems/drones.ts';
 import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
 import type { Building, Drone, Merchant, Order, RouteStop, SimState } from '../types.ts';
-import { dist } from '../world.ts';
+import { DISTRICT_CAMPUS, dist } from '../world.ts';
 import { recordEarlyDispatches } from './early.ts';
 import { bestInsertion, draftAssign, draftInsert, makeDrafts, predictIdle } from './insert.ts';
 import type { DraftDrone } from './insert.ts';
@@ -31,16 +33,21 @@ export interface Round {
   available: number; // 至少能接一张订单的飞机数
 }
 
-/** 支援机只接本班次目的片区的订单，其他飞机按原协同卡工作。 */
+/** 活动专班只接活动单，经营周支援机只接重点片区，其他飞机按原协同卡工作。 */
 function roundZoneRule(state: SimState): ZoneRule {
   const base = getZoneRule(state.rules.zone);
   const support = activeWeekSupport(state);
-  if (support === null) return base;
+  const crew = activeDistrictActivityCrew(state);
+  if (support === null && crew === null) return base;
   return {
     id: base.id,
-    allows: (s, now, drone, order) => drone.id !== undefined && support.drones.includes(drone.id)
-      ? order.district === support.district
-      : base.allows(s, now, drone, order),
+    allows(s, now, drone, order) {
+      if (drone.id !== undefined) {
+        if (crew?.drones.includes(drone.id)) return order.districtActivity === DISTRICT_CAMPUS;
+        if (support?.drones.includes(drone.id)) return order.district === support.district;
+      }
+      return base.allows(s, now, drone, order);
+    },
   };
 }
 
@@ -164,6 +171,11 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
   const pooling = canPool(state);
   const pool = getPoolRule(state.rules.pool);
   const zone = roundZoneRule(state);
+  const crew = activeDistrictActivityCrew(state);
+  const crewZone: ZoneRule = crew === null ? zone : {
+    id: zone.id,
+    allows: (s, now, drone, order) => drone.id !== undefined && crew.drones.includes(drone.id) && zone.allows(s, now, drone, order),
+  };
   const drafts = pooling ? makeDrafts(state) : [];
 
   const selected = new Uint8Array(nw);
@@ -182,20 +194,26 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
     if (!pooling && !selected[k]) continue;
     const order = orders[k] as Order;
     let best = -1;
+    let bestCrew = false;
     if (selected[k]) {
       let bestTime = Infinity;
       for (let i = 0; i < nf; i++) {
         if (!ok[i * nw + k] || used[i]) continue;
         const t = (fly[i * nw + k] as number) / speed;
-        if (t < bestTime) {
+        const drone = free[i]!;
+        // 有空闲的专班机且能准时，就先交给专班。缺人或赶不上时照常选择。
+        const preferred = order.districtActivity === DISTRICT_CAMPUS && crew?.drones.includes(drone.id) === true &&
+          predictIdle(state, drone, order, now) <= order.tOrder + orderPromiseSteps(order);
+        if ((preferred && !bestCrew) || (preferred === bestCrew && t < bestTime)) {
           bestTime = t;
           best = i;
+          bestCrew = preferred;
         }
       }
     }
     if (pooling) {
       const bound = best >= 0 ? predictIdle(state, free[best] as Drone, order, now) : Infinity;
-      const choice = bestInsertion(state, drafts, order, now, pool, zone);
+      const choice = bestInsertion(state, drafts, order, now, pool, bestCrew ? crewZone : zone);
       if (choice !== null && choice.arrival < bound) {
         plan.push({ k, droneId: choice.droneId, route: choice.route });
         draftInsert(drafts[choice.droneId] as DraftDrone, choice.route);
@@ -272,10 +290,12 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
 
   // 按方案派单：交给空闲飞机，或者插进已有任务的飞机的路线
   const support = activeWeekSupport(state);
+  const crew = activeDistrictActivityCrew(state);
   for (const item of plan) {
     const order = orderById(state, ctx.pendingIds[item.k] as number) as Order;
     const drone = 'route' in item ? state.drones[item.droneId] as Drone : free[item.drone] as Drone;
     if (support?.drones.includes(drone.id)) order.weekSupport = true;
+    if (crew?.drones.includes(drone.id) && order.districtActivity === DISTRICT_CAMPUS) order.districtActivityCrew = true;
     if ('route' in item) insertIntoRoute(state, drone, order, item.route);
     else assignToDockedDrone(state, drone, order);
     result.dispatched.push(order.id);

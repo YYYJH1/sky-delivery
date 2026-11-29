@@ -112,12 +112,13 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
   for (let i = state.orders.length - 1; i >= 0; i--) {
     const order = state.orders[i]!;
     if (order.tOrder < dayStart) break;
+    if (order.southMarketFair === true || order.districtActivity !== undefined) continue;
     const onTime = Number(order.tDeliver >= 0 && order.tDeliver - order.tOrder <= orderPromiseSteps(order));
     if (order.weekSupport === true) {
       row.supportTotal++;
       row.supportOnTime += onTime;
     }
-    if (order.line >= 0 || order.southMarketFair === true || order.tOrder < start || order.tOrder >= end || !districts.includes(order.district)) continue;
+    if (order.line >= 0 || order.tOrder < start || order.tOrder >= end || !districts.includes(order.district)) continue;
     if (order.district === focus.district) {
       row.total++;
       row.onTime += onTime;

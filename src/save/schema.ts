@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
@@ -114,7 +114,7 @@ const ORDER: Check = obj({
     bool: 'early shared',
   }),
   line: boundedInt(-1, 6),
-}, { regular: bool, weekSupport: bool, southMarketFair: bool });
+}, { regular: bool, weekSupport: bool, southMarketFair: bool, districtActivity: boundedInt(0, 2), districtActivityCrew: bool });
 
 const STATS: Check = obj({
   stranded: int,
@@ -382,6 +382,40 @@ const FAIR: Check = obj({
   })),
 });
 
+const ACTIVITY_SHAPE: Check = obj({
+  day: natural,
+  district: boundedInt(0, 2),
+  shops: arr(SHOP_ID),
+  mode: oneOf(Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes])),
+  crew: nullable(obj({
+    station: natural,
+    drones(value, ctx) {
+      arr(natural)(value, ctx);
+      if (Array.isArray(value) && (value.length < 1 || value.length > 2 || new Set(value).size !== value.length)) {
+        report(ctx, 'expected one or two distinct activity drones');
+      }
+    },
+  })),
+  orderIds: arr(natural),
+  result: nullable(obj(fields({ natural: 'onTime total bonus crewOnTime' }))),
+});
+
+const DISTRICT_ACTIVITY: Check = (value, ctx) => {
+  ACTIVITY_SHAPE(value, ctx);
+  if (!isRecord(value) || (value.district !== 0 && value.district !== 1 && value.district !== 2)) return;
+  const rule = DISTRICT_ACTIVITIES[value.district];
+  const modes: readonly string[] = rule.modes;
+  if (typeof value.mode !== 'string' || !modes.includes(value.mode) || (value.crew !== null) !== (value.mode === 'dedicated')) {
+    report(ctx, 'district activity mode and crew must match the district');
+  }
+  if (Array.isArray(value.shops) && (value.shops.length !== (value.mode === 'twoShops' ? 2 : 1) || new Set(value.shops).size !== value.shops.length)) {
+    report(ctx, 'activity shops do not match the packing plan');
+  }
+  if (Array.isArray(value.orderIds) && (value.orderIds.length > rule.count || new Set(value.orderIds).size !== value.orderIds.length)) {
+    report(ctx, 'too many or duplicate activity order ids');
+  }
+};
+
 const CAMPAIGN: Check = obj({
   ...fields({ int: 'contentVersion delivered', num: 'money spent refunded', bool: 'nearestOwned' }),
   income: arr(num),
@@ -415,6 +449,7 @@ const CAMPAIGN: Check = obj({
   dispatcher: DISPATCHER,
   operatingWeek: OPERATING_WEEK,
   southMarketFair: FAIR,
+  districtActivity: DISTRICT_ACTIVITY,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
   })),

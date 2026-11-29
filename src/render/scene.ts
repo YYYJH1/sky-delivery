@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeWeekSupport, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, businessSchedule, dayOf, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -389,6 +389,8 @@ export function specialistStation(state: SimState): number | null {
 export function stationAttendantStation(state: SimState): number | null {
   const campaign = state.campaign;
   if (campaign === null || state.config.city === 'waterTown' || campaign.districts[1]?.open !== true) return null;
+  const crew = activeDistrictActivityCrew(state);
+  if (crew !== null) return crew.station;
   const support = activeWeekSupport(state);
   if (support !== null) return support.station;
   const roofs = mapForCity(state.config.city).roofs;
@@ -401,7 +403,11 @@ export function stationAttendantStation(state: SimState): number | null {
 
 /** 试单和已签约团餐都使用今天日程里的实际出餐店。 */
 export function mealPackerShop(state: SimState): number | null {
-  const shop = businessSchedule(state, GROUP_MEAL_LINE)?.shop;
+  const activity = activeDistrictActivity(state);
+  const fair = state.campaign?.southMarketFair;
+  const activityShop = activity !== null && activity.district !== 2 ? activity.shops[0] : undefined;
+  const fairShop = fair?.day === dayOf(state.step) && fair.result === null && fair.orderIds.length > 0 ? fair.shop : undefined;
+  const shop = activityShop ?? fairShop ?? businessSchedule(state, GROUP_MEAL_LINE)?.shop;
   return shop != null && state.campaign?.shopOpen[shop] === true ? shop : null;
 }
 

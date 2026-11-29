@@ -9,6 +9,8 @@ import { DAY_STEPS, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePri
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
+import { districtActivitiesView } from './district-activities.ts';
+import type { DistrictActivitiesView } from './district-activities.ts';
 import type { BoardView } from './board.ts';
 import { businessPanelView, endingBreakfastTrial } from './business.ts';
 import type { BusinessPanelView, BusinessView } from './business.ts';
@@ -119,9 +121,12 @@ export interface UiData {
   readonly earned: number;
   readonly build: BuildInfo;
   readonly officeSetup: OfficeSetupView | null;
+  readonly canFocusDistricts: boolean;
+  readonly districtGuide: string | null;
   readonly southMarketShown: boolean;
   readonly southMarketSetup: { readonly total: number } | null;
   readonly southFair: SouthFairView | null;
+  readonly districtActivities: DistrictActivitiesView | null;
   readonly operatingWeek: OperatingWeekView | null;
   readonly lastStationSlot: boolean;
   readonly padBuild: (BuildInfo & { readonly count: number; readonly limit: number; readonly drones: number; readonly sequences: number }) | null;
@@ -339,6 +344,8 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   const pads = padLimit > 0 ? candidateRoofs(state, 'buildLandingPad') : [];
   const padCanEnter = pads.length > 0 && padCount < padLimit;
   const district = noteDistrictFor(state, view.noteDistrict);
+  const noteChoices = openDistricts(state);
+  const originalCity = (state.config.city ?? 'original') === 'original';
   const marketShown = southMarketShown(state);
   const localRoof = district === DISTRICT_SOUTH_MARKET && marketShown
     ? Math.min(...candidates.filter((roof) => roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney')).map((roof) => roof.price)) : Infinity;
@@ -357,9 +364,12 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     peak: activePeak(state.step),
     marketBand: state.config.city === 'waterTown' && campaign.districts[1]?.open === true ? WATER_MARKET_BAND : null,
     officeSetup: officeSetupView(state, stations, candidates, stationSlots),
+    canFocusDistricts: originalCity && (noteChoices.length > 1 || marketShown),
+    districtGuide: originalCity ? STR.districtMap.guides[district] ?? null : null,
     southMarketShown: marketShown,
     southMarketSetup: Number.isFinite(localRoof) ? { total: localRoof + OFFICE_STARTER_FLEET_PRICE } : null,
     southFair: southFairView(state),
+    districtActivities: districtActivitiesView(state),
     operatingWeek: operatingWeekView(state),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
@@ -398,7 +408,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     forecast: forecastInfo(state),
     openTags: openDistrictTags(state),
     note: noteView(state, district, canPlotDistrictPad, campusFleetView(state, stations, district, canPlotDistrictPad)),
-    noteChoices: openDistricts(state),
+    noteChoices,
     board,
     summary: latestSummary(state, board !== null),
     dayEnd: view.dayEndOpen ? latestDayEnd(state) : null,

@@ -9,6 +9,7 @@
 // 纸面由渲染器的底色给，纸纹盖在最上面），河和桥单独一层。
 import { context2d, fillWith, hatchCurrentPath, makeCanvas, rect, strokeLine, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
+import { drawDistrictLandmark } from './draw/landmarks.ts';
 import { drawCourt, drawStadium, drawTreeCrown, propAc, propAntenna, propClothesline, propCooling, propHeaters, propHelipad, propPlanters, propPv, propShed, propSkylight, propStair, propTank, treeShadow } from './draw/props.ts';
 import type { Building, City, Prop } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
@@ -400,6 +401,7 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
   ctx.beginPath();
   for (const y of city.yards) if (y.w >= 18 && y.h >= 14) rectPath(ctx, y);
   strokeWith(ctx, pal.ink, 0.6, 0.32);
+  for (const landmark of city.landmarks ?? []) drawDistrictLandmark(ctx, pal, landmark);
 
   // 树：右下方一小块排线阴影，再画树冠
   setWorld(ctx);

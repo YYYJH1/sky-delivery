@@ -25,7 +25,8 @@ export function southMarketFairNextDay(state: SimState): number | null {
   if (campaign?.ending == null || state.config.city === 'waterTown' || campaign.districts[DISTRICT_SOUTH_MARKET]?.open !== true) return null;
   const previous = campaign.southMarketFair;
   if (previous?.result === null) return null;
-  const day = Math.max(dayOf(state.step) + 1, previous === undefined ? 0 : previous.day + SOUTH_MARKET_FAIR.cooldown);
+  let day = Math.max(dayOf(state.step) + 1, previous === undefined ? 0 : previous.day + SOUTH_MARKET_FAIR.cooldown);
+  if (campaign.districtActivity?.day === day) day += 1;
   const lastStep = day * DAY_STEPS + SOUTH_MARKET_FAIR.ticks.late + FINAL_WAVE_OFFSET;
   return state.config.orderEndStep !== null && lastStep >= state.config.orderEndStep ? null : day;
 }

@@ -63,6 +63,8 @@ export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSc
 export type { BusinessSchedule } from './campaign/business.ts';
 export { SOUTH_MARKET_FAIR, southMarketFairNextDay, southMarketFairOffer } from './campaign/south-market-fair.ts';
 export type { SouthMarketFair, SouthMarketFairSlot } from './types.ts';
+export { DISTRICT_ACTIVITIES, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityWaves } from './campaign/district-activities.ts';
+export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
 export { buildCampaignWorld, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
 export { campaignArrivals, districtLambda } from './campaign/arrivals.ts';
 export { currentOpeningMultiplier, districtOpenDay, officePreparationUntilDay, openingMultiplier, openingPhase } from './campaign/opening.ts';

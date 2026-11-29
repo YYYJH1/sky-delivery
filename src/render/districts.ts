@@ -110,12 +110,13 @@ export function cityOfDistrict(city: City, membership: Membership, district: num
     yards: pick(city.yards, membership.yards, district),
     bridges: [],
     labels,
+    landmarks: city.landmarks?.filter((landmark) => landmark.district === district) ?? [],
   };
 }
 
 /** 只有河和桥的城市：烘焙最底下的一层，河一直画到窗口的边。 */
 export function riverCity(city: City): City {
-  return { ...city, blocks: [], buildings: [], trees: [], yards: [], labels: [] };
+  return { ...city, blocks: [], buildings: [], trees: [], yards: [], labels: [], landmarks: [] };
 }
 
 /** 一个片区是否已经显示，是否开通。 */

@@ -2,9 +2,9 @@
 import type { MapV1 } from '../content/table_types.ts';
 import { generateCity } from './city.ts';
 import type { CitySpec } from './city.ts';
-import type { BuildingRole, City } from './city-types.ts';
+import type { BuildingRole, City, DistrictLandmark } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
-import { makeBoard, rectCenter, worldBoundsOfBoard } from './geometry.ts';
+import { contains, fromCenter, makeBoard, overlaps, rectCenter, worldBoundsOfBoard } from './geometry.ts';
 
 /** 地图转的角度：逆时针转 7°。 */
 export const MAP_ANGLE = (-7 * Math.PI) / 180;
@@ -18,6 +18,24 @@ export const BOARD_MARGIN = 48;
  * 取 2 时现在这张地图的街区和屋顶互不相压。地图的点位改了，再换这个数。
  */
 export const CITY_SEED_OFFSET = 2;
+
+const ORIGINAL_LANDMARKS: readonly DistrictLandmark[] = [
+  { district: 0, kind: 'alleyCourt', rect: fromCenter(179, 533, 32, 24) },
+  { district: 1, kind: 'officePlaza', rect: fromCenter(2097, 484, 55, 30) },
+  { district: 2, kind: 'campusCourt', rect: fromCenter(1583, 1348, 46, 27) },
+  { district: 3, kind: 'marketSheds', rect: fromCenter(602, 1924, 48, 23) },
+];
+
+/** 保留当前街市的空院和公园位置。地图重做时略过已被建筑或树冠占用的地标。 */
+function originalLandmarks(city: City): DistrictLandmark[] {
+  const parks = city.blocks.filter(({ kind }) => kind === 'park');
+  return ORIGINAL_LANDMARKS.filter(({ district, rect }) => {
+    const surfaces = district === 0 || district === 3 ? city.yards : parks.map((block) => block.rect);
+    if (!surfaces.some((area) => contains(area, rect.x, rect.y) && contains(area, rect.x + rect.w, rect.y + rect.h))) return false;
+    return !city.buildings.some((building) => overlaps(building.rect, rect, 2)) &&
+      !city.trees.some(({ x, y, r }) => overlaps(fromCenter(x, y, 2 * r, 2 * r), rect, 2));
+  });
+}
 
 export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): CitySpec {
   const spec: CitySpec = {
@@ -65,7 +83,7 @@ export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): Ci
   const roleOffsets = { shop: firstShop, home: firstHome, roof: firstRoof };
   const offsetRole = (role: BuildingRole): BuildingRole => role.type === 'plain' ? role : { ...role, index: role.index + roleOffsets[role.type] };
   const buildingStart = base.buildings.length;
-  return {
+  const city: City = {
     ...base,
     region,
     streets: [...base.streets, ...addon.streets],
@@ -78,6 +96,7 @@ export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     stations: [...base.stations, ...addon.stations.map((roof) => ({ ...roof, roof: roof.roof + firstRoof, building: roof.building + buildingStart }))],
     appendedDistrict: { district, blockStart: base.blocks.length, buildingStart, treeStart: base.trees.length, yardStart: base.yards.length },
   };
+  return { ...city, landmarks: originalLandmarks(city) };
 }
 
 export interface BoardPlan {

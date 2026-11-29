@@ -7,7 +7,7 @@ import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, mapFocus, officeRoofPreview, southFairOpen, windowView } from './state.ts';
+import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, mapFocus, officeRoofPreview, windowView } from './state.ts';
 import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
@@ -83,14 +83,25 @@ export function DistrictNote({ d }: { d: UiData }) {
             onClick={() => actions.clickBuild('buildStation', n.district)}>{STR.southMarket.chooseRoof}</button>
         </div>
       )}
-      {!d.southMarketShown ? null : (
+      {d.districtGuide === null || mapFocus.value !== n.district ? null : (
+        <div class="note-extra" data-part="district-guide">{d.districtGuide}</div>
+      )}
+      {!d.canFocusDistricts ? null : (
         <div class="note-map-actions">
           <button type="button" class="note-pad-roofs" data-part="district-focus" aria-pressed={mapFocus.value === n.district}
             onClick={() => actions.focusMapDistrict(n.district)}>{STR.southMarket.focus}</button>
           {mapFocus.value === null ? null : <button type="button" class="note-pad-roofs" data-part="district-overview"
             onClick={() => actions.focusMapDistrict(null)}>{STR.southMarket.overview}</button>}
-          {d.southFair?.district !== n.district ? null : <button type="button" class="note-pad-roofs" data-part="south-fair-open"
-            aria-expanded={southFairOpen.value} onClick={actions.clickSouthFair}>{d.southFair.result === null ? STR.southFair.entry : STR.southFair.resultEntry}</button>}
+          {!d.districtActivities?.tabs.some((tab) => tab.district === n.district) ? null : (
+            <button type="button" class="note-pad-roofs" data-part={n.district === d.southFair?.district ? 'south-fair-open' : 'district-activities-open'}
+              aria-expanded={activityDistrict.value === n.district} onClick={() => {
+                if (activityDistrict.value === n.district) actions.closeDistrictActivities();
+                else actions.openDistrictActivities(n.district);
+              }}>
+              {n.district !== d.southFair?.district ? STR.districtActivities.entry
+                : d.southFair.result === null ? STR.southFair.entry : STR.southFair.resultEntry}
+            </button>
+          )}
         </div>
       )}
       {n.campusFleet === null ? null : (

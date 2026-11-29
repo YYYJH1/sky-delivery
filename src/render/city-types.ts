@@ -131,6 +131,12 @@ export interface River {
   readonly halfWidth: number;
 }
 
+export interface DistrictLandmark {
+  readonly district: number;
+  readonly kind: 'alleyCourt' | 'officePlaza' | 'campusCourt' | 'marketSheds';
+  readonly rect: Rect;
+}
+
 export interface City {
   readonly seed: number;
   readonly region: Rect;
@@ -145,6 +151,8 @@ export interface City {
   readonly river: River;
   readonly shops: readonly ShopFront[];
   readonly stations: readonly StationRoof[];
+  /** 街区内不参与配送的地标。 */
+  readonly landmarks?: readonly DistrictLandmark[];
   /** 独立生成的新片区从各图形列表的这些下标开始，原片区的图形归属由原外框决定。 */
   readonly appendedDistrict?: {
     readonly district: number;

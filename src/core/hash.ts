@@ -153,6 +153,11 @@ function hashOrder(h: Hasher, o: Order): void {
   if (o.regular === true) h.bool(true);
   if (o.weekSupport === true) h.str('weekSupport');
   if (o.southMarketFair === true) h.str('southMarketFair');
+  if (o.districtActivity !== undefined) {
+    h.str('districtActivity');
+    h.num(o.districtActivity);
+  }
+  if (o.districtActivityCrew === true) h.str('districtActivityCrew');
   h.num(o.id);
   h.num(o.line);
   h.num(o.tOrder);
@@ -274,6 +279,7 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   if (c.neighborhood !== undefined) h.value(c.neighborhood);
   if (c.operatingWeek !== undefined) h.value(c.operatingWeek);
   if (c.southMarketFair !== undefined) h.value(c.southMarketFair);
+  if (c.districtActivity !== undefined) h.value(c.districtActivity);
 }
 
 /** 整个模拟状态的哈希，16 位十六进制。静态地图只用创建时算好的摘要。 */

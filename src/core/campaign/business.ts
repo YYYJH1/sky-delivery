@@ -9,6 +9,7 @@ import { dayOf } from '../systems/schedule.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { BusinessArrival, BusinessBatch, BusinessDayRecord, BusinessEvent, BusinessExpansion, BusinessLineState, BusinessResult, BusinessState, BusinessTip, LargeOrderOffer, Order, SimState, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD, dist } from '../world.ts';
+import { districtActivityArrivals, settleDistrictActivity } from './district-activities.ts';
 import { OPERATING_WEEK_MEAL_SECOND_TICK, operatingWeekMealPlan } from './operating-week.ts';
 import { resultStep } from './rating.ts';
 import { recordBusinessTier } from './progress.ts';
@@ -452,6 +453,7 @@ export function businessArrivals(state: SimState): void {
   });
   if (campaign.business.expansion !== undefined) spawnLargeOrder(state, dayOf(state.step), tick);
   southMarketFairArrivals(state);
+  districtActivityArrivals(state);
 }
 
 function batchResult(state: SimState, batch: BusinessBatch): { result: BusinessResult; resolved: number } {
@@ -494,6 +496,7 @@ function finishBusinessTrial(state: SimState, info: BusinessLineState, line: num
 
 export function businessTrials(state: SimState): void {
   settleSouthMarketFair(state);
+  settleDistrictActivity(state);
   const offer = state.campaign?.business.expansion?.offer;
   if (offer?.batch != null && offer.result === null) {
     const { result, resolved } = batchResult(state, offer.batch);
