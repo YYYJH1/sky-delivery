@@ -2,7 +2,7 @@
 // 写之前和读之后都做同一套校验：字段表、深度扫描，读旧版本时先做迁移。
 // 模块里不读系统时钟，保存时间由调用方传入。
 // 写进存储的文本有两种写法：这里的 JSON 原文（版本 1 的存档都是这样存的），或者压缩之后的导出码写法，见 code.ts。
-import { CONTENT_VERSION } from '../core/index.ts';
+import { CONTENT_VERSION, expandSouthMarket, southMarketShown } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import { MIGRATIONS, addBusinessFields, addEquipmentFields, migrateSave } from './migrate.ts';
 import type { MigrationTable, SaveData } from './migrate.ts';
@@ -184,9 +184,15 @@ export function parseSaveData(data: unknown, options: FormatOptions = {}): Parse
     return failure(code, summarize(issues), issues);
   }
   const contentVersion = work.contentVersion as number;
+  let state = work.state as SimState;
+  if (options.stateCheck === undefined && contentVersion < CONTENT_VERSION && state.config.city !== 'waterTown' &&
+      state.campaign?.ending != null && !southMarketShown(state)) {
+    state = structuredClone(state);
+    expandSouthMarket(state);
+  }
   return {
     ok: true,
-    state: work.state as SimState,
+    state,
     savedAt: work.savedAt as number,
     version: current,
     contentVersion,

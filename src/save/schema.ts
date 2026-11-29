@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MAP_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, STEPS_PER_SECOND } from '../core/index.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
@@ -60,9 +60,10 @@ function boundedInt(min: number, max: number): Check {
 
 const BUSINESS_LINE_ID = boundedInt(0, 6);
 const BUSINESS_TIER = boundedInt(1, Math.max(...BUSINESS_V1.lines.map((line) => line.tiers.length)));
-const SHOP_ID = boundedInt(0, MAP_V1.shops.length - 1);
-const ROOF_ID = boundedInt(0, MAP_V1.roofs.length - 1);
-const BUILDING_ID = boundedInt(0, MAP_V1.buildings.length - 1);
+const ORIGINAL_MAP = mapForCity('original');
+const SHOP_ID = boundedInt(0, ORIGINAL_MAP.shops.length - 1);
+const ROOF_ID = boundedInt(0, ORIGINAL_MAP.roofs.length - 1);
+const BUILDING_ID = boundedInt(0, ORIGINAL_MAP.buildings.length - 1);
 
 function oneOf(labels: readonly string[]): Check {
   return (value, ctx) => {
@@ -113,7 +114,7 @@ const ORDER: Check = obj({
     bool: 'early shared',
   }),
   line: boundedInt(-1, 6),
-}, { regular: bool, weekSupport: bool });
+}, { regular: bool, weekSupport: bool, southMarketFair: bool });
 
 const STATS: Check = obj({
   stranded: int,
@@ -325,7 +326,8 @@ const DISPATCHER: Check = obj({
   manual: bool,
 });
 
-const WEEK_FOCUS = { day: natural, district: boundedInt(0, MAP_V1.districts.length - 1), peak: oneOf(['noon', 'evening']) };
+const DISTRICT_ID = boundedInt(0, ORIGINAL_MAP.districts.length - 1);
+const WEEK_FOCUS = { day: natural, district: DISTRICT_ID, peak: oneOf(['noon', 'evening']) };
 const WEEK_MEAL_MODE = oneOf(['concentrated', 'split']);
 const WEEK_DAY = obj({
   ...WEEK_FOCUS,
@@ -353,6 +355,31 @@ const OPERATING_WEEK: Check = obj({
   },
   mealPlan: WEEK_MEAL_MODE,
   mealNext: nullable(obj({ day: natural, mode: WEEK_MEAL_MODE })),
+}, {
+  districts(value, ctx) {
+    arr(DISTRICT_ID)(value, ctx);
+    if (Array.isArray(value) && (value.length < 3 || value.length > ORIGINAL_MAP.districts.length || new Set(value).size !== value.length)) {
+      report(ctx, 'expected a set of three or four operating districts');
+    }
+  },
+});
+
+const FAIR: Check = obj({
+  day: natural,
+  shop: SHOP_ID,
+  slot: oneOf(['early', 'late']),
+  orderIds(value, ctx) {
+    arr(natural)(value, ctx);
+    const { count, waveSize } = SOUTH_MARKET_FAIR;
+    if (Array.isArray(value) && (value.length > count || value.length % waveSize !== 0 || new Set(value).size !== value.length)) {
+      report(ctx, 'expected distinct order ids in complete fair waves');
+    }
+  },
+  result: nullable(obj({
+    onTime: boundedInt(0, SOUTH_MARKET_FAIR.count),
+    total: boundedInt(SOUTH_MARKET_FAIR.count, SOUTH_MARKET_FAIR.count),
+    bonus: boundedInt(0, SOUTH_MARKET_FAIR.reward),
+  })),
 });
 
 const CAMPAIGN: Check = obj({
@@ -387,6 +414,7 @@ const CAMPAIGN: Check = obj({
 }, {
   dispatcher: DISPATCHER,
   operatingWeek: OPERATING_WEEK,
+  southMarketFair: FAIR,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
   })),

@@ -82,6 +82,7 @@ export function twinCommand(watch: Pick<EffectWatch, 'kind' | 'station'>, comman
     case 'endBusiness':
     case 'hireBusinessSpecialist':
     case 'acceptLargeOrder':
+    case 'bookSouthMarketFair':
     case 'claimMilestoneReward':
     case 'prioritizeOrder':
     case 'refundDrone':

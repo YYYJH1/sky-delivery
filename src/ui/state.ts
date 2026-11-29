@@ -19,6 +19,7 @@ import type { ServiceCommand } from './service.ts';
 import type { DispatchUiCommand } from './dispatcher.ts';
 import type { NeighborhoodCommand } from './neighborhood.ts';
 import type { OperatingWeekCommand } from './operating-week.ts';
+import type { SouthFairCommand } from './south-fair.ts';
 import type { UpgradeItem } from './tags.ts';
 import type { UiData } from './view-model.ts';
 
@@ -96,6 +97,7 @@ export const procurementOpen = signal(false);
 export const serviceOpen = signal(false);
 export const dispatcherOpen = signal(false);
 export const operatingWeekOpen = signal(false);
+export const southFairOpen = signal(false);
 export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
 export const challengePanel = signal<(ChallengeView & {
@@ -126,6 +128,7 @@ export const boardTab = signal<PeakKey | null>(null);
 export const pickingDistrict = signal(false);
 /** 片区纸条显示哪个片区，不是已开通的片区时由 view-model 换成编号最小的已开通片区。 */
 export const noteDistrict = signal(0);
+export const mapFocus = signal<number | null>(null);
 export const summaryPhase = signal<SummaryPhase>('closed');
 /** 日结小票开着。游戏照常运行，点「继续」收起小票。 */
 export const dayEndOpen = signal(false);
@@ -166,6 +169,8 @@ export interface Actions {
   clickOperatingWeek(): void;
   openWeekMealBusiness(): void;
   runOperatingWeek(command: OperatingWeekCommand): void;
+  clickSouthFair(): void;
+  bookSouthFair(command: SouthFairCommand): void;
   runNeighborhood(command: NeighborhoodCommand): void;
   openMiniWindow(): void;
   claimService(command: ServiceCommand): void;
@@ -204,6 +209,7 @@ export interface Actions {
   clickBoardTab(peak: PeakKey): void;
   /** 点片区纸条上的片区名：换看下一个已开通的片区。 */
   clickNoteName(): void;
+  focusMapDistrict(district: number | null): void;
   clickCampusStation(): void;
   clickOfficeStation(): void;
   clickOfficeDrone(): void;
@@ -249,6 +255,8 @@ export const actions: Actions = {
   clickOperatingWeek: none,
   openWeekMealBusiness: none,
   runOperatingWeek: none,
+  clickSouthFair: none,
+  bookSouthFair: none,
   runNeighborhood: none,
   openMiniWindow: none,
   claimService: none,
@@ -280,6 +288,7 @@ export const actions: Actions = {
   clickPickDistrict: none,
   clickBoardTab: none,
   clickNoteName: none,
+  focusMapDistrict: none,
   clickCampusStation: none,
   clickOfficeStation: none,
   clickOfficeDrone: none,

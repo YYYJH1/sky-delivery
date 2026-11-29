@@ -977,6 +977,14 @@ button.link {
   font-weight: 700;
 }
 
+.south-fair {
+  background-color: var(--paper);
+}
+
+.south-fair p {
+  margin: 5px 0;
+}
+
 .business-head,
 .business-tier {
   display: flex;
@@ -1513,6 +1521,17 @@ button.link {
 
 .office-preparation > button {
   margin-top: 5px;
+}
+
+.south-market-preview {
+  max-width: 300px;
+  pointer-events: none;
+}
+
+.note-map-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 3px;
 }
 
 .campus-startup-budget {

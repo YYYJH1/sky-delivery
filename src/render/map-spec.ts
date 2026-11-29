@@ -1,6 +1,8 @@
 // 地图数据（内容表 map_v1）换成城市生成的输入，以及画板的摆法。
 import type { MapV1 } from '../content/table_types.ts';
+import { generateCity } from './city.ts';
 import type { CitySpec } from './city.ts';
+import type { BuildingRole, City } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
 import { makeBoard, rectCenter, worldBoundsOfBoard } from './geometry.ts';
 
@@ -31,6 +33,53 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }
 
+/** 南岸在原图之外独立生成，拼回原世界坐标，开图前后老片区的屋顶和门面位置不变。 */
+export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): City {
+  const spec = citySpecFromMap(map, region, helipadNear);
+  const district = map.districts.findIndex(({ id }) => id === 'southMarket');
+  if (district < 0) return generateCity(spec);
+  const mainDistricts = spec.districts.slice(0, district);
+  const base = generateCity({
+    ...spec,
+    region: mapRegion(mainDistricts),
+    districts: mainDistricts,
+    shops: spec.shops.filter((shop) => shop.district < district),
+    homes: spec.homes.filter((home) => home.district < district),
+    roofs: spec.roofs.filter((roof) => roof.district < district),
+  });
+  const market = spec.districts[district]!;
+  const addon = generateCity({
+    seed: spec.seed + 7919,
+    // 给街市与大学城旧街区之间留一条街，不占用原区已画出的街沿。
+    region: { ...market, w: market.w - 28 },
+    districts: [market],
+    districtStyles: ['market'],
+    river: spec.river,
+    shops: spec.shops.filter((shop) => shop.district === district).map((shop) => ({ ...shop, district: 0 })),
+    homes: spec.homes.filter((home) => home.district === district).map((home) => ({ ...home, district: 0 })),
+    roofs: spec.roofs.filter((roof) => roof.district === district).map((roof) => ({ ...roof, district: 0 })),
+  });
+  const firstShop = map.shops.findIndex((shop) => shop.district === district);
+  const firstHome = map.buildings.findIndex((home) => home.district === district);
+  const firstRoof = map.roofs.findIndex((roof) => roof.district === district);
+  const roleOffsets = { shop: firstShop, home: firstHome, roof: firstRoof };
+  const offsetRole = (role: BuildingRole): BuildingRole => role.type === 'plain' ? role : { ...role, index: role.index + roleOffsets[role.type] };
+  const buildingStart = base.buildings.length;
+  return {
+    ...base,
+    region,
+    streets: [...base.streets, ...addon.streets],
+    blocks: [...base.blocks, ...addon.blocks],
+    buildings: [...base.buildings, ...addon.buildings.map((building) => ({ ...building, id: building.id + buildingStart, role: offsetRole(building.role) }))],
+    trees: [...base.trees, ...addon.trees],
+    yards: [...base.yards, ...addon.yards],
+    labels: [...base.labels, ...addon.labels.map((label) => ({ ...label, district }))],
+    shops: [...base.shops, ...addon.shops.map((shop) => ({ ...shop, shop: shop.shop + firstShop, building: shop.building + buildingStart }))],
+    stations: [...base.stations, ...addon.stations.map((roof) => ({ ...roof, roof: roof.roof + firstRoof, building: roof.building + buildingStart }))],
+    appendedDistrict: { district, blockStart: base.blocks.length, buildingStart, treeStart: base.trees.length, yardStart: base.yards.length },
+  };
+}
+
 export interface BoardPlan {
   readonly board: Board;
   /** 城市要生成的世界范围：盖住整个画板，再外扩一圈。 */
@@ -57,7 +106,7 @@ export interface MapPlan {
   readonly board: Board;
   /** 城市要生成的世界范围：片区外框加 MAP_MARGIN，一个正的矩形。 */
   readonly region: Rect;
-  /** 三个片区都显示时镜头要放进窗口的范围，画板坐标，就是整块画板。只显示一部分片区时的范围见 mapRegion。 */
+  /** 所有片区都显示时镜头要放进窗口的范围，画板坐标，就是整块画板。只显示一部分片区时的范围见 mapRegion。 */
   readonly content: Rect;
 }
 
@@ -78,7 +127,7 @@ export function mapRegion(districts: readonly Rect[], margin = MAP_MARGIN): Rect
 }
 
 /**
- * 整张地图的画板：三个片区的外框加四周一圈留白，转 angle 之后取外接框。画板的 1 个单位就是世界的 1 个单位，
+ * 整张地图的画板：各片区的外框加四周一圈留白，转 angle 之后取外接框。画板的 1 个单位就是世界的 1 个单位，
  * 镜头的缩放和偏移放在 camera.ts，所以窗口大小变了，城市和画板都不用重新生成。
  */
 export function planMapBoard(districts: readonly Rect[], angle = MAP_ANGLE, margin = MAP_MARGIN): MapPlan {

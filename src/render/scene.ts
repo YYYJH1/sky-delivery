@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeWeekSupport, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
+import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeWeekSupport, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -650,10 +650,11 @@ export function destinations(state: SimState): Destination[] {
 /** 各片区现在的样子，下标是片区序号。沙盒模式没有解锁和开通，片区一律开通。 */
 export function districtModes(state: SimState): DistrictMode[] {
   const campaign = state.campaign;
-  return state.world.districts.map((_, index) => {
+  return state.world.districts.map((district, index) => {
     if (campaign === null) return 'open';
     const key = showKeyOf(index);
-    return modeOf({ shown: key === null || isUnlocked(state, key), open: campaign.districts[index]?.open === true });
+    const shown = district.id === 'southMarket' ? southMarketShown(state) : key === null || isUnlocked(state, key);
+    return modeOf({ shown, open: campaign.districts[index]?.open === true });
   });
 }
 

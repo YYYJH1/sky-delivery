@@ -41,6 +41,18 @@ export const DISTRICT_RATES_V1: DistrictRateV1[] = [
   },
 ];
 
+/** 南岸街市主要在午后到傍晚营业，头两天分批放量。 */
+export const SOUTH_MARKET_RATE: DistrictRateV1 = {
+  id: 'southMarket',
+  baseRate: 24,
+  curveSeconds: [0, 45, 85, 145, 165, 185, 205, 225, 250, 285, 310, 340, 360],
+  curveRate: [0.10, 0.15, 0.24, 0.30, 0.45, 0.72, 0.90, 1, 1, 0.80, 0.42, 0.18, 0.08],
+  opening: [0.50, 0.75],
+};
+
+/** 南岸收货地址更常选街市摊位，让本地站能承担一部分晚高峰。 */
+export const SOUTH_MARKET_LOCAL_BONUS = 8;
+
 // 一星到五星的订单量倍数：1.25 的 0 到 4 次方。每升一星乘 1.25，掉一星除以 1.25，
 // 与日结文字「升星：明天订单多两成半」「掉星：明天订单少两成」一致。
 // 1.25 是 5/4，各次方都能用二进制小数精确表示。

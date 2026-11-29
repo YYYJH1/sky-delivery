@@ -1,11 +1,12 @@
 // 价格：按内容表里的参数算。飞机和停机位按每座站各自已有的数量计价，
 // 每一档都从基础价直接算出后取整，不在上一档取整后的价格上累乘。
 // 幂用整数次连乘算，不用 Math.pow，因为它的末位在不同的引擎之间可能不同。
-import { ECONOMY_V1 } from '../../content/economy_v1.ts';
+import { ECONOMY_V1, SOUTH_MARKET_STATION_BASE } from '../../content/economy_v1.ts';
 import { WATER_TOWN_BAY_CAP } from '../../content/cities_v1.ts';
 import { mapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import type { RoofSize } from '../../content/table_types.ts';
+import { DISTRICT_SOUTH_MARKET } from '../world.ts';
 
 /** base 的 n 次方，n 是非负整数，连乘。 */
 function powInt(base: number, n: number): number {
@@ -38,8 +39,9 @@ export function stationBasePrice(count: number): number {
 
 /** 在一块屋顶上建站的价格：基准价乘屋顶的价格系数，取整。 */
 export function stationPrice(count: number, roof: number, city?: CityId): number {
-  const coef = (mapForCity(city).roofs[roof] as { priceCoef: number }).priceCoef;
-  return Math.round(stationBasePrice(count) * coef);
+  const site = mapForCity(city).roofs[roof]!;
+  const base = site.district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_STATION_BASE : stationBasePrice(count);
+  return Math.round(base * site.priceCoef);
 }
 
 /** 起降口升到 level 级（2 或 3）的价格。 */

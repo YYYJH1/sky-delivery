@@ -1,8 +1,8 @@
 // 街区、楼和屋顶物件的数据结构。城市由 city.ts 按地图数据生成，烘焙（bake.ts）和动态层都只读它。
 import type { Rect, Vec } from './geometry.ts';
 
-/** 三个片区的屋顶画法：老街，写字楼区，大学城。 */
-export type Style = 'old' | 'office' | 'campus';
+/** 片区的屋顶画法：老街、写字楼区、大学城和南岸街市。 */
+export type Style = 'old' | 'office' | 'campus' | 'market';
 
 export type PropKind =
   | 'tank'
@@ -145,4 +145,12 @@ export interface City {
   readonly river: River;
   readonly shops: readonly ShopFront[];
   readonly stations: readonly StationRoof[];
+  /** 独立生成的新片区从各图形列表的这些下标开始，原片区的图形归属由原外框决定。 */
+  readonly appendedDistrict?: {
+    readonly district: number;
+    readonly blockStart: number;
+    readonly buildingStart: number;
+    readonly treeStart: number;
+    readonly yardStart: number;
+  };
 }

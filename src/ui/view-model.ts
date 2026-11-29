@@ -3,10 +3,9 @@
 // 界面里读游戏状态的地方都集中在这几个纯函数模块里（本文件、board.ts、note.ts、live.ts、tickets.ts、tips.ts、tags.ts、card.ts）。
 // 界面的部件只拿到这里算好的数据，不直接读状态。
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
-import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -36,6 +35,8 @@ import { decorationView, neighborhoodView } from './neighborhood.ts';
 import type { DecorationView, NeighborhoodView } from './neighborhood.ts';
 import { operatingWeekView } from './operating-week.ts';
 import type { OperatingWeekView } from './operating-week.ts';
+import { southFairView } from './south-fair.ts';
+import type { SouthFairView } from './south-fair.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
 import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
@@ -118,6 +119,9 @@ export interface UiData {
   readonly earned: number;
   readonly build: BuildInfo;
   readonly officeSetup: OfficeSetupView | null;
+  readonly southMarketShown: boolean;
+  readonly southMarketSetup: { readonly total: number } | null;
+  readonly southFair: SouthFairView | null;
   readonly operatingWeek: OperatingWeekView | null;
   readonly lastStationSlot: boolean;
   readonly padBuild: (BuildInfo & { readonly count: number; readonly limit: number; readonly drones: number; readonly sequences: number }) | null;
@@ -331,10 +335,13 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   const build = buildTag(state, candidates);
   const padLimit = landingPadLimit(state);
   const padCount = landingPadCount(state);
-  const stationSlots = ECONOMY_V1.maxStations - regularStationCount(state);
+  const stationSlots = regularStationSlots(state, 0);
   const pads = padLimit > 0 ? candidateRoofs(state, 'buildLandingPad') : [];
   const padCanEnter = pads.length > 0 && padCount < padLimit;
   const district = noteDistrictFor(state, view.noteDistrict);
+  const marketShown = southMarketShown(state);
+  const localRoof = district === DISTRICT_SOUTH_MARKET && marketShown
+    ? Math.min(...candidates.filter((roof) => roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney')).map((roof) => roof.price)) : Infinity;
   const canPlotDistrictPad = padCanEnter && pads.some((roof) =>
     roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney'),
   );
@@ -350,6 +357,9 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     peak: activePeak(state.step),
     marketBand: state.config.city === 'waterTown' && campaign.districts[1]?.open === true ? WATER_MARKET_BAND : null,
     officeSetup: officeSetupView(state, stations, candidates, stationSlots),
+    southMarketShown: marketShown,
+    southMarketSetup: Number.isFinite(localRoof) ? { total: localRoof + OFFICE_STARTER_FLEET_PRICE } : null,
+    southFair: southFairView(state),
     operatingWeek: operatingWeekView(state),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
@@ -358,8 +368,8 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     neighborhood: view.reportOpen === true ? neighborhoodView(state) : null,
     dispatcher: dispatcherView(state),
     earned: wholeMoney(campaign.income[Math.floor(state.step / DAY_STEPS)] ?? 0),
-    build: { tag: build, canEnter: candidates.length > 0 && stationSlots > 0, candidates },
-    lastStationSlot: stationSlots === 1 && campaign.districts.some((district) => !district.open),
+    build: { tag: build, canEnter: regularStationSlots(state) > 0 && candidates.some((roof) => roof.reason !== 'stationLimit'), candidates },
+    lastStationSlot: stationSlots === 1 && campaign.districts.slice(0, DISTRICT_SOUTH_MARKET).some((district) => !district.open),
     padBuild: padLimit === 0 ? null : {
       tag: buildTag(state, pads, 'buildLandingPad'),
       canEnter: padCanEnter,

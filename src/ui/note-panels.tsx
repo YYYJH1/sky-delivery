@@ -7,7 +7,7 @@ import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, officeRoofPreview, windowView } from './state.ts';
+import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, mapFocus, officeRoofPreview, southFairOpen, windowView } from './state.ts';
 import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
@@ -75,6 +75,24 @@ export function DistrictNote({ d }: { d: UiData }) {
       )}
       {n.opening === null ? null : <div class="note-extra" data-part="note-opening">{n.opening}</div>}
       <OfficeSetup d={d} />
+      {d.southMarketSetup === null ? null : (
+        <div class="note-extra" data-part="south-market-setup">
+          <span>{fmt(STR.southMarket.buildBudget, { price: d.southMarketSetup.total })}</span>
+          <button type="button" class="note-pad-roofs" data-part="south-market-roofs"
+            aria-pressed={buildMode.value && buildKind.value === 'buildStation' && buildDistrict.value === n.district}
+            onClick={() => actions.clickBuild('buildStation', n.district)}>{STR.southMarket.chooseRoof}</button>
+        </div>
+      )}
+      {!d.southMarketShown ? null : (
+        <div class="note-map-actions">
+          <button type="button" class="note-pad-roofs" data-part="district-focus" aria-pressed={mapFocus.value === n.district}
+            onClick={() => actions.focusMapDistrict(n.district)}>{STR.southMarket.focus}</button>
+          {mapFocus.value === null ? null : <button type="button" class="note-pad-roofs" data-part="district-overview"
+            onClick={() => actions.focusMapDistrict(null)}>{STR.southMarket.overview}</button>}
+          {d.southFair?.district !== n.district ? null : <button type="button" class="note-pad-roofs" data-part="south-fair-open"
+            aria-expanded={southFairOpen.value} onClick={actions.clickSouthFair}>{d.southFair.result === null ? STR.southFair.entry : STR.southFair.resultEntry}</button>}
+        </div>
+      )}
       {n.campusFleet === null ? null : (
         <div class="note-extra">
           <span data-part="note-campus-fleet">{n.campusFleet.text}</span>
@@ -204,6 +222,7 @@ export function EndingNote({ d }: { d: UiData }) {
         {endingLines(d.ending).map((line) => (
           <div key={line}>{line}</div>
         ))}
+        {d.openTags.some((tag) => tag.southMarketBudget !== undefined) ? <div>{STR.southMarket.brief}</div> : null}
         {d.endingBreakfastTrial === null ? null : (
           <>
             <div>{fmt(STR.system.endingBreakfastNote, { count: d.endingBreakfastTrial })}</div>
@@ -284,6 +303,12 @@ export function OpenTags({ d }: { d: UiData }) {
           <Fragment key={tag.district}>
             <OpenTag tag={tag} style={style} />
             <OfficePreparation tag={tag} style={officeStyle} />
+            {tag.southMarketBudget === undefined ? null : (
+              <Sheet kind="strip" seed={55} class="block paper office-preparation south-market-preview" part="south-market-preview" style={officeStyle}>
+                <div>{STR.southMarket.preview}</div>
+                <strong>{fmt(STR.southMarket.budget, { price: tag.southMarketBudget })}</strong>
+              </Sheet>
+            )}
             {tag.startupBudget === undefined ? null : (
               <Sheet kind="strip" seed={52} class="block paper campus-startup-budget" part="campus-startup-budget" style={style}>
                 {fmt(STR.hud.price.campusStartupBudget, { price: tag.startupBudget })}

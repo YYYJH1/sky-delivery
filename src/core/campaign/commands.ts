@@ -7,7 +7,7 @@
 // 经营模式的调度台只有内容表 rules_v1 列出的卡，换成表外的卡（例如「单独配送」）同样失败，原因也是 ruleLocked。
 // quoteCommand 是只读的，返回某个命令现在的价格和能不能执行，给界面的价签用。
 import { BUSINESS_EXPANSION_V1, BUSINESS_LINES, GROUP_MEAL_LINE } from '../../content/business_v1.ts';
-import { ECONOMY_V1 } from '../../content/economy_v1.ts';
+import { ECONOMY_V1, SOUTH_MARKET_OPEN_PRICE } from '../../content/economy_v1.ts';
 import { FLEET_UPGRADES_V1 } from '../../content/fleet_upgrades_v1.ts';
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../../content/postgame_upgrades_v1.ts';
@@ -21,13 +21,13 @@ import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, Station, TipId } from '../types.ts';
-import { DISTRICT_CAMPUS, DISTRICT_OFFICE } from '../world.ts';
+import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
+import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { watchPurchase } from './effects.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
-import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationCount, stationBayCap } from './landing-pads.ts';
-import { refreshShops } from './map.ts';
+import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
+import { refreshShops, southMarketShown } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
 import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, OPERATING_WEEK_DAYS } from './operating-week.ts';
 import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
@@ -36,6 +36,7 @@ import { applyServiceReward, milestoneOptions } from './progress.ts';
 import { DECORATIONS, canDecorate, neighborhoodAvailable } from './neighborhood.ts';
 import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
 import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
+import { southMarketFairOffer } from './south-market-fair.ts';
 import { isUnlocked, refreshUnlocks, ruleOpen, showKeyOf } from './unlocks.ts';
 
 export type Command =
@@ -61,6 +62,7 @@ export type Command =
   | { type: 'endBusiness'; line: number }
   | { type: 'hireBusinessSpecialist' }
   | { type: 'acceptLargeOrder'; offerDay?: number }
+  | { type: 'bookSouthMarketFair'; day: number; slot: SouthMarketFairSlot }
   | { type: 'useForecast' } // 数据员的推演：免费，扣一次推演次数。推演本身在应用层算，不改模拟，也不做给小结对照的副本
   | { type: 'hireMechanic' }
   | { type: 'upgradeFlightSpeed'; level: number }
@@ -131,6 +133,7 @@ export type CommandFailure =
   | 'businessTierLocked'
   | 'businessSpecialistLocked'
   | 'largeOrderUnavailable'
+  | 'southMarketFairUnavailable'
   | 'mechanicUnavailable'
   | 'mechanicRequired'
   | 'upgradeLevelLocked'
@@ -239,14 +242,16 @@ function evaluate(state: SimState, command: Command): Evaluation {
     case 'buildLandingPad': {
       const { city } = state.config;
       const roof = Number.isInteger(command.roof) ? mapForCity(city).roofs[command.roof] : undefined;
-      if (roof === undefined) return fail('unknownTarget', 'buy');
+      if (roof === undefined || campaign.roofStation[command.roof] === undefined) return fail('unknownTarget', 'buy');
       const pad = command.type === 'buildLandingPad';
-      const count = pad ? landingPadCount(state) : regularStationCount(state);
+      const count = pad ? landingPadCount(state) : ECONOMY_V1.maxStations - regularStationSlots(state, 0);
       const price = pad ? landingPadPrice(count, command.roof, city) : stationPrice(count, command.roof, city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
-      if (!(campaign.districts[roof.district] as { open: boolean }).open) return fail('districtClosed', 'buy', price);
+      if (campaign.districts[roof.district]?.open !== true) return fail('districtClosed', 'buy', price);
       if (campaign.roofStation[command.roof] !== -1) return fail('roofTaken', 'buy', price);
-      if (count >= (pad ? landingPadLimit(state) : ECONOMY_V1.maxStations)) return fail(pad ? 'landingPadLimit' : 'stationLimit', 'buy', price);
+      if (pad ? count >= landingPadLimit(state) : regularStationSlots(state, roof.district) === 0) {
+        return fail(pad ? 'landingPadLimit' : 'stationLimit', 'buy', price);
+      }
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         const id = state.stations.length;
@@ -437,12 +442,14 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const k = command.district;
       const district = Number.isInteger(k) ? campaign.districts[k] : undefined;
       if (district === undefined) return fail('unknownTarget', 'buy');
-      const price = ECONOMY_V1.districtOpenPrice[k] as number;
+      const southMarket = k === DISTRICT_SOUTH_MARKET;
+      const price = southMarket ? SOUTH_MARKET_OPEN_PRICE : ECONOMY_V1.districtOpenPrice[k] as number;
       if (district.open || k === 0) return fail('alreadyOpen', 'buy', price);
+      if (southMarket && !southMarketShown(state)) return fail('postEndingLocked', 'buy', price);
       const shown = showKeyOf(k);
       if (shown !== null && !isUnlocked(state, shown)) return fail('districtHidden', 'buy', price);
       const previous = campaign.districts[k - 1] as { open: boolean; star: number };
-      if (!previous.open || previous.star < ECONOMY_V1.districtOpenStars) return fail('needStars', 'buy', price);
+      if (!southMarket && (!previous.open || previous.star < ECONOMY_V1.districtOpenStars)) return fail('needStars', 'buy', price);
       if (k === DISTRICT_OFFICE && officePreparationUntilDay(state) !== null) return fail('officePreparing', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
@@ -635,6 +642,16 @@ function evaluate(state: SimState, command: Command): Evaluation {
         offer.accepted = true;
         offer.dispatchDay = today + 1;
         return -1;
+      });
+    }
+
+    case 'bookSouthMarketFair': {
+      const { day, slot } = command;
+      const offer = southMarketFairOffer(state);
+      if (offer === null || offer.day !== day || (slot !== 'early' && slot !== 'late')) return fail('southMarketFairUnavailable');
+      return plan('free', 0, () => {
+        campaign.southMarketFair = { ...offer, slot, orderIds: [], result: null };
+        return day;
       });
     }
 

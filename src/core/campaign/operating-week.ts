@@ -5,6 +5,7 @@ import { orderPromiseSteps } from '../business-conditions.ts';
 import { mapForCity } from '../cities.ts';
 import { dayOf, peakWindow } from '../systems/schedule.ts';
 import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState } from '../types.ts';
+import { DISTRICT_SOUTH_MARKET } from '../world.ts';
 
 export const OPERATING_WEEK_DAYS = 7;
 export const OPERATING_WEEK_REQUIRED_DAYS = 4;
@@ -15,6 +16,7 @@ export const OPERATING_WEEK_OTHER_MIN_ORDERS = 20;
 export const OPERATING_WEEK_PEAK_BOOST = 1.20;
 export const OPERATING_WEEK_MEAL_FIRST_TICK = GROUP_MEAL_TICK;
 export const OPERATING_WEEK_MEAL_SECOND_TICK = 550;
+const ORIGINAL_WEEK_DISTRICTS = [0, 1, 2] as const;
 
 export function operatingWeekAvailable(state: SimState): boolean {
   return state.config.city !== 'waterTown' && state.campaign?.ending != null;
@@ -30,6 +32,7 @@ export function nextOperatingWeek(state: SimState): OperatingWeek {
     startDay: operatingWeekStartDay(state),
     days: [],
     support: [],
+    ...(state.campaign?.districts[DISTRICT_SOUTH_MARKET]?.open === true ? { districts: [...ORIGINAL_WEEK_DISTRICTS, DISTRICT_SOUTH_MARKET] } : {}),
     mealPlan: 'concentrated',
     mealNext: null,
   };
@@ -40,8 +43,12 @@ export function operatingWeekFocus(state: SimState, day: number): OperatingWeekF
   if (week === undefined || state.config.city === 'waterTown') return null;
   const index = day - week.startDay;
   if (index < 0 || index >= OPERATING_WEEK_DAYS) return null;
-  const district = (index + week.number - 1) % state.world.districts.length;
-  return { day, district, peak: (index + week.number - 1) % 2 === 0 ? 'noon' : 'evening' };
+  const districts: readonly number[] = week.districts ?? ORIGINAL_WEEK_DISTRICTS;
+  const rotation = index + week.number - 1;
+  const district = districts[rotation % districts.length]!;
+  // 四个片区轮班时每周错开午晚班，否则同一片区永远轮到同一时段。
+  const phase = rotation + (districts.length === 4 ? week.number - 1 : 0);
+  return { day, district, peak: district !== DISTRICT_SOUTH_MARKET && phase % 2 === 0 ? 'noon' : 'evening' };
 }
 
 export function operatingWeekSupportEditDay(state: SimState): number | null {
@@ -97,6 +104,7 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
   if (week === undefined || focus === null || day !== week.startDay + week.days.length) return;
   const { start, end } = peakWindow(day, focus.peak);
   const dayStart = day * DAY_STEPS;
+  const districts: readonly number[] = week.districts ?? ORIGINAL_WEEK_DISTRICTS;
   const row: OperatingWeekDay = {
     ...focus, onTime: 0, total: 0, otherOnTime: 0, otherTotal: 0,
     supportOnTime: 0, supportTotal: 0, mealOnTime: 0, mealTotal: 0, met: false,
@@ -109,7 +117,7 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
       row.supportTotal++;
       row.supportOnTime += onTime;
     }
-    if (order.line >= 0 || order.tOrder < start || order.tOrder >= end) continue;
+    if (order.line >= 0 || order.southMarketFair === true || order.tOrder < start || order.tOrder >= end || !districts.includes(order.district)) continue;
     if (order.district === focus.district) {
       row.total++;
       row.onTime += onTime;

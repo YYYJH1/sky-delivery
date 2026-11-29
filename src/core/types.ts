@@ -121,6 +121,8 @@ export interface Order {
   regular?: true;
   /** 经营周中由当班支援机接单的记录，供当天的班次结算使用。 */
   weekSupport?: true;
+  /** 玩家约定的南岸赶集活动订单。配送沿用普通订单的规则。 */
+  southMarketFair?: true;
   id: number;
   line: number; // 普通订单为 -1，业务订单为业务线编号
   tOrder: number;
@@ -744,8 +746,21 @@ export interface OperatingWeek {
   startDay: number;
   days: OperatingWeekDay[];
   support: OperatingWeekSupport[];
+  /** 开班时参与的片区。旧经营周缺省为原来的三个片区。 */
+  districts?: number[];
   mealPlan: OperatingWeekMealMode;
   mealNext: { day: number; mode: OperatingWeekMealMode } | null;
+}
+
+export type SouthMarketFairSlot = 'early' | 'late';
+
+export interface SouthMarketFair {
+  /** 出餐日，从 0 开始。 */
+  day: number;
+  shop: number;
+  slot: SouthMarketFairSlot;
+  orderIds: number[];
+  result: { onTime: number; total: number; bonus: number } | null;
 }
 
 export interface CampaignState {
@@ -783,6 +798,7 @@ export interface CampaignState {
   dispatcher?: DispatcherState;
   neighborhood?: RegularCustomer[];
   operatingWeek?: OperatingWeek;
+  southMarketFair?: SouthMarketFair;
 }
 
 export type Decoration = 'none' | 'plants' | 'lantern' | 'awning';

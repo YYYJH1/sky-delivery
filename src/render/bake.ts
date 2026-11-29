@@ -311,6 +311,10 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
     for (const bl of city.blocks) if (bl.kind === 'normal' || bl.kind === 'track') rectPath(f, bl.rect);
     f.fillStyle = pal.block;
     f.fill();
+    f.beginPath();
+    for (const bl of city.blocks) if (bl.style === 'market' && bl.kind === 'normal') rectPath(f, bl.rect);
+    f.fillStyle = withAlpha(pal.amber, 0.14);
+    f.fill();
     // 绿地不画进河里：整块区域减去河再填
     f.save();
     f.beginPath();

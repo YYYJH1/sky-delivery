@@ -1,6 +1,6 @@
 // 楼名：老街的住宅「{n} 号院」，写字楼区「{字母}座」，大学城「{n} 号宿舍楼」，编号在各片区内从 1 或 A 开始。
 import { describe, expect, it } from 'vitest';
-import { MAP_V1 } from '../src/content/map_v1.ts';
+import { ORIGINAL_MAP } from '../src/content/map_v1.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
 import { buildCampaignWorld } from '../src/core/index.ts';
 import { MAP_BUILDING_NAMES, MAP_BUILDING_PLACES, buildingName, buildingNames, letterOf, orderHoverText, placeName } from '../src/ui/names.ts';
@@ -59,25 +59,28 @@ describe('一批楼的楼名', () => {
     expect(names).toEqual(['1 号院', 'A 座', '2 号院', '1 号宿舍楼', 'B 座']);
   });
 
-  it('地图 v1：老街 20 栋住宅，写字楼区 10 栋写字楼，大学城 12 栋宿舍楼，都从头编号', () => {
-    expect(MAP_BUILDING_NAMES).toHaveLength(MAP_V1.buildings.length);
-    const of = (district: number): string[] => MAP_BUILDING_NAMES.filter((_, i) => MAP_V1.buildings[i]?.district === district);
+  it('原城各区分别编号，南岸的八个配送点从一号院开始', () => {
+    expect(MAP_BUILDING_NAMES).toHaveLength(ORIGINAL_MAP.buildings.length);
+    const of = (district: number): string[] => MAP_BUILDING_NAMES.filter((_, i) => ORIGINAL_MAP.buildings[i]?.district === district);
     expect(of(0)).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 1} 号院`));
     expect(of(1)).toEqual(['A 座', 'B 座', 'C 座', 'D 座', 'E 座', 'F 座', 'G 座', 'H 座', 'I 座', 'J 座']);
     expect(of(2)).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1} 号宿舍楼`));
+    expect(of(3)).toEqual(Array.from({ length: 8 }, (_, i) => `${i + 1} 号院`));
   });
 
   it('地图 v1 的每栋楼都有不同的完整写法，下标与核心的 world.buildings 对得上', () => {
-    const world = buildCampaignWorld();
+    const world = buildCampaignWorld('original', true);
     expect(MAP_BUILDING_PLACES).toHaveLength(world.buildings.length);
     expect(new Set(MAP_BUILDING_PLACES).size).toBe(MAP_BUILDING_PLACES.length);
     world.buildings.forEach((b, i) => {
-      const district = ['老街', '写字楼区', '大学城'][b.district] as string;
+      const district = ['老街', '写字楼区', '大学城', '南岸街市'][b.district] as string;
       expect(MAP_BUILDING_PLACES[i], String(i)).toMatch(new RegExp(`^${district} `));
     });
     expect(MAP_BUILDING_PLACES[0]).toBe('老街 1 号院');
     expect(MAP_BUILDING_PLACES[20]).toBe('写字楼区 A 座');
     expect(MAP_BUILDING_PLACES[30]).toBe('大学城 1 号宿舍楼');
+    expect(orderHoverText({ merchant: 28, building: 42, tOrder: 0 }, 20)).toBe(
+      fmt(STR.hud.orderHover, { building: '南岸街市 1 号院', dish: '葱花煎饼', seconds: 2 }));
   });
 
   it('开局订单里的楼：第 10 号楼是老街 11 号院', () => {

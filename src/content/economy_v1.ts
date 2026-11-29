@@ -6,6 +6,9 @@
 // 开通大学城和建第 3、第 4 座站是后期的大笔支出，价格取到每一次攒钱都不超过两个游戏日。
 import type { EconomyV1 } from './table_types.ts';
 
+export const SOUTH_MARKET_OPEN_PRICE = 600;
+export const SOUTH_MARKET_STATION_BASE = 1150;
+
 export const ECONOMY_V1: EconomyV1 = {
   startMoney: 0,
   droneBase: 75,

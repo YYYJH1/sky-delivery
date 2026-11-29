@@ -152,6 +152,7 @@ function hashDrone(h: Hasher, d: Drone): void {
 function hashOrder(h: Hasher, o: Order): void {
   if (o.regular === true) h.bool(true);
   if (o.weekSupport === true) h.str('weekSupport');
+  if (o.southMarketFair === true) h.str('southMarketFair');
   h.num(o.id);
   h.num(o.line);
   h.num(o.tOrder);
@@ -272,6 +273,7 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   if (c.dispatcher !== undefined) h.value(c.dispatcher);
   if (c.neighborhood !== undefined) h.value(c.neighborhood);
   if (c.operatingWeek !== undefined) h.value(c.operatingWeek);
+  if (c.southMarketFair !== undefined) h.value(c.southMarketFair);
 }
 
 /** 整个模拟状态的哈希，16 位十六进制。静态地图只用创建时算好的摘要。 */

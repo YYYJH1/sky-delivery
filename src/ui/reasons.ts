@@ -73,6 +73,7 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   weekSupportInvalid: 'weekSupportInvalid',
   weekMealLocked: 'weekMealLocked',
   weekMealInvalid: 'weekMealInvalid',
+  southMarketFairUnavailable: 'southMarketFairUnavailable',
   noRuleSets: GENERIC_REASON,
   alreadyRefunded: GENERIC_REASON,
   unknownTarget: GENERIC_REASON,
@@ -196,6 +197,7 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'weekSupportInvalid':
     case 'weekMealLocked':
     case 'weekMealInvalid':
+    case 'southMarketFairUnavailable':
       return reasonText(code);
     case 'noRuleSets':
     case 'alreadyRefunded':

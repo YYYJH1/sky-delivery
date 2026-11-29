@@ -32,6 +32,7 @@
 //      大屋顶和靠近片区中心的更贵。
 // 5. 河：一条折线，从地图上边缘沿老街和写字楼区之间向南，再折向东，穿过写字楼区和大学城之间，到地图右边缘。
 //    只供画面用，飞机可以直接飞过。折线离所有店、楼、屋顶不小于 50，脚本会检查。
+// 6. 南岸街市在原城结局后启用。扩建地图只追加坐标和编号，旧地区数据与开局地图完全一致。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,6 +98,17 @@ const RIVER: readonly MapPointV1[] = [
   { x: 1750, y: 1010 },
   { x: 2100, y: 1060 },
   { x: 2400, y: 1030 },
+];
+
+const SOUTH_MARKET: MapDistrictV1 = { id: 'southMarket', x0: 100, x1: 830, y0: 1160, y1: 2000 };
+const SOUTH_MARKET_SHOPS: readonly [number, number, number][] = [
+  [275, 1270, 1], [470, 1440, 1], [645, 1540, 2], [445, 1830, 3],
+];
+const SOUTH_MARKET_DESTINATIONS: readonly [number, number][] = [
+  [170, 1220], [410, 1215], [680, 1270], [225, 1475], [420, 1585], [760, 1480], [220, 1750], [700, 1915],
+];
+const SOUTH_MARKET_ROOFS: readonly [number, number, RoofSize, number][] = [
+  [395, 1345, 'small', 0.77], [635, 1720, 'medium', 0.94], [430, 1920, 'large', 1.10],
 ];
 
 interface Point {
@@ -299,6 +311,20 @@ function buildMap(): MapV1 {
   };
 }
 
+function expandMap(base: MapV1): MapV1 {
+  const district = base.districts.length;
+  return {
+    ...base,
+    height: 2080,
+    districts: [...base.districts, SOUTH_MARKET],
+    shops: [...base.shops, ...SOUTH_MARKET_SHOPS.map(([x, y, opensAtStar], i) => ({
+      nameIndex: base.shops.length + i, x, y, district, rank: base.shops.length + i + 1, opensAtStar,
+    }))],
+    buildings: [...base.buildings, ...SOUTH_MARKET_DESTINATIONS.map(([x, y]) => ({ x, y, district, kind: 'residence' as const }))],
+    roofs: [...base.roofs, ...SOUTH_MARKET_ROOFS.map(([x, y, size, priceCoef]) => ({ x, y, district, size, priceCoef, opening: false }))],
+  };
+}
+
 /** 检查生成结果：间距、河的间距、数量。不满足时抛错，不写文件。 */
 function validate(map: MapV1): void {
   const points: Point[] = [...map.shops, ...map.buildings, ...map.roofs];
@@ -312,10 +338,11 @@ function validate(map: MapV1): void {
     const d = distToPolyline(p, map.river);
     if (d < RIVER_CLEARANCE) throw new Error(`a point at (${p.x}, ${p.y}) is ${d.toFixed(1)} from the river, less than ${RIVER_CLEARANCE}`);
   }
-  if (map.shops.length !== 28 || map.buildings.length !== 42) throw new Error('unexpected number of shops or buildings');
+  const expanded = map.districts.length === 4;
+  if (map.shops.length !== (expanded ? 32 : 28) || map.buildings.length !== (expanded ? 50 : 42)) throw new Error('unexpected number of shops or buildings');
   const ranks = map.shops.map((s) => s.rank).sort((a, b) => a - b);
-  if (ranks.some((r, i) => r !== i + 1)) throw new Error('heat ranks must be exactly 1 to 28');
-  for (let k = 0; k < 3; k++) {
+  if (ranks.some((r, i) => r !== i + 1)) throw new Error('heat ranks must be sequential');
+  for (let k = 0; k < map.districts.length; k++) {
     const inDistrict = map.shops.filter((s) => s.district === k).map((s) => s.rank);
     if (inDistrict.some((r, i) => i > 0 && r <= (inDistrict[i - 1] as number))) throw new Error(`district ${k} shops are not in heat order`);
   }
@@ -327,11 +354,15 @@ function fmt(v: number): string {
   return String(v);
 }
 
-function render(map: MapV1): string {
+function render(map: MapV1, expanded: MapV1): string {
   const lines: string[] = [];
   const rows = <T>(items: readonly T[], one: (item: T) => string): void => {
     for (const item of items) lines.push(`    ${one(item)},`);
   };
+  const district = (d: MapDistrictV1): string => `{ id: '${d.id}', x0: ${fmt(d.x0)}, x1: ${fmt(d.x1)}, y0: ${fmt(d.y0)}, y1: ${fmt(d.y1)} }`;
+  const shop = (s: MapShopV1): string => `{ nameIndex: ${s.nameIndex}, x: ${fmt(s.x)}, y: ${fmt(s.y)}, district: ${s.district}, rank: ${s.rank}, opensAtStar: ${s.opensAtStar} }`;
+  const building = (b: MapBuildingV1): string => `{ x: ${fmt(b.x)}, y: ${fmt(b.y)}, district: ${b.district}, kind: '${b.kind}' }`;
+  const roof = (r: MapRoofV1): string => `{ x: ${fmt(r.x)}, y: ${fmt(r.y)}, district: ${r.district}, size: '${r.size}', priceCoef: ${fmt(r.priceCoef)}, opening: ${String(r.opening)} }`;
   lines.push('// 地图 v1。本文件由 tools/content/make_map_v1.ts 生成，不要手改，要改就改脚本再重新生成。');
   lines.push('// 生成的做法写在脚本开头的注释里。店在每个片区内按热度从高到低排，nameIndex 与下标相同。');
   lines.push("import type { MapV1 } from './table_types.ts';");
@@ -342,28 +373,31 @@ function render(map: MapV1): string {
   lines.push(`  width: ${map.width},`);
   lines.push(`  height: ${map.height},`);
   lines.push('  districts: [');
-  rows(map.districts, (d) => `{ id: '${d.id}', x0: ${fmt(d.x0)}, x1: ${fmt(d.x1)}, y0: ${fmt(d.y0)}, y1: ${fmt(d.y1)} }`);
+  rows(map.districts, district);
   lines.push('  ],');
   lines.push('  shops: [');
-  rows(
-    map.shops,
-    (s) => `{ nameIndex: ${s.nameIndex}, x: ${fmt(s.x)}, y: ${fmt(s.y)}, district: ${s.district}, rank: ${s.rank}, opensAtStar: ${s.opensAtStar} }`,
-  );
+  rows(map.shops, shop);
   lines.push('  ],');
   lines.push('  buildings: [');
-  rows(map.buildings, (b) => `{ x: ${fmt(b.x)}, y: ${fmt(b.y)}, district: ${b.district}, kind: '${b.kind}' }`);
+  rows(map.buildings, building);
   lines.push('  ],');
   lines.push('  roofs: [');
-  rows(
-    map.roofs,
-    (r) =>
-      `{ x: ${fmt(r.x)}, y: ${fmt(r.y)}, district: ${r.district}, size: '${r.size}', priceCoef: ${fmt(r.priceCoef)}, opening: ${String(r.opening)} }`,
-  );
+  rows(map.roofs, roof);
   lines.push('  ],');
   lines.push('  river: [');
   rows(map.river, (p) => `{ x: ${fmt(p.x)}, y: ${fmt(p.y)} }`);
   lines.push('  ],');
   lines.push('};');
+  lines.push('', 'export const ORIGINAL_MAP: MapV1 = {', '  ...MAP_V1,', `  height: ${expanded.height},`);
+  lines.push('  districts: [', '    ...MAP_V1.districts,');
+  rows(expanded.districts.slice(map.districts.length), district);
+  lines.push('  ],', '  shops: [', '    ...MAP_V1.shops,');
+  rows(expanded.shops.slice(map.shops.length), shop);
+  lines.push('  ],', '  buildings: [', '    ...MAP_V1.buildings,');
+  rows(expanded.buildings.slice(map.buildings.length), building);
+  lines.push('  ],', '  roofs: [', '    ...MAP_V1.roofs,');
+  rows(expanded.roofs.slice(map.roofs.length), roof);
+  lines.push('  ],', '};');
   return lines.join('\n') + '\n';
 }
 
@@ -373,8 +407,10 @@ function main(): void {
     strict: true,
   });
   const map = buildMap();
+  const expanded = expandMap(map);
   validate(map);
-  const text = render(map);
+  validate(expanded);
+  const text = render(map, expanded);
   const out = values.out ?? DEFAULT_OUT;
   if (values.check) {
     const current = readFileSync(out, 'utf8');

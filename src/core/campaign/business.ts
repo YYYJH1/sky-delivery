@@ -12,6 +12,7 @@ import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD, dist } from '../world.t
 import { OPERATING_WEEK_MEAL_SECOND_TICK, operatingWeekMealPlan } from './operating-week.ts';
 import { resultStep } from './rating.ts';
 import { recordBusinessTier } from './progress.ts';
+import { settleSouthMarketFair, southMarketFairArrivals } from './south-market-fair.ts';
 
 export function createBusinessState(): BusinessState {
   return {
@@ -450,6 +451,7 @@ export function businessArrivals(state: SimState): void {
     else spawnStaggered(state, line, info, tick);
   });
   if (campaign.business.expansion !== undefined) spawnLargeOrder(state, dayOf(state.step), tick);
+  southMarketFairArrivals(state);
 }
 
 function batchResult(state: SimState, batch: BusinessBatch): { result: BusinessResult; resolved: number } {
@@ -491,6 +493,7 @@ function finishBusinessTrial(state: SimState, info: BusinessLineState, line: num
 }
 
 export function businessTrials(state: SimState): void {
+  settleSouthMarketFair(state);
   const offer = state.campaign?.business.expansion?.offer;
   if (offer?.batch != null && offer.result === null) {
     const { result, resolved } = batchResult(state, offer.batch);

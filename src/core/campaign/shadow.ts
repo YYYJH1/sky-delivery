@@ -67,6 +67,7 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'endBusiness',
   'hireBusinessSpecialist',
   'acceptLargeOrder',
+  'bookSouthMarketFair',
   'hireMechanic',
   'hireProcurement',
   'setProcurementTarget',

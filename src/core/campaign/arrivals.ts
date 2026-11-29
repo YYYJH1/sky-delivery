@@ -2,7 +2,7 @@
 import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
 import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
 import type { CityId } from '../../content/cities_v1.ts';
-import { DISTRICT_RATES_V1, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
+import { DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
 import { OPENING_ORDERS_V1 } from '../../content/opening_v1.ts';
 import { activeBusinessEvent } from '../business-conditions.ts';
 import {
@@ -19,13 +19,14 @@ import { curveSteps } from '../systems/curve.ts';
 import { addOrder, orderById, searchCumulative } from '../systems/orders.ts';
 import { peakAt, peakId } from '../systems/schedule.ts';
 import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
-import { DISTRICT_OFFICE } from '../world.ts';
+import { DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { currentOpeningMultiplier } from './opening.ts';
 import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
 
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
 const DISTRICT_CURVES: readonly (readonly number[])[] = DISTRICT_RATES_V1.map((d) => curveSteps(d.curveSeconds, d.curveRate));
 const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARKET_RATE.curveRate);
+const SOUTH_MARKET_CURVE = curveSteps(SOUTH_MARKET_RATE.curveSeconds, SOUTH_MARKET_RATE.curveRate);
 
 /**
  * 一个片区在某一步的来单率（每步的期望来单数）：基础来单率 / 60 × 曲线 × 星级倍数 × 开业期倍数 × 每步秒数。
@@ -33,8 +34,9 @@ const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARK
  */
 export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId): number {
   const market = city === 'waterTown' && district === DISTRICT_OFFICE;
-  const rate = market ? WATER_MARKET_RATE.baseRate : (DISTRICT_RATES_V1[district] as { baseRate: number }).baseRate;
-  const curve = (market ? WATER_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
+  const south = district === DISTRICT_SOUTH_MARKET;
+  const rate = market ? WATER_MARKET_RATE.baseRate : south ? SOUTH_MARKET_RATE.baseRate : DISTRICT_RATES_V1[district]!.baseRate;
+  const curve = (market ? WATER_MARKET_CURVE : south ? SOUTH_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
   const multiplier = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1] as number;
   return ((rate / 60) * curve * multiplier * opening) * DT;
 }

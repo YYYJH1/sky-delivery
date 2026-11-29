@@ -21,6 +21,7 @@ import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
+import { SouthFairPanel } from './south-fair-panel.tsx';
 import {
   actions,
   anchor,
@@ -48,6 +49,7 @@ import {
   serviceOpen,
   selected,
   soundOn,
+  southFairOpen,
   toast,
   tooltip,
   uiData,
@@ -216,6 +218,7 @@ export function Schedule({ d }: { d: UiData }) {
   const eventMark = expansion?.eventMark;
   const largeMark = expansion?.offer?.marker;
   const mealBatches = challengePanel.value?.mealBatches ?? [];
+  const fairMark = d.southFair?.mark;
   return (
     <div class="corner tc">
       <Sheet kind="strip" seed={13} class="block paper schedule" part="schedule">
@@ -284,6 +287,11 @@ export function Schedule({ d }: { d: UiData }) {
             })}
             {eventMark == null ? null : <line data-part="business-event-mark" class="business-tick"
               x1={eventMark.at * RULER_WIDTH} y1="30" x2={eventMark.endAt * RULER_WIDTH} y2="30" />}
+            {fairMark == null ? null : <g data-part="south-fair-mark">
+              <title>{fairMark.label}</title>
+              <line class="business-tick" x1={fairMark.at * RULER_WIDTH} y1="18" x2={fairMark.at * RULER_WIDTH} y2="33" />
+              <text class="band-name" x={fairMark.at * RULER_WIDTH} y="47" text-anchor="middle">{STR.southFair.entry}</text>
+            </g>}
             {largeMark == null ? null : (
               <g data-part="business-large-mark">
                 <line class="business-tick" x1={largeMark * RULER_WIDTH} y1="18" x2={largeMark * RULER_WIDTH} y2="32" />
@@ -951,6 +959,7 @@ export function Hud() {
           {d.dispatcher === null || !dispatcherOpen.value || !active ? null
             : <DispatcherPanel view={d.dispatcher} initialPeriod={challenge?.id === 'rain-shift' ? 3 : 0} />}
           {career && operatingWeekOpen.value && d.operatingWeek !== null ? <OperatingWeekPanel view={d.operatingWeek} /> : null}
+          {career && southFairOpen.value && d.southFair !== null ? <SouthFairPanel view={d.southFair} /> : null}
           <PadForecast d={d} />
           {buildMode.value && buildKind.value === 'extendStation' ? (
             <Sheet kind="strip" seed={34} class="block paper pad-forecast" part="roof-extension-mode">

@@ -3,7 +3,7 @@
 // 口碑的计数、各项开放、日结和小结的记录、便签都是空的，价签、调度台的栏和卡、新片区都还没有开放。
 import { CONTENT_VERSION } from '../../content/version.ts';
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { mapForCity } from '../cities.ts';
+import { startingMapForCity } from '../cities.ts';
 import { createFleetEquipment } from '../equipment.ts';
 import { createBusinessRng, createRng } from '../rng.ts';
 import { createDrones } from '../systems/drones.ts';
@@ -18,7 +18,7 @@ import { emptyServiceProgress } from './progress.ts';
 import { lockedUnlocks } from './unlocks.ts';
 
 export function createCampaignState(config: SimConfig): SimState {
-  const map = mapForCity(config.city);
+  const map = startingMapForCity(config.city);
   const world = buildCampaignWorld(config.city);
   const openingRoof = map.roofs.findIndex((r) => r.opening);
   const roof = map.roofs[openingRoof];

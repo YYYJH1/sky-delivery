@@ -593,6 +593,10 @@ function addBuilding(state: BuildState, rect: Rect, style: Style, role: Building
         if (free.every((f) => !overlaps(f, { x: x - 9, y: y - 9, w: 18, h: 18 }))) props.push({ kind: 'antenna', x, y, a: 0, b: 0 });
       }
     }
+  } else if (style === 'market') {
+    shadow = range(rand, 2.5, 4.5);
+    if (role.type === 'shop' || (role.type === 'plain' && !opts.nearStation && rand() < 0.24)) steel = true;
+    else if (role.type !== 'roof') ridge = { horizontal: rect.w >= rect.h, side: rand() < 0.5 };
   } else {
     shadow = range(rand, 5, 9);
     if (role.type !== 'roof' && rect.w > 60) {
@@ -777,25 +781,27 @@ export function generateCity(spec: CitySpec): City {
     // 街区里没有碰到水的格子，屋顶和树就不必问河。新的屋顶不能压住已有的屋顶（别的街区里的保留屋顶也算），也不能压到水面
     const water = wetShare > 0 ? probeRiver(river, inflate(leaf, 4), 8) : null;
     const unfit = (rect: Rect): boolean => roofs.some((q) => overlaps(q, rect)) || reservedRects.some((q) => overlaps(q, rect)) || (water !== null && water.rectDistance(rect) < river.halfWidth);
-    if (style === 'old') {
-      const nx = Math.max(1, Math.round(r.w / 62));
-      const ny = Math.max(1, Math.round(r.h / 54));
+    if (style === 'old' || style === 'market') {
+      // 街市留出成排屋棚和小院之间的过道，仍沿用老街的低矮轮廓。
+      const market = style === 'market';
+      const nx = Math.max(1, Math.round(r.w / (market ? 75 : 62)));
+      const ny = Math.max(1, Math.round(r.h / (market ? 48 : 54)));
       const cw = r.w / nx;
       const ch = r.h / ny;
       for (let a = 0; a < nx; a++) {
         for (let b = 0; b < ny; b++) {
           const cell: Rect = { x: r.x + a * cw + 4, y: r.y + b * ch + 4, w: cw - 8, h: ch - 8 };
-          if (rand() < 0.11) {
+          if (rand() < (market ? 0.22 : 0.11)) {
             if (!blockedBy(cell)) yards.push(cell);
             continue;
           }
-          const pad = range(rand, 3.5, 6.5);
+          const pad = range(rand, market ? 5 : 3.5, market ? 9 : 6.5);
           const w = cw - 2 * pad - range(rand, 0, cw * 0.12);
           const h = ch - 2 * pad - range(rand, 0, ch * 0.12);
           if (w < 22 || h < 20) continue;
           const rect: Rect = { x: r.x + a * cw + pad, y: r.y + b * ch + pad, w, h };
           if (blockedBy(rect) || unfit(rect)) continue;
-          made.push({ building: addBuilding(state, rect, 'old', { type: 'plain' }, rand, { nearStation: nearStation(rect) }), rect });
+          made.push({ building: addBuilding(state, rect, style, { type: 'plain' }, rand, { nearStation: nearStation(rect) }), rect });
           roofs.push(rect);
         }
       }
@@ -839,7 +845,7 @@ export function generateCity(spec: CitySpec): City {
       scatterTrees(r, Math.floor((r.w * r.h) / 520), [...roofs.map((q) => inflate(q, 3)), ...(court === null ? [] : [court])], rand, 3.4, 5.4, 0.75);
     }
     // 小院里的树
-    if (style === 'old') {
+    if (style === 'old' || style === 'market') {
       allYards.push(...yards);
       for (const y of yards) {
         if (rand() >= 0.7) continue;

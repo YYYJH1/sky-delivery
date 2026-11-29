@@ -15,4 +15,4 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   any: '顺路合并',
 };
 
-export const DISTRICT_NAMES: readonly string[] = ['老街', '写字楼区', '大学城'];
+export const DISTRICT_NAMES: readonly string[] = ['老街', '写字楼区', '大学城', '南岸街市'];

@@ -1,7 +1,7 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { FLEET_UPGRADES_V1, dronePrice, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, showKeyOf, stationBasePrice } from '../core/index.ts';
+import { DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, dronePrice, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
@@ -61,12 +61,12 @@ export function buildTag(state: SimState, candidates: readonly CandidateRoof[], 
   const money = state.campaign?.money ?? 0;
   const pad = kind === 'buildLandingPad';
   const count = pad ? landingPadCount(state) : regularStationCount(state);
-  const limit = pad ? landingPadLimit(state) : ECONOMY_V1.maxStations;
   const price = pad ? landingPadBasePrice(count) : stationBasePrice(count);
-  if (count >= limit) {
+  const eligible = pad ? candidates : candidates.filter((roof) => roof.reason !== 'stationLimit');
+  if (pad ? count >= landingPadLimit(state) : regularStationSlots(state) <= 0 || (candidates.length > 0 && eligible.length === 0)) {
     return { price, ok: false, dim: money < price, reason: pad ? 'landingPadLimit' : 'stationLimit' };
   }
-  const cheapest = candidates.reduce<CandidateRoof | null>((best, c) => (best === null || c.price < best.price ? c : best), null);
+  const cheapest = eligible.reduce<CandidateRoof | null>((best, c) => (best === null || c.price < best.price ? c : best), null);
   if (cheapest === null) {
     return { price, ok: false, dim: money < price, reason: 'roofTaken' };
   }
@@ -248,6 +248,7 @@ export interface OpenDistrictTag {
   readonly reason: CommandFailure | null;
   readonly command: Command;
   readonly startupBudget?: number;
+  readonly southMarketBudget?: number;
   readonly office?: OfficePreview;
 }
 
@@ -300,13 +301,17 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
   const out: OpenDistrictTag[] = [];
   campaign.districts.forEach((d, district) => {
     const key = showKeyOf(district);
-    if (d.open || key === null || !isUnlocked(state, key)) return;
+    const southMarket = district === DISTRICT_SOUTH_MARKET;
+    const shown = southMarket ? southMarketShown(state) : key !== null && isUnlocked(state, key);
+    if (d.open || !shown) return;
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
     const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
     const office = key === 'showOffice' && state.config.city !== 'waterTown' ? officePreview(state, district, quote.price) : undefined;
+    const southRoof = southMarket ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
-      ...(startupBudget === undefined ? {} : { startupBudget }), ...(office === undefined ? {} : { office }) });
+      ...(startupBudget === undefined ? {} : { startupBudget }), ...(office === undefined ? {} : { office }),
+      ...(Number.isFinite(southRoof) ? { southMarketBudget: quote.price + southRoof + OFFICE_STARTER_FLEET_PRICE } : {}) });
   });
   return out;
 }

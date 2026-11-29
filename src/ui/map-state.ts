@@ -3,6 +3,7 @@
 // 世界里的矩形是正的，转了角的画板和镜头的缩放平移在 src/render/camera.ts 里换算。
 import { MAP_V1 } from '../content/map_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
+import type { MapV1 } from '../content/table_types.ts';
 import { districtName } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { stationBayCap, mapForCity } from '../core/index.ts';
@@ -19,11 +20,19 @@ import { stationRoofRect } from '../render/scene.ts';
 import type { CandidateRoof } from './roofs.ts';
 import type { DistrictAnchor, StationAnchor } from './state.ts';
 
-/** 地图 v1 的三个片区外框，世界坐标。 */
-export const DISTRICT_RECTS: readonly Rect[] = MAP_V1.districts.map((d) => ({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 }));
+export interface MapLayout extends MapPlan {
+  readonly districts: readonly Rect[];
+}
 
-/** 整张地图的画板和城市要生成的范围。 */
-export const MAP_PLAN: MapPlan = planMapBoard(DISTRICT_RECTS);
+/** 按该城的全部片区建立画板，镜头之后只选实际显示的片区。 */
+export function mapLayoutFor(map: MapV1): MapLayout {
+  const districts = map.districts.map((d) => ({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 }));
+  return { ...planMapBoard(districts), districts };
+}
+
+/** 原城初始范围，也是三片区地图的默认画板。 */
+export const MAP_PLAN = mapLayoutFor(MAP_V1);
+export const DISTRICT_RECTS = MAP_PLAN.districts;
 
 /** 窗口的大小和设备像素比，界面物件的缩放。 */
 export interface WindowGeometry {
@@ -43,15 +52,13 @@ export function insetsFor(uiScale: number): Insets {
 /** 镜头要框住哪几个片区：下标是片区序号，真表示框住。cameraFor 和 contentFor 不给时三个片区都框。 */
 export type Framed = readonly boolean[];
 
-const ALL_FRAMED: Framed = DISTRICT_RECTS.map(() => true);
-
 /**
  * 已经显示的片区就是镜头要框住的片区：淡画的和开通的算，还没显示的不算。
  * 一个都没有显示时（不该出现）框第一个片区，镜头不会没有东西可框。
  */
-export function framedOf(modes: readonly DistrictMode[]): Framed {
-  const framed = DISTRICT_RECTS.map((_, i) => modes[i] !== undefined && modes[i] !== 'hidden');
-  return framed.some((f) => f) ? framed : DISTRICT_RECTS.map((_, i) => i === 0);
+export function framedOf(modes: readonly DistrictMode[], layout: MapLayout = MAP_PLAN): Framed {
+  const framed = layout.districts.map((_, i) => modes[i] !== undefined && modes[i] !== 'hidden');
+  return framed.some((f) => f) ? framed : layout.districts.map((_, i) => i === 0);
 }
 
 /** 两组框住的片区是不是同一组。 */
@@ -61,11 +68,11 @@ export function sameFramed(a: Framed, b: Framed): boolean {
 
 /**
  * 镜头要放进窗口的范围，画板坐标：框住的片区的外框加四周的留白（mapRegion），转 7° 之后取外接框。
- * 三个片区都框住时就是整块画板。
+ * 所有片区都框住时就是整块画板。
  */
-export function contentFor(framed: Framed = ALL_FRAMED): Rect {
-  const picked = DISTRICT_RECTS.filter((_, i) => framed[i] === true);
-  return MAP_PLAN.board.boundsOf(mapRegion(picked.length > 0 ? picked : DISTRICT_RECTS));
+export function contentFor(framed?: Framed, layout: MapLayout = MAP_PLAN): Rect {
+  const picked = framed === undefined ? layout.districts : layout.districts.filter((_, i) => framed[i] === true);
+  return layout.board.boundsOf(mapRegion(picked.length > 0 ? picked : layout.districts));
 }
 
 /** 调度台收起时占着窗口右边多宽，按 1920×1080 的尺寸写：白板 200 加右边距 24，再留 12 的空。 */
@@ -80,8 +87,8 @@ export const SIDE_MARGIN = 24;
  * 框住的片区宽，右边会压到调度台下面去（店名和街区被盖住）时，让出调度台的位置：地图放进左边 SIDE_MARGIN 和调度台之间，
  * 缩放小一点，往左挪一点。只有老街，或者三个片区都在（窗口里左右本来就空着）时不用让。
  */
-export function cameraFor(view: WindowGeometry, framed: Framed = ALL_FRAMED): Camera {
-  const content = contentFor(framed);
+export function cameraFor(view: WindowGeometry, framed?: Framed, layout: MapLayout = MAP_PLAN): Camera {
+  const content = contentFor(framed, layout);
   const insets = insetsFor(view.uiScale);
   const cap = MAX_ZOOM * view.uiScale;
   const whole = fitCamera(content, view.width, view.height, insets, view.dpr, cap);

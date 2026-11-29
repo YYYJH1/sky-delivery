@@ -3,7 +3,7 @@
 import type { MapV1 } from './table_types.ts';
 
 export const MAP_V1: MapV1 = {
-  version: 13,
+  version: 14,
   mapSeed: 17,
   width: 2400,
   height: 1800,
@@ -114,5 +114,38 @@ export const MAP_V1: MapV1 = {
     { x: 1750, y: 1010 },
     { x: 2100, y: 1060 },
     { x: 2400, y: 1030 },
+  ],
+};
+
+export const ORIGINAL_MAP: MapV1 = {
+  ...MAP_V1,
+  height: 2080,
+  districts: [
+    ...MAP_V1.districts,
+    { id: 'southMarket', x0: 100, x1: 830, y0: 1160, y1: 2000 },
+  ],
+  shops: [
+    ...MAP_V1.shops,
+    { nameIndex: 28, x: 275, y: 1270, district: 3, rank: 29, opensAtStar: 1 },
+    { nameIndex: 29, x: 470, y: 1440, district: 3, rank: 30, opensAtStar: 1 },
+    { nameIndex: 30, x: 645, y: 1540, district: 3, rank: 31, opensAtStar: 2 },
+    { nameIndex: 31, x: 445, y: 1830, district: 3, rank: 32, opensAtStar: 3 },
+  ],
+  buildings: [
+    ...MAP_V1.buildings,
+    { x: 170, y: 1220, district: 3, kind: 'residence' },
+    { x: 410, y: 1215, district: 3, kind: 'residence' },
+    { x: 680, y: 1270, district: 3, kind: 'residence' },
+    { x: 225, y: 1475, district: 3, kind: 'residence' },
+    { x: 420, y: 1585, district: 3, kind: 'residence' },
+    { x: 760, y: 1480, district: 3, kind: 'residence' },
+    { x: 220, y: 1750, district: 3, kind: 'residence' },
+    { x: 700, y: 1915, district: 3, kind: 'residence' },
+  ],
+  roofs: [
+    ...MAP_V1.roofs,
+    { x: 395, y: 1345, district: 3, size: 'small', priceCoef: 0.77, opening: false },
+    { x: 635, y: 1720, district: 3, size: 'medium', priceCoef: 0.94, opening: false },
+    { x: 430, y: 1920, district: 3, size: 'large', priceCoef: 1.1, opening: false },
   ],
 };

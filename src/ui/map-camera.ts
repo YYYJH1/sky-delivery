@@ -5,8 +5,8 @@ import { CAMERA_MOVE_MS, cameraMoveAt } from '../render/camera.ts';
 import type { Camera, CameraMove } from '../render/camera.ts';
 import type { DistrictMode } from '../render/districts.ts';
 import type { Rect } from '../render/geometry.ts';
-import { cameraFor, contentFor, framedOf, sameFramed } from './map-state.ts';
-import type { Framed, WindowGeometry } from './map-state.ts';
+import { MAP_PLAN, cameraFor, contentFor, framedOf, sameFramed } from './map-state.ts';
+import type { Framed, MapLayout, WindowGeometry } from './map-state.ts';
 
 /** 一帧里镜头的情况。 */
 export interface CameraStep {
@@ -23,17 +23,22 @@ export interface CameraStep {
 }
 
 export class CameraDirector {
+  private readonly layout: MapLayout;
   private view: WindowGeometry;
+  private shown: Framed;
+  private focus: number | null = null;
   private framed: Framed;
   private cam: Camera;
   private region: Rect;
   private move: CameraMove | null = null;
 
-  constructor(view: WindowGeometry, modes: readonly DistrictMode[]) {
+  constructor(view: WindowGeometry, modes: readonly DistrictMode[], layout: MapLayout = MAP_PLAN) {
+    this.layout = layout;
     this.view = view;
-    this.framed = framedOf(modes);
-    this.cam = cameraFor(view, this.framed);
-    this.region = contentFor(this.framed);
+    this.shown = framedOf(modes, layout);
+    this.framed = this.shown;
+    this.cam = cameraFor(view, this.framed, layout);
+    this.region = contentFor(this.framed, layout);
   }
 
   get camera(): Camera {
@@ -42,6 +47,14 @@ export class CameraDirector {
 
   get content(): Rect {
     return this.region;
+  }
+
+  get focusedDistrict(): number | null {
+    return this.focus;
+  }
+
+  focusDistrict(district: number | null): void {
+    if (district === null || this.shown[district] === true) this.focus = district;
   }
 
   /** 镜头正在挪向新的外框。 */
@@ -66,8 +79,8 @@ export class CameraDirector {
   resize(view: WindowGeometry): void {
     this.view = view;
     this.move = null;
-    this.cam = cameraFor(view, this.framed);
-    this.region = contentFor(this.framed);
+    this.cam = cameraFor(view, this.framed, this.layout);
+    this.region = contentFor(this.framed, this.layout);
   }
 
   /**
@@ -76,11 +89,14 @@ export class CameraDirector {
    */
   update(modes: readonly DistrictMode[], nowMs: number): CameraStep {
     let started: Camera | null = null;
-    const next = framedOf(modes);
+    const shown = framedOf(modes, this.layout);
+    if (this.focus !== null && (shown[this.focus] !== true || shown.some((item, i) => item && !this.shown[i]))) this.focus = null;
+    this.shown = shown;
+    const next = this.focus === null ? shown : shown.map((_, i) => i === this.focus);
     if (!sameFramed(next, this.framed)) {
       this.framed = next;
-      this.region = contentFor(next);
-      const to = cameraFor(this.view, next);
+      this.region = contentFor(next, this.layout);
+      const to = cameraFor(this.view, next, this.layout);
       this.move = { from: this.cam, to, startMs: nowMs, durationMs: CAMERA_MOVE_MS };
       started = to;
     }

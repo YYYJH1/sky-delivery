@@ -3,7 +3,7 @@
 // 编号在各片区内从 1 或 A 开始。订单悬停时写成「{片区} {楼名}」，例如「老街 7 号院」。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
-import { MAP_V1 } from '../content/map_v1.ts';
+import { ORIGINAL_MAP } from '../content/map_v1.ts';
 import type { BuildingKind } from '../content/table_types.ts';
 import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
@@ -58,10 +58,10 @@ export function buildingNames(buildings: readonly BuildingSpec[]): string[] {
 }
 
 /** 地图 v1 里每栋楼的楼名，下标与 world.buildings 相同。 */
-export const MAP_BUILDING_NAMES: readonly string[] = buildingNames(MAP_V1.buildings);
+export const MAP_BUILDING_NAMES: readonly string[] = buildingNames(ORIGINAL_MAP.buildings);
 
 /** 地图 v1 里每栋楼带片区的写法，订单悬停用。 */
-export const MAP_BUILDING_PLACES: readonly string[] = MAP_V1.buildings.map((b, i) =>
+export const MAP_BUILDING_PLACES: readonly string[] = ORIGINAL_MAP.buildings.map((b, i) =>
   placeName(b.district, MAP_BUILDING_NAMES[i] as string),
 );
 
@@ -76,13 +76,14 @@ export function placeOfBuilding(building: number, city?: CityId): string {
 }
 
 /** 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。 */
-export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true }, nowSteps: number, city?: CityId): string {
+export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true; readonly southMarketFair?: true }, nowSteps: number, city?: CityId): string {
   const places = city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES;
   const place = places[order.building];
   const shop = SHOPS[order.merchant];
   if (place === undefined || shop === undefined) throw new RangeError(`ui: order points at an unknown shop or building (${String(order.merchant)}, ${String(order.building)})`);
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
   const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
+  if (order.southMarketFair === true) return fmt(STR.business.orderHover, { line: STR.southFair.order, order: text });
   if (order.regular === true) return fmt(STR.cityLife.regularTag, { order: text });
   const line = order.line === undefined ? undefined : STR.business.lines[order.line];
   return line === undefined ? text : fmt(STR.business.orderHover, { line, order: text });

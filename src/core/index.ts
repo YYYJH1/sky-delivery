@@ -15,7 +15,7 @@ export { addOrder, orderById } from './systems/orders.ts';
 export { creditOrder, deliverOrder, settlement } from './systems/settlement.ts';
 export { createBusinessRng, createRng, nextFloat, nextInt, nextRange, poisson } from './rng.ts';
 export type { RngState } from './rng.ts';
-export { buildWorld, planStations } from './world.ts';
+export { DISTRICT_SOUTH_MARKET, buildWorld, planStations } from './world.ts';
 export { buildRound, canPool, dispatchRound, dispatchable, planRound, previewDispatch, recordEarlyDispatches, roundSequence, ruleIds } from './dispatch/index.ts';
 export type {
   Assignment,
@@ -51,7 +51,7 @@ export { CONTENT_VERSION } from '../content/version.ts';
 export { FORECAST_V1 } from '../content/forecast_v1.ts';
 export { FLEET_UPGRADES_V1 } from '../content/fleet_upgrades_v1.ts';
 export { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
-export { isLandingPad, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, regularStationCount, stationBayCap } from './campaign/landing-pads.ts';
+export { isLandingPad, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, regularStationCount, regularStationSlots, stationBayCap } from './campaign/landing-pads.ts';
 export { EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../content/postgame_upgrades_v1.ts';
 export { extensionRoof, nearbyRoof, roofExtensionPrice } from './campaign/roof-extensions.ts';
 export { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE } from '../content/business_v1.ts';
@@ -61,7 +61,9 @@ export type { CityId } from '../content/cities_v1.ts';
 export { isCityId, mapForCity } from './cities.ts';
 export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, createBusinessState, largeOrderDispatchDay, largeOrderExpiresDay } from './campaign/business.ts';
 export type { BusinessSchedule } from './campaign/business.ts';
-export { buildCampaignWorld, refreshShops } from './campaign/map.ts';
+export { SOUTH_MARKET_FAIR, southMarketFairNextDay, southMarketFairOffer } from './campaign/south-market-fair.ts';
+export type { SouthMarketFair, SouthMarketFairSlot } from './types.ts';
+export { buildCampaignWorld, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
 export { campaignArrivals, districtLambda } from './campaign/arrivals.ts';
 export { currentOpeningMultiplier, districtOpenDay, officePreparationUntilDay, openingMultiplier, openingPhase } from './campaign/opening.ts';
 export type { OpeningPhase } from './campaign/opening.ts';

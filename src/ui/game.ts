@@ -8,7 +8,7 @@ import { createBrowserAudio } from '../audio/index.ts';
 import type { Attached, BrowserEnv, RoofForecastHandle, SaveReport } from '../app/index.ts';
 import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { BREAKFAST_LINE, DAY_STEPS, GROUP_MEAL_LINE, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
@@ -68,6 +68,7 @@ import {
   forecastSheet,
   importOpen,
   mapFailed,
+  mapFocus,
   menuOpen,
   miniWindowAvailable,
   noteDistrict,
@@ -81,6 +82,7 @@ import {
   run,
   selected,
   soundOn,
+  southFairOpen,
   summaryPhase,
   toast,
   tooltip,
@@ -486,8 +488,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (d === null) return;
     if (district !== null) {
       const office = kind === 'buildStation' && district === 1 && d.officeSetup?.kind === 'roof';
+      const market = kind === 'buildStation' && district === DISTRICT_SOUTH_MARKET && d.southMarketSetup !== null;
       const campus = kind === 'buildLandingPad' && d.note.campusFleet?.action?.kind === 'roof';
-      if (d.note.district !== district || (!office && !campus)) return;
+      if (d.note.district !== district || (!office && !market && !campus)) return;
     }
     if (kind === 'extendStation') {
       if (!d.stations.find((station) => station.id === selected.peek())?.extensionCandidates?.length) return;
@@ -511,6 +514,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     procurementOpen.value = false;
     dispatcherOpen.value = false;
     operatingWeekOpen.value = false;
+    southFairOpen.value = false;
+    if (d.southMarketShown && kind === 'buildStation') actions.focusMapDistrict(district);
     updateRoofLabels();
   };
 
@@ -533,6 +538,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       procurementOpen.value = false;
       dispatcherOpen.value = false;
       operatingWeekOpen.value = false;
+      southFairOpen.value = false;
       cancelBuild();
     }
   };
@@ -545,6 +551,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     procurementOpen.value = false;
     dispatcherOpen.value = false;
     operatingWeekOpen.value = false;
+    southFairOpen.value = false;
     cancelBuild();
   }
 
@@ -561,6 +568,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       businessOpen.value = false;
       dispatcherOpen.value = false;
       operatingWeekOpen.value = false;
+      southFairOpen.value = false;
       cancelBuild();
     }
   };
@@ -583,6 +591,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       procurementOpen.value = false;
       dispatcherOpen.value = false;
       operatingWeekOpen.value = false;
+      southFairOpen.value = false;
       cancelBuild();
     }
     refreshUi();
@@ -596,6 +605,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       businessOpen.value = false;
       procurementOpen.value = false;
       operatingWeekOpen.value = false;
+      southFairOpen.value = false;
       cancelBuild();
     }
   };
@@ -614,6 +624,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     businessOpen.value = false;
     procurementOpen.value = false;
     dispatcherOpen.value = false;
+    southFairOpen.value = false;
     cancelBuild();
   };
 
@@ -623,6 +634,23 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   actions.runOperatingWeek = (command) => {
     if (operatingWeekOpen.peek() && execute(command).ok) refreshUi();
+  };
+
+  actions.clickSouthFair = () => {
+    if (challenge !== null || uiData.peek()?.southFair == null) return;
+    southFairOpen.value = !southFairOpen.peek();
+    if (!southFairOpen.peek()) return;
+    serviceOpen.value = false;
+    upgradesOpen.value = false;
+    businessOpen.value = false;
+    procurementOpen.value = false;
+    dispatcherOpen.value = false;
+    operatingWeekOpen.value = false;
+    cancelBuild();
+  };
+
+  actions.bookSouthFair = (command) => {
+    if (southFairOpen.peek() && execute(command).ok) refreshUi();
   };
 
   actions.runNeighborhood = (command) => {
@@ -1028,10 +1056,16 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickOpenDistrict = (district) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
-      if (city === 'original' && district === 1) noteDistrict.value = district;
+      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET)) noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
     }
+  };
+
+  actions.focusMapDistrict = (district) => {
+    if (challenge !== null || uiData.peek()?.southMarketShown !== true) return;
+    mapView.focusDistrict(district);
+    mapFocus.value = mapView.focusedDistrict();
   };
 
   function officeRoofs(data: UiData | null) {
@@ -1219,6 +1253,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const candidates = preview ? officeRoofs(data) : activeBuildCandidates();
     const officeTag = preview ? data?.openTags.find((tag) => tag.office !== undefined) : undefined;
     const officeBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
+    const southBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === DISTRICT_SOUTH_MARKET;
     const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
@@ -1233,6 +1268,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
           lines.splice(1, 0, fmt(STR.hud.office.previewTotal, { price: officeTag.price + c.price + OFFICE_STARTER_FLEET_PRICE }));
         } else if (officeBuild) {
           lines.splice(1, 0, fmt(STR.hud.office.buildTotal, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
+        } else if (southBuild) {
+          lines.splice(1, 0, fmt(STR.southMarket.roofBudget, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
         }
         if (stage?.id === 'water-market') {
           lines.splice(1, 0, fmt(STR.challenge.padFleet, { count: affordablePadFleet(c, game.campaign?.money ?? 0) }));
@@ -1319,6 +1356,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const modes = districtModes(game);
     // 镜头先挪到这一帧的位置：点选、悬停和界面物件的位置都按这一帧的镜头算，挪动期间也不停在旧位置
     if (mapView.moveCamera(modes)) syncAnchors();
+    const focused = mapView.focusedDistrict();
+    if (mapFocus.peek() !== focused) mapFocus.value = focused;
     const alpha = loop.alpha();
     const nowSteps = challenge?.phase() === 'setup' ? challenge.definition.previewStep : Math.max(0, game.step - 1) + alpha;
     const building = buildMode.peek();
@@ -1416,10 +1455,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
       if (command === null) return;
       const result = execute(command);
       if (result.ok) {
-        const office = type === 'buildStation' && buildDistrict.peek() === 1;
+        const scoped = type === 'buildStation' && buildDistrict.peek() !== null;
         cancelBuild();
         selected.value = result.id; // 小卡在下一次算界面数据时出现，不为这一次点击多算一次
-        if (office) refreshUi();
+        if (scoped) refreshUi();
       }
     } else if (hit.kind === 'station') {
       selectStation(selected.peek() === hit.id ? null : hit.id);
@@ -1452,6 +1491,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     else if (serviceOpen.peek()) actions.clickService();
     else if (dispatcherOpen.peek()) actions.clickDispatcher();
     else if (operatingWeekOpen.peek()) actions.clickOperatingWeek();
+    else if (southFairOpen.peek()) actions.clickSouthFair();
     else if (boardOpen.peek()) actions.clickBoard();
     else if (selected.peek() !== null) actions.closeStation();
   }

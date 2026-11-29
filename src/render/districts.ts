@@ -1,4 +1,4 @@
-// 片区：城市生成器给整张地图铺满街区和屋顶，这里把它们分给三个片区，每个片区烘焙成自己的一层。
+// 片区：城市生成器给整张地图铺满街区和屋顶，这里把它们归给相应的片区，每个片区烘焙成自己的一层。
 // 还没显示的片区这一层不显示（只露纸色），显示了还没开通的淡画，开通了正常画，状态变了只是换一层的透明度，不用重新烘焙。
 // 纯函数，不碰 DOM 和 Pixi。
 import type { Block, City, Label } from './city-types.ts';
@@ -61,28 +61,32 @@ export interface Membership {
 }
 
 export function assignDistricts(city: City, districts: readonly Rect[], margin = DISTRICT_MARGIN): Membership {
+  const addition = city.appendedDistrict;
+  const baseDistricts = addition === undefined ? districts : districts.slice(0, addition.district);
+  const addedDistrict = addition?.district ?? -1;
+  const lastBaseBlock = addition?.blockStart ?? city.blocks.length;
   const blocks = new Int8Array(city.blocks.length);
   city.blocks.forEach((b, i) => {
-    blocks[i] = districtOfPoint(districts, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2, margin);
+    blocks[i] = i < lastBaseBlock ? districtOfPoint(baseDistricts, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2, margin) : addedDistrict;
   });
   /** 点所在的街区属于哪个片区。不在任何街区里（压在街上的零星东西）时按离片区的远近定。 */
   const byBlock = (x: number, y: number): number => {
-    for (let i = 0; i < city.blocks.length; i++) {
+    for (let i = 0; i < lastBaseBlock; i++) {
       if (contains((city.blocks[i] as Block).rect, x, y)) return blocks[i] as number;
     }
-    return districtOfPoint(districts, x, y, margin);
+    return districtOfPoint(baseDistricts, x, y, margin);
   };
   const buildings = new Int8Array(city.buildings.length);
   city.buildings.forEach((b, i) => {
-    buildings[i] = byBlock(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
+    buildings[i] = addition !== undefined && i >= addition.buildingStart ? addedDistrict : byBlock(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
   });
   const trees = new Int8Array(city.trees.length);
   city.trees.forEach((t, i) => {
-    trees[i] = byBlock(t.x, t.y);
+    trees[i] = addition !== undefined && i >= addition.treeStart ? addedDistrict : byBlock(t.x, t.y);
   });
   const yards = new Int8Array(city.yards.length);
   city.yards.forEach((y, i) => {
-    yards[i] = byBlock(y.x + y.w / 2, y.y + y.h / 2);
+    yards[i] = addition !== undefined && i >= addition.yardStart ? addedDistrict : byBlock(y.x + y.w / 2, y.y + y.h / 2);
   });
   return { blocks, buildings, trees, yards };
 }
@@ -114,7 +118,7 @@ export function riverCity(city: City): City {
   return { ...city, blocks: [], buildings: [], trees: [], yards: [], labels: [] };
 }
 
-/** 一个片区的两个事实：显示了没有，开通了没有。写字楼区要等老街到过三星才显示，大学城要等写字楼区到过三星。 */
+/** 一个片区是否已经显示，是否开通。 */
 export interface DistrictFacts {
   readonly shown: boolean;
   readonly open: boolean;

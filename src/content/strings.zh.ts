@@ -82,9 +82,9 @@ export function fmt<S extends string>(template: S, ...args: FmtArgs<S>): string 
 
 // ---- 名称：片区、高峰、站 ----
 
-/** 三个片区的名称，下标是核心里的片区序号。 */
-export const DISTRICTS = ['老街', '写字楼区', '大学城'] as const;
-export type DistrictIndex = 0 | 1 | 2;
+/** 各片区的名称，下标是核心里的片区序号。 */
+export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市'] as const;
+export type DistrictIndex = 0 | 1 | 2 | 3;
 
 export function districtName(index: DistrictIndex, city?: CityId): string {
   if (index === 1 && city === 'waterTown') return STR.city.waterMarket;
@@ -162,6 +162,32 @@ export const STR = {
     marketPrio: '开通渡口集市后解锁',
     marketRoundtrip: '渡口集市达到三星后解锁',
     marketTea: '渡口集市达到二星后开放',
+  },
+  southMarket: {
+    brief: '南边还有一片街市。开通后午后订单会变多，晚饭前后最忙。',
+    preview: '午后开始忙起来，晚饭前后最忙。街市订单优先从本区店铺取餐。',
+    budget: '开通、建站并配两架无人机共 ¥{price} 起',
+    buildBudget: '本区建站并配两架 ¥{price} 起',
+    roofBudget: '这个屋顶建站并配两架 ¥{price}',
+    chooseRoof: '查看南岸屋顶',
+    focus: '查看本区',
+    overview: '全城总览',
+  },
+  southFair: {
+    title: '南岸赶集',
+    entry: '赶集活动',
+    resultEntry: '赶集结果',
+    brief: '集市点心分三批送往南岸各处。准时送到 {need}/{total} 份，额外奖励 ¥{bonus}。',
+    offer: '第 {day} 天 · {shop}',
+    early: '{time} 出餐',
+    late: '{time} 出餐',
+    timing: '早档接在午高峰后。晚档可能遇上下午茶，按机队空闲时段选。',
+    scheduled: '第 {day} 天 {time} · {shop}出餐',
+    active: '已出餐 {sent}/{total} 份，活动结束后自动结算。',
+    result: '第 {day} 天赶集结算　准时 {onTime}/{total} 份　奖励 ¥{bonus}',
+    mark: '南岸赶集 · {time}',
+    availableAgain: '最早第 {day} 天再出餐。',
+    order: '赶集活动订单',
   },
   dispatchPlan: {
     title: '分时调度',
@@ -1004,6 +1030,7 @@ export const STR = {
     weekSupportInvalid: '请选择外区营业站和该站已有的无人机',
     weekMealLocked: '这天的团餐已经开始备发',
     weekMealInvalid: '无法采用这个出餐批次',
+    southMarketFairUnavailable: '这场赶集活动已报名，或暂未开放',
     // 点了一张已经派出、或者已经点过的订单
     orderNotWaiting: '订单已在配送或已排在最前',
     // 起降口已经是最高级
@@ -1170,7 +1197,7 @@ export interface ShopText {
 }
 
 /**
- * 地图上 28 家店的店名和菜名，下标是店的序号：0 到 13 老街，14 到 19 写字楼区，20 到 27 大学城。
+ * 店名下标为地图店铺编号。南岸街市店铺从 28 号开始。
  * 店名用常见的家庭小店式命名，不用现实中的连锁品牌名。
  */
 const SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
@@ -1205,6 +1232,10 @@ const SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '老贺馄饨', dish: '鲜肉小馄饨', district: 2 },
   { name: '小夏冰粉', dish: '红糖冰粉', district: 2 },
   { name: '阿强夜宵', dish: '腊肠炒饭', district: 2 },
+  { name: '南岸饼铺', dish: '葱花煎饼', district: 3 },
+  { name: '树荫茶摊', dish: '桂花凉茶', district: 3 },
+  { name: '桥南烤串', dish: '孜然羊肉串', district: 3 },
+  { name: '堤边盖饭', dish: '茄汁鸡丁饭', district: 3 },
 ];
 
 export const SHOPS: readonly ShopText[] = SHOP_TEXT.map((shop, id) => {

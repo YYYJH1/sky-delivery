@@ -6,27 +6,25 @@
 // 地图的画面状态跟着游戏内的时刻走：每帧按画面时刻算出这一刻是白天、傍晚、夜间，还是两种之间的渐变（render/daynight.ts），交给渲染器。
 // 下一种状态在要用之前就一层一层提前烘焙好，烘焙放在空闲的帧里：窗口大小在变和镜头在挪的时候不烘焙。
 // 网址里的 look= 是调试参数，给了就固定用那一种，不随时刻变。
-import { mapForCity } from '../core/index.ts';
+import { DAY_STEPS, activeBusinessEvent, mapForCity } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { SHOPS, districtName } from '../content/strings.zh.ts';
-import { activeBusinessEvent } from '../core/index.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import type { Camera } from '../render/camera.ts';
-import { generateCity } from '../render/city.ts';
 import type { City, StationRoof } from '../render/city-types.ts';
 import type { DistrictMode } from '../render/districts.ts';
 import { lookAtStep, looksWithin } from '../render/daynight.ts';
 import type { Look } from '../render/look.ts';
 import { MapRenderer } from '../render/map-renderer.ts';
 import type { RenderFrame, RenderStats } from '../render/map-renderer.ts';
-import { HELIPAD_NEAR, citySpecFromMap } from '../render/map-spec.ts';
+import { HELIPAD_NEAR, generateMapCity } from '../render/map-spec.ts';
 import { roofsByIndex } from '../render/scene.ts';
 import type { TicketPoint } from '../render/scene.ts';
 import type { Board } from '../render/geometry.ts';
 import type { Surface } from './map-hit.ts';
 import { parseGameParams } from './debug-params.ts';
 import { CameraDirector } from './map-camera.ts';
-import { DISTRICT_RECTS, MAP_PLAN, bayLimitOf, roofIndexOfStation, shopIsOpen } from './map-state.ts';
+import { bayLimitOf, mapLayoutFor, roofIndexOfStation, shopIsOpen } from './map-state.ts';
 import type { WindowGeometry } from './map-state.ts';
 
 /** 窗口大小定下来之后过多久重新烘焙静态层，毫秒。窗口大小变化的过程中不烘焙。 */
@@ -52,6 +50,9 @@ export interface MapView {
   surface(): Surface;
   /** 镜头正在挪向新的外框。 */
   moving(): boolean;
+  /** 单看已显示的片区，传 null 返回全城总览。 */
+  focusDistrict(district: number | null): void;
+  focusedDistrict(): number | null;
   /** 票杆上等待中的小票在画板上的位置，上一帧画出来的。不画地图时为空。 */
   ticketPoints(): readonly TicketPoint[];
   /** 店名在画板上的框，上一帧画出来的，调试用。不画地图时为空。 */
@@ -129,9 +130,10 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
   const startLook = pinned ?? (opts.step === undefined ? opts.look : lookAtStep(opts.step).from);
   const t0 = performance.now();
   const map = mapForCity(opts.city);
-  const city = generateCity(citySpecFromMap(map, MAP_PLAN.region, opts.city === 'waterTown' ? undefined : HELIPAD_NEAR));
+  const layout = mapLayoutFor(map);
+  const city = generateMapCity(map, layout.region, opts.city === 'waterTown' ? undefined : HELIPAD_NEAR);
   const t1 = performance.now();
-  const director = new CameraDirector(opts.view, opts.modes);
+  const director = new CameraDirector(opts.view, opts.modes, layout);
   let renderer: MapRenderer | null = null;
   if (canDraw) {
     try {
@@ -141,10 +143,10 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
         height: opts.view.height,
         resolution: opts.view.dpr,
         city,
-        board: MAP_PLAN.board,
+        board: layout.board,
         camera: director.camera,
         content: director.content,
-        layout: { kind: 'districts', districts: DISTRICT_RECTS },
+        layout: { kind: 'districts', districts: layout.districts },
         look: startLook,
         fonts: { serif: 'SkySerif', hand: 'SkyHand' },
         sansFont: 'SkySans',
@@ -171,13 +173,15 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
 
   const view: MapView = {
     city,
-    board: MAP_PLAN.board,
+    board: layout.board,
     roofs: roofsByIndex(city),
     boot: { cityMs: t1 - t0, createMs: t2 - t1 },
     drawn: renderer !== null,
     camera: () => director.camera,
-    surface: () => ({ board: MAP_PLAN.board, camera: director.camera }),
+    surface: () => ({ board: layout.board, camera: director.camera }),
     moving: () => director.moving,
+    focusDistrict: (district) => director.focusDistrict(district),
+    focusedDistrict: () => director.focusedDistrict,
     ticketPoints: () => renderer?.ticketPoints ?? [],
     nameBoxes: () => renderer?.nameBoxes ?? [],
     clerkBoxes: () => renderer?.clerkBoxes ?? [],
@@ -209,12 +213,14 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
     draw(frame) {
       if (renderer === null) return;
       const rainy = activeBusinessEvent(frame.state)?.kind === 'rain';
-      const blend = lookAtStep(frame.nowSteps, pinned ?? (rainy ? 'rain' : null));
+      // 新的一天直接切回白天。停在 9:30 时不沿用飞机插值取到的昨夜最后一帧。
+      const lookStep = frame.state.step % DAY_STEPS === 0 ? Math.max(frame.state.step, frame.nowSteps) : frame.nowSteps;
+      const blend = lookAtStep(lookStep, pinned ?? (rainy ? 'rain' : null));
       renderer.setBlend(blend);
       // 空闲的帧里把接下来要用的状态提前烘焙好：渐变进行中、窗口大小在变（倍率马上要变）和镜头在挪的时候不烘焙，免得卡在渐变的画面上
       if (blend.mix === 0 && timer === null && !director.moving) {
         const ahead = activeBusinessEvent(frame.state, frame.state.step + PREBAKE_AHEAD_STEPS)?.kind === 'rain';
-        renderer.warmAhead(ahead && pinned === null ? ['rain'] : looksWithin(frame.nowSteps, PREBAKE_AHEAD_STEPS, pinned));
+        renderer.warmAhead(ahead && pinned === null ? ['rain'] : looksWithin(lookStep, PREBAKE_AHEAD_STEPS, pinned));
       }
       renderer.update(frame);
       renderer.render();

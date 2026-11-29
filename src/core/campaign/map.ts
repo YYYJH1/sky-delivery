@@ -1,17 +1,19 @@
 // 经营模式的地图：由内容表 map_v1 做成核心用的 World，以及开店之后重算抽店的累计权重。
-import { mapForCity } from '../cities.ts';
+import { mapForCity, startingMapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
+import { SOUTH_MARKET_LOCAL_BONUS } from '../../content/districts_v1.ts';
+import { CONTENT_VERSION } from '../../content/version.ts';
 import { detExp, detLn } from '../detmath.ts';
 import { Hasher } from '../hash.ts';
 import type { Building, Merchant, SimState, World } from '../types.ts';
-import { DISTANCE_SCALE, HEAT_EXPONENT, SAME_DISTRICT_BONUS, dist } from '../world.ts';
+import { DISTANCE_SCALE, DISTRICT_SOUTH_MARKET, HEAT_EXPONENT, SAME_DISTRICT_BONUS, dist } from '../world.ts';
 
 /**
  * 地图 v1 的 World：28 家店、42 栋楼、三个片区的范围。店的热度权重与沙盒相同，按热度名次算。
  * 抽店的累计权重随开张的店变化，放在 state.campaign.cumWeights 里，所以这里的 cumWeights 是空的。
  */
-export function buildCampaignWorld(city?: CityId): World {
-  const map = mapForCity(city);
+export function buildCampaignWorld(city?: CityId, expanded = false): World {
+  const map = expanded ? mapForCity(city) : startingMapForCity(city);
   const merchants: Merchant[] = map.shops.map((s) => ({
     x: s.x,
     y: s.y,
@@ -41,6 +43,23 @@ export function buildCampaignWorld(city?: CityId): World {
   return world;
 }
 
+export function southMarketShown(state: SimState): boolean {
+  return state.config.city !== 'waterTown' && state.campaign?.ending != null && state.campaign.districts[DISTRICT_SOUTH_MARKET] !== undefined;
+}
+
+/** 结局后扩展原地图，旧店、楼、屋顶和订单依然使用原来的编号。 */
+export function expandSouthMarket(state: SimState): boolean {
+  const campaign = state.campaign;
+  if (campaign?.ending == null || state.config.city === 'waterTown' || southMarketShown(state)) return false;
+  state.world = buildCampaignWorld(state.config.city, true);
+  campaign.districts.push({ open: false, star: 1 });
+  campaign.rating.push({ misses: 0, noUpgrade: 0 });
+  campaign.roofStation.push(...Array.from({ length: mapForCity(state.config.city).roofs.length - campaign.roofStation.length }, () => -1));
+  campaign.contentVersion = CONTENT_VERSION;
+  refreshShops(state);
+  return true;
+}
+
 function digestCampaignWorld(world: World, version: number, city?: CityId): string {
   const h = new Hasher();
   h.str('campaign');
@@ -67,7 +86,7 @@ function digestCampaignWorld(world: World, version: number, city?: CityId): stri
  * 按片区的开通情况和星级重算哪些店已开张，以及每栋楼对各店的累计抽取权重。
  * 店开张的条件：片区已开通，并且片区的星级不低于这家店的开张星级（地图 v1 的 opensAtStar）。
  * 开张之后不会关：片区掉星时已经开张的店照常营业。
- * 权重与沙盒相同：热度权重 × exp(-距离 / 700) × （同片区加倍），没开张的店权重为 0。
+ * 权重为热度 × exp(-距离 / 700) × 同片区加权。南岸楼宇更常向本街市下单，其他片区沿用原权重。
  * 开通片区时调用，日结让片区升星、新店开张时也调用。
  */
 export function refreshShops(state: SimState): void {
@@ -75,15 +94,16 @@ export function refreshShops(state: SimState): void {
   if (campaign === null) throw new Error('refreshShops is only for the campaign mode');
   const { merchants, buildings } = state.world;
   const before = campaign.shopOpen;
-  campaign.shopOpen = mapForCity(state.config.city).shops.map((shop, i) => {
+  campaign.shopOpen = mapForCity(state.config.city).shops.slice(0, merchants.length).map((shop, i) => {
     const district = campaign.districts[shop.district];
     return before[i] === true || (district !== undefined && district.open && district.star >= shop.opensAtStar);
   });
   campaign.cumWeights = buildings.map((b) => {
     let total = 0;
+    const localBonus = b.district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_LOCAL_BONUS : SAME_DISTRICT_BONUS;
     return merchants.map((s, i) => {
       if (campaign.shopOpen[i]) {
-        const bonus = s.district === b.district ? SAME_DISTRICT_BONUS : 1;
+        const bonus = s.district === b.district ? localBonus : 1;
         total += s.weight * detExp(-dist(s.x, s.y, b.x, b.y) / DISTANCE_SCALE) * bonus;
       }
       return total;

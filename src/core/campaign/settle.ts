@@ -12,10 +12,11 @@ import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import type { DayDistrictRecord, DayRecord, Order, SimState } from '../types.ts';
+import { DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { settleBusiness } from './business.ts';
 import { settleEffects } from './effects.ts';
 import { takeDayBusy } from './fleet.ts';
-import { refreshShops } from './map.ts';
+import { expandSouthMarket, refreshShops } from './map.ts';
 import { settleOperatingWeekDay } from './operating-week.ts';
 import { newShopAt } from './places.ts';
 import { recordServiceDay } from './progress.ts';
@@ -128,9 +129,10 @@ export function settleDay(state: SimState, day: number): DayRecord {
   if (roundtrip !== undefined && roundtrip.open && roundtrip.star >= UNLOCKS_V1.roundtripStar) unlock(state, 'roundtrip');
   if (prioDistrictOpens(state, byDistrict)) unlock(state, 'prioDistrict');
 
-  if (campaign.ending === null && campaign.districts.every((d) => d.open && d.star >= STARS_V1.endingStar)) {
+  if (campaign.ending === null && campaign.districts.every((d, district) => district === DISTRICT_SOUTH_MARKET || (d.open && d.star >= STARS_V1.endingStar))) {
     campaign.ending = { step: state.step, days: day + 1, orders: campaign.delivered };
   }
+  expandSouthMarket(state);
   return record;
 }
 
