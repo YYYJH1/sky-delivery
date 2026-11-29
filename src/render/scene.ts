@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DroneState, EXTENSION_TRAITS, OrderStatus, PROMISE_STEPS, StopKind, bayCap, extensionRoof, isLandingPad, isUnlocked, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
+import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
 import type { Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -210,6 +210,17 @@ export function frontPoint(front: ShopFront, u: number, v: number): Vec {
   return { x: front.origin.x + u * c - v * s, y: front.origin.y + u * s + v * c };
 }
 
+/** 打包员优先站在店门外，门口拥挤时站到票杆两侧。 */
+export function mealPackerSpots(front: ShopFront, ticketUnit: number, personScale: number): Vec[] {
+  const [left, right] = railEnds(front, ticketUnit);
+  const sideClearance = 8 * ticketUnit + 12 * personScale;
+  return [
+    frontPoint(front, front.awningStart + front.awningWidth / 2, -13 * personScale),
+    frontPoint(front, right + sideClearance, 8),
+    frontPoint(front, left - sideClearance, 8),
+  ];
+}
+
 export { AWNING_MAX };
 
 // ---- 停机位 ----
@@ -372,6 +383,24 @@ export function specialistStation(state: SimState): number | null {
   if (state.campaign?.business.expansion?.specialistHired !== true) return null;
   const live = state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id));
   return (live[3] ?? live[live.length - 1])?.id ?? null;
+}
+
+/** 站务员跟随写字楼区最早建成且仍营业的普通站。 */
+export function stationAttendantStation(state: SimState): number | null {
+  const campaign = state.campaign;
+  if (campaign === null || state.config.city === 'waterTown' || campaign.districts[1]?.open !== true) return null;
+  const roofs = mapForCity(state.config.city).roofs;
+  const station = state.stations.find(({ id, removed }) => {
+    const progress = campaign.stations[id];
+    return !removed && progress !== undefined && progress.kind !== 'landingPad' && roofs[progress.roof]?.district === 1;
+  });
+  return station?.id ?? null;
+}
+
+/** 试单和已签约团餐都使用今天日程里的实际出餐店。 */
+export function mealPackerShop(state: SimState): number | null {
+  const shop = businessSchedule(state, GROUP_MEAL_LINE)?.shop;
+  return shop != null && state.campaign?.shopOpen[shop] === true ? shop : null;
 }
 
 /** 一座站起降口的等级，1 到 GATE_MAX_LEVEL。经营模式取 campaign.stations 里这座站的 gateLevel，沙盒模式没有升级，一律按一级。 */

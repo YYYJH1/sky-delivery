@@ -332,6 +332,14 @@ export const STR = {
       budget: '建议预留 ¥{total} 起',
       breakdown: '开通 ¥{opening} · 建站 ¥{station} 起 · 两架无人机 ¥{fleet}',
       preview: '查看屋顶报价',
+      shortfall: '要配齐还差 ¥{amount}',
+      previewTotal: '开通并配两架 ¥{price}',
+      buildTotal: '建站并配两架 ¥{price}',
+      buildFrom: '建站并配两架　¥{price} 起',
+      fleet: '本地无人机 {count}/{target}　补齐需 ¥{price}',
+      chooseRoof: '选写字楼屋顶',
+      buyDrone: '购买本区无人机 ¥{price}',
+      viewStation: '查看本站',
     },
     pad: {
       roof: '起降点　停机位上限 {limit}　¥{price}',
@@ -593,6 +601,11 @@ export const STR = {
   },
 
   staff: {
+    dataClerk: '数据员',
+    stationAttendant: '值班站务员',
+    stationAttendantName: '林晓',
+    mealPacker: '团餐打包员',
+    mealPackerName: '何晴',
     mechanic: '机务员',
     mechanicName: '周岚',
     nameBadge: '{role}　{name}',

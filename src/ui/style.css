@@ -1393,6 +1393,17 @@ button.link {
   margin-inline-start: 0.7em;
 }
 
+.note-office-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.note-office-setup span + .note-pad-roofs {
+  margin-inline-start: 0;
+}
+
 /* ---- 地图上还没开通的片区：开通价签摆在片区中间 ---- */
 .open-tag {
   position: absolute;

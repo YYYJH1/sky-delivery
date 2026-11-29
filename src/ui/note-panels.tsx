@@ -8,6 +8,7 @@ import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
 import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, officeRoofPreview, windowView } from './state.ts';
+import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
 import { openDistrictLabel } from './tags.ts';
@@ -15,6 +16,30 @@ import { placeTip, tipSpot, tipTarget, tipTilt, tipWidth } from './tip-anchor.ts
 import type { TipSpot } from './tip-anchor.ts';
 import { endingLines } from './tips.ts';
 import type { UiData } from './view-model.ts';
+
+function OfficeSetup({ d }: { d: UiData }) {
+  const setup = d.officeSetup;
+  if (d.note.district !== 1 || setup === null) return null;
+  const text = STR.hud.office;
+  const placing = buildMode.value && buildKind.value === 'buildStation' && buildDistrict.value === 1;
+  return (
+    <div class="note-extra note-office-setup" data-part="note-office-setup">
+      <span data-part="note-office-setup-budget">{setup.kind === 'roof'
+        ? fmt(text.buildFrom, { price: setup.total })
+        : fmt(text.fleet, { count: setup.count, target: OFFICE_STARTER_FLEET, price: setup.total })}</span>
+      {setup.shortfall === 0 ? null : <span data-part="note-office-setup-gap">{fmt(text.shortfall, { amount: setup.shortfall })}</span>}
+      {setup.kind === 'roof' ? (
+        <button type="button" class="note-pad-roofs" data-part="note-office-build" aria-pressed={placing}
+          onClick={() => actions.clickBuild('buildStation', 1)}>{text.chooseRoof}</button>
+      ) : setup.buy.ok || setup.buy.reason === 'notEnoughMoney' ? (
+        <button type="button" class="business-action" data-part="note-office-buy" disabled={!setup.buy.ok}
+          onClick={actions.clickOfficeDrone}>{fmt(text.buyDrone, { price: setup.buy.price })}</button>
+      ) : (
+        <button type="button" class="note-pad-roofs" data-part="note-office-station" onClick={actions.clickOfficeStation}>{text.viewStation}</button>
+      )}
+    </div>
+  );
+}
 
 // ---- 底部：片区纸条，排在价签的右边 ----
 // 一行字从片区名写起，片区名和五颗手画的星画在一起，后面接升星的条件和当前值。有几个片区开通时，点片区名换看下一个。
@@ -49,6 +74,7 @@ export function DistrictNote({ d }: { d: UiData }) {
         </div>
       )}
       {n.opening === null ? null : <div class="note-extra" data-part="note-opening">{n.opening}</div>}
+      <OfficeSetup d={d} />
       {n.campusFleet === null ? null : (
         <div class="note-extra">
           <span data-part="note-campus-fleet">{n.campusFleet.text}</span>
@@ -227,6 +253,9 @@ function OfficePreparation({ tag, style }: { tag: OpenDistrictTag; style: Record
         <div class="office-cost-breakdown" data-part="office-cost-breakdown">
           {fmt(text.breakdown, { opening: tag.price, station: office.budget.station, fleet: office.budget.fleet })}
         </div>
+        {office.budget.shortfall === 0 ? null : (
+          <div data-part="office-startup-gap">{fmt(text.shortfall, { amount: office.budget.shortfall })}</div>
+        )}
       </>}
       {office.roofs.length === 0 ? null : preview
         ? <PanelClose part="office-roof-preview-close" onClose={actions.closeOfficeRoofPreview} inline />

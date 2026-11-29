@@ -107,3 +107,9 @@ export function clerkScale(w: number, h: number, unit: number): number {
 export function clerkSpot(h: number, scale = 1): { x: number; y: number } {
   return { x: CLERK_MARGIN + (CLERK_WIDTH * scale) / 2, y: h - CLERK_MARGIN - (CLERK_HEIGHT * scale) / 2 };
 }
+
+/** 站务员在天台下沿，避开数据员的角位和右侧停机位。 */
+export function stationAttendantSpot(w: number, h: number, scale = 1): { x: number; y: number } {
+  const corner = clerkSpot(h, scale);
+  return { x: Math.max(w / 3, corner.x + CLERK_WIDTH * scale + 0.5), y: corner.y };
+}

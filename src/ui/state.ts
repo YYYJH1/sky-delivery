@@ -200,6 +200,8 @@ export interface Actions {
   /** 点片区纸条上的片区名：换看下一个已开通的片区。 */
   clickNoteName(): void;
   clickCampusStation(): void;
+  clickOfficeStation(): void;
+  clickOfficeDrone(): void;
   clickOpenDistrict(district: number): void;
   toggleOfficeRoofPreview(): void;
   closeOfficeRoofPreview(): void;
@@ -271,6 +273,8 @@ export const actions: Actions = {
   clickBoardTab: none,
   clickNoteName: none,
   clickCampusStation: none,
+  clickOfficeStation: none,
+  clickOfficeDrone: none,
   clickOpenDistrict: none,
   toggleOfficeRoofPreview: none,
   closeOfficeRoofPreview: none,

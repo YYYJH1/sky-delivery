@@ -435,15 +435,15 @@ export function drawLateMark(ctx: Ctx, theme: Theme): void {
   strokeLine(ctx, -3.4, 0, 3.4, 0, pal.red, 2, 1, 'round');
 }
 
-// ---- 数据员 ----
+// ---- 地图人物 ----
+export type StaffRole = 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' | 'stationAttendant' | 'mealPacker';
 /**
- * 站点屋顶上的数据员：一个站着的人，头在上，身体在下，脸朝屋顶下方（局部 +y），与屋顶一起转。
- * 头是纸白的圆，蓝黑描边，身体是蓝黑的一块，下面两条腿，身前捧着一块纸白的记事板，板上两道线。
+ * 人物的头在上，身体在下，工作人员穿着不同的制服，手上的道具表明岗位。
  * 外面一圈纸白的衬边，和飞机一样，压在站点颜色的屋顶上也看得清。
  * 头在上、身体在下的轮廓缩到最小的镜头缩放下（十来个像素高）仍然认得出是个人，所以不画成俯视的肩膀和头顶。
  * 原点在人的中心，16 像素高、11 像素宽（layout.ts 的 CLERK_HEIGHT 和 CLERK_WIDTH）。
  */
-export function drawClerk(ctx: Ctx, theme: Theme, role: 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' = 'clerk'): void {
+export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): void {
   const { pal } = theme;
   const ink = pal.ink;
   const paper = pal.paper;
@@ -463,13 +463,26 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: 'clerk' | 'mechanic' | '
   }
   // 人：身体和腿蓝黑，头纸白，蓝黑描边，身前一块纸白的记事板，板上两道线
   torso();
-  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel };
+  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel, stationAttendant: pal.pad, mealPacker: pal.paper };
   fillWith(ctx, uniform[role]);
   legs();
   fillWith(ctx, ink);
   if (role === 'mechanic') {
     strokeLine(ctx, -2.2, 3.6, 2.7, -0.6, ink, 1.5, 1, 'round');
     strokeLine(ctx, 1.6, -1.2, 3.3, 0, ink, 1.3, 1, 'round');
+  } else if (role === 'stationAttendant') {
+    strokeLine(ctx, -2.3, 0, -2.3, 3, paper, 1.15, 1, 'round');
+    roundRect(ctx, 0, -0.5, 3.1, 4.3, 0.5);
+    fillWith(ctx, ink);
+    strokeLine(ctx, 2.2, -0.5, 2.2, -2.1, ink, 0.85, 1, 'round');
+    strokeLine(ctx, 0.9, 0.9, 2.2, 0.9, paper, 0.7);
+  } else if (role === 'mealPacker') {
+    roundRect(ctx, -3.3, -1.1, 6.6, 6.2, 1);
+    fillWith(ctx, pal.amber);
+    roundRect(ctx, -3.7, 0.6, 7.4, 3.8, 0.6);
+    fillWith(ctx, paper);
+    strokeWith(ctx, ink, 0.85);
+    strokeLine(ctx, 0, 0.7, 0, 2.9, ink, 0.7);
   } else {
     rect(ctx, -2.7, 0.1, 5.4, 4.4);
     fillWith(ctx, paper);
@@ -480,4 +493,14 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: 'clerk' | 'mechanic' | '
   head();
   fillWith(ctx, paper);
   strokeWith(ctx, ink, 1);
+  if (role === 'stationAttendant') {
+    roundRect(ctx, -3.1, -8.6, 6.2, 2.7, 1.25);
+    fillWith(ctx, pal.pad);
+    strokeWith(ctx, ink, 0.75);
+    strokeLine(ctx, -3.8, -6.3, 3.8, -6.3, ink, 0.85, 1, 'round');
+  } else if (role === 'mealPacker') {
+    roundRect(ctx, -3.1, -8.6, 6.2, 2.6, 1);
+    fillWith(ctx, paper);
+    strokeWith(ctx, ink, 0.8);
+  }
 }

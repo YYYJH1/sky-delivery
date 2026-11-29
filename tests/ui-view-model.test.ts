@@ -16,6 +16,29 @@ function data(state: ReturnType<typeof campaignState>): NonNullable<ReturnType<t
   return d;
 }
 
+it('写字楼开通后按当前报价提示本地站和两架无人机，配齐后收起', () => {
+  const state = withMoney(quietState());
+  const campaign = campaignOf(state);
+  campaign.districts[0]!.star = 3;
+  expect(data(state).officeSetup).toBeNull();
+  must(state, { type: 'openDistrict', district: 1 });
+  const roofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
+  const plan = Math.min(...roofs.map((roof) => stationPrice(1, roof))) + dronePrice(1) + dronePrice(2);
+  campaign.money = plan - 10.4;
+  expect(data(state).officeSetup).toEqual({ kind: 'roof', total: plan, shortfall: 11 });
+  withMoney(state);
+  const station = must(state, { type: 'buildStation', roof: roofs[0]! });
+  campaign.money = dronePrice(1) - 0.01;
+  expect(data(state).officeSetup).toMatchObject({ kind: 'fleet', station, count: 0, total: dronePrice(1) + dronePrice(2),
+    buy: { ok: false, price: dronePrice(1), reason: 'notEnoughMoney' } });
+  campaign.money = dronePrice(1);
+  must(state, { type: 'buyDrone', station });
+  expect(data(state).officeSetup).toMatchObject({ kind: 'fleet', station, count: 1, total: dronePrice(2), shortfall: dronePrice(2) });
+  withMoney(state);
+  must(state, { type: 'buyDrone', station });
+  expect(data(state).officeSetup).toBeNull();
+});
+
 describe('小票和日程', () => {
   it('开局：第 1 天 9:30，资金 0，今日收入 0，不在高峰里', () => {
     const d = data(campaignState());

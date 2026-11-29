@@ -6,7 +6,7 @@
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DroneState, LANDING_PADS_V1, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -36,7 +36,7 @@ import { decorationView, neighborhoodView } from './neighborhood.ts';
 import type { DecorationView, NeighborhoodView } from './neighborhood.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
-import { buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
+import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
 import type { MechanicOffer, OpenDistrictTag, StationTags, TagState, UpgradeItem } from './tags.ts';
 import { latestDayEnd, latestSummary } from './tickets.ts';
 import type { DayEndView, SummaryView } from './tickets.ts';
@@ -90,6 +90,10 @@ export interface BuildInfo {
   readonly candidates: readonly CandidateRoof[];
 }
 
+export type OfficeSetupView =
+  | { readonly kind: 'roof'; readonly total: number; readonly shortfall: number }
+  | { readonly kind: 'fleet'; readonly station: number; readonly count: number; readonly total: number; readonly shortfall: number; readonly buy: TagState };
+
 export interface UiData {
   readonly step: number;
   /** 第几天，从 1 起。 */
@@ -111,6 +115,7 @@ export interface UiData {
   /** 今天的进账，按送达的那一天算。 */
   readonly earned: number;
   readonly build: BuildInfo;
+  readonly officeSetup: OfficeSetupView | null;
   readonly lastStationSlot: boolean;
   readonly padBuild: (BuildInfo & { readonly count: number; readonly limit: number; readonly drones: number; readonly sequences: number }) | null;
   /** 还在用的站，按编号从小到大。 */
@@ -264,15 +269,41 @@ function fleetPurchaseRank(station: StationCard): number {
   return addBay.ok || addBay.reason === 'notEnoughMoney' ? 1 : 0;
 }
 
+function districtStations(state: SimState, stations: readonly StationCard[], district: number): StationCard[] {
+  const roofs = mapForCity(state.config.city).roofs;
+  return stations.filter((station) => {
+    const site = state.campaign?.stations[station.id];
+    return site !== undefined && roofs[site.roof]?.district === district;
+  });
+}
+
+function officeSetupView(state: SimState, stations: readonly StationCard[], roofs: readonly CandidateRoof[], stationSlots: number): OfficeSetupView | null {
+  const { campaign, config } = state;
+  const office = campaign?.districts[1];
+  if (campaign === null || config.city === 'waterTown' || office?.open !== true || office.star >= 3 || !isUnlocked(state, 'priceTags')) return null;
+  const balance = wholeMoney(campaign.money);
+  const local = districtStations(state, stations, 1);
+  const count = local.reduce((sum, station) => sum + station.drones, 0);
+  if (count >= OFFICE_STARTER_FLEET) return null;
+  local.sort((a, b) => fleetPurchaseRank(b) - fleetPurchaseRank(a) || a.id - b.id);
+  const target = local[0];
+  if (target !== undefined) {
+    let total = 0;
+    for (let i = 1; i <= OFFICE_STARTER_FLEET - count; i++) total += dronePrice(target.drones + i);
+    return { kind: 'fleet', station: target.id, count, total, shortfall: Math.max(0, total - balance), buy: target.tags.addDrone };
+  }
+  if (stationSlots <= 0) return null;
+  const candidates = roofs.filter((roof) => roof.district === 1 && (roof.ok || roof.reason === 'notEnoughMoney'));
+  if (candidates.length === 0) return null;
+  const total = Math.min(...candidates.map((roof) => roof.price)) + OFFICE_STARTER_FLEET_PRICE;
+  return { kind: 'roof', total, shortfall: Math.max(0, total - balance) };
+}
+
 /** 大学城纸条用各站小卡已有的归属机数和购买条件。 */
 function campusFleetView(state: SimState, stations: readonly StationCard[], district: number, hasRoof: boolean): CampusFleetView | null {
   const { campaign, config } = state;
   if (campaign === null || district !== 2 || config.city === 'waterTown') return null;
-  const roofs = mapForCity(config.city).roofs;
-  const local = stations.filter((station) => {
-    const site = campaign.stations[station.id];
-    return site !== undefined && roofs[site.roof]?.district === district;
-  });
+  const local = districtStations(state, stations, district);
   const count = local.reduce((sum, station) => sum + station.drones, 0);
   const target = LANDING_PADS_V1.bayLimit;
   if (count >= target) return null;
@@ -315,6 +346,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     dayFraction: dayFraction(state.step),
     peak: activePeak(state.step),
     marketBand: state.config.city === 'waterTown' && campaign.districts[1]?.open === true ? WATER_MARKET_BAND : null,
+    officeSetup: officeSetupView(state, stations, candidates, stationSlots),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
     service: serviceView(campaign, state.config.city),

@@ -113,10 +113,11 @@ function BoardTicket({ text }: { text: string }) {
 export function BoardPanel({ d }: { d: UiData }) {
   const board = d.board;
   if (board === null) return null;
+  // 收起用按钮，展开用容器。换外壳时让纸面的尺寸监听接到新元素上。
   if (!boardOpen.value) {
     return (
       <div class="corner rm">
-        <Sheet button kind="board" seed={41} class="block board collapsed" part="board" attrs={{ 'data-state': 'collapsed', 'aria-expanded': 'false' }} onClick={actions.clickBoard}>
+        <Sheet key="collapsed" button kind="board" seed={41} class="block board collapsed" part="board" attrs={{ 'data-state': 'collapsed', 'aria-expanded': 'false' }} onClick={actions.clickBoard}>
           <span class="board-collapsed-head">
             <span class="board-title" data-part="board-title">{board.title}</span>
             <span class="board-open-hint" data-part="board-open-hint">{STR.hud.openPanel}</span>
@@ -135,7 +136,7 @@ export function BoardPanel({ d }: { d: UiData }) {
   }
   return (
     <div class="corner rm open">
-      <Sheet kind="board" seed={41} class="block board expanded" part="board" attrs={{ 'data-state': 'expanded' }}>
+      <Sheet key="expanded" kind="board" seed={41} class="block board expanded" part="board" attrs={{ 'data-state': 'expanded' }}>
         <div class="board-head">
           <div class="board-title clickable" data-part="board-title" onClick={() => actions.clickBoard()}>
             {board.title}

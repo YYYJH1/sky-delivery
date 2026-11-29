@@ -31,7 +31,7 @@ it('筹备日显示未开通写字楼区的实际建站价以及开通、建站�
   state.step = 3 * DAY_STEPS;
   campaign.money = tag.price;
   const available = openDistrictTags(state).find((item) => item.district === 1)!;
-  expect(available).toMatchObject({ ok: true, office: { readyDay: null, budget: tag.office?.budget } });
+  expect(available).toMatchObject({ ok: true, office: { readyDay: null, budget: { ...tag.office?.budget, shortfall: station + fleet } } });
   must(state, { type: 'openDistrict', district: 1 });
   expect(campaign.money).toBe(0);
   expect(openDistrictTags(state).some(({ district }) => district === 1)).toBe(false);

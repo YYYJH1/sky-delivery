@@ -6,6 +6,7 @@ import type { Command, CommandFailure, CommandQuote, SimState } from '../core/in
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
+import { wholeMoney } from './money.ts';
 import type { UiHint } from './reasons.ts';
 import type { BuildKind, CandidateRoof } from './roofs.ts';
 import { candidateRoofs } from './roofs.ts';
@@ -254,19 +255,23 @@ export interface OfficePreview {
   /** 可开通的游戏日，从 1 开始。准备期过去后不再显示。 */
   readonly readyDay: number | null;
   readonly roofs: readonly CandidateRoof[];
-  readonly budget: { readonly total: number; readonly station: number; readonly fleet: number } | null;
+  readonly budget: { readonly total: number; readonly station: number; readonly fleet: number; readonly shortfall: number } | null;
 }
+
+export const OFFICE_STARTER_FLEET = 2;
+export const OFFICE_STARTER_FLEET_PRICE = dronePrice(1) + dronePrice(2);
 
 function officePreview(state: SimState, district: number, openingPrice: number): OfficePreview {
   const day = officePreparationUntilDay(state);
   const roofs = candidateRoofs(state, 'buildStation', district);
   const station = Math.min(...roofs.map((roof) => roof.price));
-  const fleet = dronePrice(1) + dronePrice(2);
+  const fleet = OFFICE_STARTER_FLEET_PRICE;
+  const total = openingPrice + station + fleet;
   return {
     readyDay: day === null ? null : day + 1,
     roofs,
     budget: Number.isFinite(station) && regularStationCount(state) < ECONOMY_V1.maxStations
-      ? { total: openingPrice + station + fleet, station, fleet }
+      ? { total, station, fleet, shortfall: Math.max(0, total - wholeMoney(state.campaign?.money ?? 0)) }
       : null,
   };
 }

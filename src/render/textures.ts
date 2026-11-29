@@ -145,20 +145,31 @@ export class Atlas {
       key(`digit:${n}`, packer.add(20, 24, 10, 15, (ctx) => drawDigit(ctx, theme, fonts.hand, String(n))));
     }
     key('slot', packer.add(24, 24, 12, 12, (ctx) => drawSlot(ctx, theme, 17)));
-    // 数据员：站点屋顶上的一个人，原大 16 像素高，外面一圈衬边
-    key('clerk', packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme)));
-    for (const [role, name] of [
-      ['mechanic', STR.staff.mechanicName], ['procurement', STR.procurement.name], ['specialist', STR.business.specialistName], ['dispatcher', STR.dispatchPlan.name],
+    // 地图人物和名牌
+    for (const [role, name, title] of [
+      ['clerk', STR.staff.dataClerk, null],
+      ['mechanic', STR.staff.mechanicName, null],
+      ['procurement', STR.procurement.name, null],
+      ['specialist', STR.business.specialistName, null],
+      ['dispatcher', STR.dispatchPlan.name, null],
+      ['stationAttendant', STR.staff.stationAttendantName, STR.staff.stationAttendant],
+      ['mealPacker', STR.staff.mealPackerName, STR.staff.mealPacker],
     ] as const) {
       key(role, packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme, role)));
-      key(`${role}:name`, packer.add(44, 22, 22, 11, (ctx) => {
+      const w = Math.max(44, Math.max(name.length, title?.length ?? 0) * 14 + 10);
+      const h = title === null ? 22 : 38;
+      key(`${role}:name`, packer.add(w, h, w / 2, h / 2, (ctx) => {
         ctx.fillStyle = theme.pal.paper;
-        ctx.fillRect(-20, -9, 40, 18);
+        ctx.fillRect(2 - w / 2, 2 - h / 2, w - 4, h - 4);
         ctx.fillStyle = theme.pal.ink;
         ctx.font = `14px ${fonts.hand}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(name, 0, 1);
+        ctx.fillText(name, 0, title === null ? 1 : 7);
+        if (title !== null) {
+          ctx.font = `12px ${fonts.serif}`;
+          ctx.fillText(title, 0, -8);
+        }
       }));
     }
     key('handover', packer.add(36, 36, 18, 18, (ctx) => {

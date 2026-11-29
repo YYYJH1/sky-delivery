@@ -20,13 +20,14 @@ import { grainTile } from './bake.ts';
 import { bakeScaleFor, boardToScreen, markerUnits, screenToBoard, visibleBoardRect } from './camera.ts';
 import type { Camera, MarkerUnits } from './camera.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
+import type { StaffRole } from './draw/objects.ts';
 import { assignDistricts } from './districts.ts';
 import type { DistrictMode } from './districts.ts';
 import { dominantLook } from './daynight.ts';
 import type { LookBlend } from './daynight.ts';
-import { clipOutside, headingOf, inflate, lerp, moveClear, unionRect } from './geometry.ts';
+import { clipOutside, fromCenter, headingOf, inflate, lerp, moveClear, unionRect } from './geometry.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
-import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize } from './layout.ts';
+import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize, stationAttendantSpot } from './layout.ts';
 import { LOOK_NAMES, hexToInt, mapStationColor, mixColor, palFor, themeFor } from './look.ts';
 import type { Look, Theme } from './look.ts';
 import { districtFootprints, placeNames } from './names.ts';
@@ -49,6 +50,8 @@ import {
   holdEase,
   holdingSlots,
   labelSpots,
+  mealPackerShop,
+  mealPackerSpots,
   mechanicStation,
   nearestStationOf,
   orbitOffset,
@@ -62,6 +65,7 @@ import {
   simplify,
   slotWorldPositions,
   stackLines,
+  stationAttendantStation,
   stationPaletteIndex,
   stationRoofRect,
   stationRoofSections,
@@ -224,6 +228,9 @@ export interface RenderStats {
   clerks?: number;
   mechanics?: number;
   procurementClerks?: number;
+  /** 当前帧人物所在的站点或店铺编号，未画出时为 -1。 */
+  stationAttendantAt?: number;
+  mealPackerAt?: number;
   handoverRings?: number;
 }
 
@@ -250,6 +257,12 @@ interface StationGeo {
   readonly radius: number;
   /** 起降口的环：圆心在起降圈的圆心，rim 是最外一道环的半径。 */
   readonly gate: { readonly x: number; readonly y: number; readonly rim: number };
+}
+
+interface StaffLabel {
+  readonly role: StaffRole;
+  readonly at: Vec;
+  readonly scale: number;
 }
 
 /** 站点旁要写的字：围着哪个圈，等降落和等起飞各几架。 */
@@ -324,15 +337,8 @@ export class MapRenderer {
     roofFrames: Pool<Sprite>;
     slots: Pool<Sprite>;
     gates: Pool<Sprite>;
-    clerks: Pool<Sprite>;
-    mechanics: Pool<Sprite>;
-    mechanicNames: Pool<Sprite>;
-    procurementClerks: Pool<Sprite>;
-    procurementNames: Pool<Sprite>;
-    specialists: Pool<Sprite>;
-    specialistNames: Pool<Sprite>;
-    dispatchers: Pool<Sprite>;
-    dispatcherNames: Pool<Sprite>;
+    staff: Pool<Sprite>;
+    staffLabels: Pool<Sprite>;
     links: Pool<Sprite>;
     parked: Pool<Sprite>;
     dest: Pool<Sprite>;
@@ -449,15 +455,8 @@ export class MapRenderer {
       roofFrames: mk(layers.frames, Texture.WHITE),
       slots: mk(layers.stations, this.atlas.get('slot')),
       gates: mk(layers.gates, Texture.WHITE),
-      clerks: mk(layers.clerks, this.atlas.get('clerk')),
-      mechanics: mk(layers.clerks, this.atlas.get('mechanic')),
-      mechanicNames: mk(layers.labels, this.atlas.get('mechanic:name')),
-      procurementClerks: mk(layers.clerks, this.atlas.get('procurement')),
-      procurementNames: mk(layers.labels, this.atlas.get('procurement:name')),
-      specialists: mk(layers.clerks, this.atlas.get('specialist')),
-      specialistNames: mk(layers.labels, this.atlas.get('specialist:name')),
-      dispatchers: mk(layers.clerks, this.atlas.get('dispatcher')),
-      dispatcherNames: mk(layers.labels, this.atlas.get('dispatcher:name')),
+      staff: mk(layers.clerks, Texture.WHITE),
+      staffLabels: mk(layers.labels, Texture.WHITE),
       links: mk(layers.links, Texture.WHITE),
       parked: mk(layers.parked, this.atlas.drone(0, 0, 0, false, false)),
       dest: mk(layers.dest, this.atlas.get('dest:0')),
@@ -843,6 +842,18 @@ export class MapRenderer {
     const specialistAt = specialistStation(state);
     const dispatcherAt = state.campaign?.dispatcher === undefined ? undefined
       : state.stations.findLast((station) => !station.removed && state.campaign?.stations[station.id]?.kind !== 'landingPad')?.id;
+    const attendantAt = stationAttendantStation(state);
+    const roofStaff = [
+      ['clerk', clerkAt],
+      ['mechanic', mechanicAt],
+      ['procurement', procurementAt],
+      ['specialist', specialistAt],
+      ['dispatcher', dispatcherAt],
+      ['stationAttendant', attendantAt],
+    ] as const;
+    const staffLabels: StaffLabel[] = [];
+    this.stats.stationAttendantAt = -1;
+    this.stats.mealPackerAt = -1;
     const stationGeo = new Map<number, StationGeo>();
     const roofRects: Rect[] = [];
     const pendingHold: HoldTag[] = [];
@@ -911,45 +922,32 @@ export class MapRenderer {
       gate.position.set(gatePoint.x, gatePoint.y);
       gate.rotation = board.angle + gateTurn(st, nowSteps) * Math.PI * 2;
       gate.scale.set(1);
-      // 数据员：站在这座站屋顶的左下角，起降圈的左下方，和屋顶一起转，镜头缩小时按记号的倍数放大（不压住站号），缩到最小也认得出是个人
-      if (clerkAt === st.id) {
-        const k = clerkScale(Math.round(rect.w), Math.round(rect.h), U.mark);
-        const spot = clerkSpot(Math.round(rect.h), k);
-        const at = board.toBoard(rect.x + spot.x, rect.y + spot.y);
-        const clerk = P.clerks.next();
-        clerk.texture = this.atlas.get('clerk');
-        clerk.anchor.set(0.5, 0.5);
-        clerk.position.set(at.x, at.y);
-        clerk.rotation = board.angle;
-        clerk.scale.set(k);
-        const w = CLERK_WIDTH * k;
-        const h = CLERK_HEIGHT * k;
-        this.clerkBoxes.push(board.boundsOf({ x: rect.x + spot.x - w / 2, y: rect.y + spot.y - h / 2, w, h }));
-      }
-      for (const [role, stationedAt, people, names] of [
-        ['mechanic', mechanicAt, P.mechanics, P.mechanicNames],
-        ['procurement', procurementAt, P.procurementClerks, P.procurementNames],
-        ['specialist', specialistAt, P.specialists, P.specialistNames],
-        ['dispatcher', dispatcherAt, P.dispatchers, P.dispatcherNames],
-      ] as const) {
+      // 屋顶人物与屋顶一起转，多人值班时各占一个位置。
+      const w = Math.round(rect.w);
+      const h = Math.round(rect.h);
+      const k = clerkScale(w, h, U.mark);
+      const spot = clerkSpot(h, k);
+      for (const [role, stationedAt] of roofStaff) {
         if (stationedAt !== st.id) continue;
-        const k = clerkScale(Math.round(rect.w), Math.round(rect.h), U.mark);
-        const spot = clerkSpot(Math.round(rect.h), k);
-        const sharesRoof = clerkAt === st.id || (role !== 'mechanic' && mechanicAt === st.id) || (role === 'specialist' && procurementAt === st.id);
-        const x = role === 'dispatcher' ? rect.w * 0.48 : role !== 'mechanic' && sharesRoof ? rect.w - spot.x : spot.x;
-        const y = role === 'dispatcher' ? rect.h - spot.y : role !== 'procurement' && sharesRoof ? rect.h - spot.y : spot.y;
-        const at = board.toBoard(rect.x + x, rect.y + y);
-        const person = people.next();
-        person.texture = this.atlas.get(role);
-        person.anchor.set(0.5, 0.5);
-        person.position.set(at.x, at.y);
-        person.rotation = board.angle;
-        person.scale.set(k);
-        const label = names.next();
-        label.texture = this.atlas.get(`${role}:name`);
-        label.anchor.set(0.5, 0.5);
-        label.position.set(at.x, at.y - 18 * U.mark);
-        label.scale.set(U.mark);
+        let local = spot;
+        if (role === 'dispatcher') local = { x: rect.w * 0.48, y: rect.h - spot.y };
+        else if (role === 'stationAttendant') local = stationAttendantSpot(w, h, k);
+        else if (role !== 'clerk') {
+          const sharesRoof = clerkAt === st.id || (role !== 'mechanic' && mechanicAt === st.id) || (role === 'specialist' && procurementAt === st.id);
+          if (sharesRoof) local = {
+            x: role === 'mechanic' ? spot.x : rect.w - spot.x,
+            y: role === 'procurement' ? spot.y : rect.h - spot.y,
+          };
+        }
+        const x = rect.x + local.x;
+        const y = rect.y + local.y;
+        const at = board.toBoard(x, y);
+        this.placeStaffMember(role, at, k);
+        staffLabels.push({ role, at, scale: k });
+        const box = board.boundsOf(fromCenter(x, y, CLERK_WIDTH * k, CLERK_HEIGHT * k));
+        occupied.push(box);
+        if (role === 'clerk') this.clerkBoxes.push(box);
+        if (role === 'stationAttendant') this.stats.stationAttendantAt = st.id;
       }
       // 等降落的圈和架数：圈心在站点中心
       const c = board.toBoard(center.x, center.y);
@@ -984,9 +982,9 @@ export class MapRenderer {
     this.stats.stations = stationGeo.size;
     this.stats.milestonePlaques = P.milestonePlaques.active;
     this.stats.gates = P.gates.active;
-    this.stats.clerks = P.clerks.active;
-    this.stats.mechanics = P.mechanics.active;
-    this.stats.procurementClerks = P.procurementClerks.active;
+    this.stats.clerks = clerkAt === null ? 0 : 1;
+    this.stats.mechanics = mechanicAt === null ? 0 : 1;
+    this.stats.procurementClerks = procurementAt === null ? 0 : 1;
 
     // 店的门面和票杆上的小票
     const first = firstOrderSince(state, Math.floor(nowSteps) - 2400);
@@ -1053,6 +1051,19 @@ export class MapRenderer {
         this.nameBoxes.push({ shop: front.shop, ...shown });
       }
     }
+    const packerAt = mealPackerShop(state);
+    const packerFront = packerAt === null ? undefined : this.frontByShop.get(packerAt);
+    if (packerFront !== undefined && open.has(packerFront.shop)) {
+      const candidates = mealPackerSpots(packerFront, U.ticket, U.mark).map(({ x, y }) => board.toBoard(x, y));
+      const w = (CLERK_WIDTH + 3) * U.mark;
+      const h = (CLERK_HEIGHT + 3) * U.mark;
+      const at = pickLabelSpot(candidates, w, h, occupied, [], this.content ?? this.visible());
+      this.placeStaffMember('mealPacker', at, U.mark);
+      staffLabels.push({ role: 'mealPacker', at, scale: U.mark });
+      occupied.push(fromCenter(at.x, at.y, w, h));
+      this.stats.mealPackerAt = packerFront.shop;
+    }
+    this.placeStaffLabels(staffLabels, occupied);
     let ticketCount = 0;
     let businessBadgeCount = 0;
     for (const group of shops) {
@@ -1163,6 +1174,42 @@ export class MapRenderer {
       this.rainNear.tilePosition.y += 330 * dt;
     }
     this.stats.updateMs = performance.now() - t0;
+  }
+
+  private placeStaffMember(role: StaffRole, at: Vec, scale: number): void {
+    const person = this.pools.staff.next();
+    person.texture = this.atlas.get(role);
+    person.anchor.set(0.5, 0.5);
+    person.position.set(at.x, at.y);
+    person.rotation = this.opts.board.angle;
+    person.scale.set(scale);
+  }
+
+  private placeStaffLabels(labels: readonly StaffLabel[], occupied: Rect[]): void {
+    const view = this.content ?? this.visible();
+    const scale = this.units.mark;
+    const placed: Rect[] = [];
+    for (const { role, at, scale: personScale } of labels) {
+      const label = this.pools.staffLabels.next();
+      label.texture = this.atlas.get(`${role}:name`);
+      label.anchor.set(0.5, 0.5);
+      label.scale.set(scale);
+      const w = label.texture.width * scale;
+      const h = label.texture.height * scale;
+      const dx = w / 2 + (CLERK_WIDTH / 2 + 4) * personScale;
+      const dy = h / 2 + (CLERK_HEIGHT / 2 + 4) * personScale;
+      const { x, y } = at;
+      const spots = [
+        { x, y: y - dy }, { x, y: y + dy },
+        { x: x - dx, y }, { x: x + dx, y },
+        { x: x - dx, y: y - dy * 0.6 }, { x: x + dx, y: y - dy * 0.6 },
+        { x: x - dx, y: y + dy * 0.6 }, { x: x + dx, y: y + dy * 0.6 },
+      ];
+      const spot = pickLabelSpot(spots, w, h, occupied, placed, view);
+      label.position.set(spot.x, spot.y);
+      placed.push(fromCenter(spot.x, spot.y, w, h));
+    }
+    occupied.push(...placed);
   }
 
   private placeDrone(

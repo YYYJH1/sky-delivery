@@ -40,7 +40,7 @@ import { freshSince, seenOf } from './notices.ts';
 import { failureContext, failureText, hintText } from './reasons.ts';
 import { affordablePadFleet, roofLabelLines } from './roofs.ts';
 import { activePeak, clockText, dayFraction } from './schedule.ts';
-import { buildTag } from './tags.ts';
+import { OFFICE_STARTER_FLEET_PRICE, buildTag } from './tags.ts';
 import { orderSpot, sameSpot, tipSpot, tipTarget } from './tip-anchor.ts';
 import type { TipSpot } from './tip-anchor.ts';
 import {
@@ -483,7 +483,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
     const d = uiData.peek();
     if (d === null) return;
-    if (district !== null && (kind !== 'buildLandingPad' || d.note.district !== district || d.note.campusFleet?.action?.kind !== 'roof')) return;
+    if (district !== null) {
+      const office = kind === 'buildStation' && district === 1 && d.officeSetup?.kind === 'roof';
+      const campus = kind === 'buildLandingPad' && d.note.campusFleet?.action?.kind === 'roof';
+      if (d.note.district !== district || (!office && !campus)) return;
+    }
     if (kind === 'extendStation') {
       if (!d.stations.find((station) => station.id === selected.peek())?.extensionCandidates?.length) return;
     } else {
@@ -981,9 +985,22 @@ export async function startGame(els: GameElements, search: string): Promise<void
     selectStation(target.station);
   };
 
+  actions.clickOfficeStation = () => {
+    const setup = uiData.peek()?.officeSetup;
+    if (setup?.kind !== 'fleet') return;
+    if (buildMode.peek()) cancelBuild();
+    selectStation(setup.station);
+  };
+
+  actions.clickOfficeDrone = () => {
+    const setup = uiData.peek()?.officeSetup;
+    if (setup?.kind === 'fleet' && execute({ type: 'buyDrone', station: setup.station }).ok) refreshUi();
+  };
+
   actions.clickOpenDistrict = (district) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
+      if (city === 'original' && district === 1) noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
     }
@@ -1170,7 +1187,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   function updateRoofLabels(): void {
     const preview = officeRoofPreview.peek();
-    const candidates = preview ? officeRoofs(uiData.peek()) : activeBuildCandidates();
+    const data = uiData.peek();
+    const candidates = preview ? officeRoofs(data) : activeBuildCandidates();
+    const officeTag = preview ? data?.openTags.find((tag) => tag.office !== undefined) : undefined;
+    const officeBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
     const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
@@ -1181,6 +1201,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
         const c = candidates.find((x) => x.roof === b.roof);
         if (c === undefined) return [];
         const lines = roofLabelLines(c);
+        if (officeTag?.office?.budget) {
+          lines.splice(1, 0, fmt(STR.hud.office.previewTotal, { price: officeTag.price + c.price + OFFICE_STARTER_FLEET_PRICE }));
+        } else if (officeBuild) {
+          lines.splice(1, 0, fmt(STR.hud.office.buildTotal, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
+        }
         if (stage?.id === 'water-market') {
           lines.splice(1, 0, fmt(STR.challenge.padFleet, { count: affordablePadFleet(c, game.campaign?.money ?? 0) }));
         }
@@ -1363,8 +1388,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
       if (command === null) return;
       const result = execute(command);
       if (result.ok) {
+        const office = type === 'buildStation' && buildDistrict.peek() === 1;
         cancelBuild();
         selected.value = result.id; // 小卡在下一次算界面数据时出现，不为这一次点击多算一次
+        if (office) refreshUi();
       }
     } else if (hit.kind === 'station') {
       selectStation(selected.peek() === hit.id ? null : hit.id);
