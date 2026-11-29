@@ -67,6 +67,12 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   businessShopsClosed: 'businessShopsClosed',
   businessTrialPending: 'businessTrialPending',
   businessChangePending: 'businessChangePending',
+  operatingWeekUnavailable: 'operatingWeekUnavailable',
+  operatingWeekActive: 'operatingWeekActive',
+  weekSupportLocked: 'weekSupportLocked',
+  weekSupportInvalid: 'weekSupportInvalid',
+  weekMealLocked: 'weekMealLocked',
+  weekMealInvalid: 'weekMealInvalid',
   noRuleSets: GENERIC_REASON,
   alreadyRefunded: GENERIC_REASON,
   unknownTarget: GENERIC_REASON,
@@ -184,6 +190,12 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'businessShopsClosed':
     case 'businessTrialPending':
     case 'businessChangePending':
+    case 'operatingWeekUnavailable':
+    case 'operatingWeekActive':
+    case 'weekSupportLocked':
+    case 'weekSupportInvalid':
+    case 'weekMealLocked':
+    case 'weekMealInvalid':
       return reasonText(code);
     case 'noRuleSets':
     case 'alreadyRefunded':

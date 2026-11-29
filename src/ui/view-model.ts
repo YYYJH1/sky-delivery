@@ -34,6 +34,8 @@ import { reportView } from './report.ts';
 import type { ReportView } from './report.ts';
 import { decorationView, neighborhoodView } from './neighborhood.ts';
 import type { DecorationView, NeighborhoodView } from './neighborhood.ts';
+import { operatingWeekView } from './operating-week.ts';
+import type { OperatingWeekView } from './operating-week.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
 import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
@@ -116,6 +118,7 @@ export interface UiData {
   readonly earned: number;
   readonly build: BuildInfo;
   readonly officeSetup: OfficeSetupView | null;
+  readonly operatingWeek: OperatingWeekView | null;
   readonly lastStationSlot: boolean;
   readonly padBuild: (BuildInfo & { readonly count: number; readonly limit: number; readonly drones: number; readonly sequences: number }) | null;
   /** 还在用的站，按编号从小到大。 */
@@ -347,6 +350,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     peak: activePeak(state.step),
     marketBand: state.config.city === 'waterTown' && campaign.districts[1]?.open === true ? WATER_MARKET_BAND : null,
     officeSetup: officeSetupView(state, stations, candidates, stationSlots),
+    operatingWeek: operatingWeekView(state),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
     service: serviceView(campaign, state.config.city),

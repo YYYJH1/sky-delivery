@@ -1,0 +1,129 @@
+// 结局后的七日经营周。每天轮换重点片区和高峰，支援机在指定高峰只接重点片区的订单。
+import { GROUP_MEAL_LINE, GROUP_MEAL_TICK } from '../../content/business_v1.ts';
+import { DAY_STEPS } from '../constants.ts';
+import { orderPromiseSteps } from '../business-conditions.ts';
+import { mapForCity } from '../cities.ts';
+import { dayOf, peakWindow } from '../systems/schedule.ts';
+import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState } from '../types.ts';
+
+export const OPERATING_WEEK_DAYS = 7;
+export const OPERATING_WEEK_REQUIRED_DAYS = 4;
+export const OPERATING_WEEK_TARGET_RATE = 82;
+export const OPERATING_WEEK_OTHER_RATE = 78;
+export const OPERATING_WEEK_TARGET_MIN_ORDERS = 12;
+export const OPERATING_WEEK_OTHER_MIN_ORDERS = 20;
+export const OPERATING_WEEK_PEAK_BOOST = 1.20;
+export const OPERATING_WEEK_MEAL_FIRST_TICK = GROUP_MEAL_TICK;
+export const OPERATING_WEEK_MEAL_SECOND_TICK = 550;
+
+export function operatingWeekAvailable(state: SimState): boolean {
+  return state.config.city !== 'waterTown' && state.campaign?.ending != null;
+}
+
+export function operatingWeekStartDay(state: SimState): number {
+  return dayOf(state.step) + Number(state.step % DAY_STEPS >= OPERATING_WEEK_MEAL_FIRST_TICK);
+}
+
+export function nextOperatingWeek(state: SimState): OperatingWeek {
+  return {
+    number: (state.campaign?.operatingWeek?.number ?? 0) + 1,
+    startDay: operatingWeekStartDay(state),
+    days: [],
+    support: [],
+    mealPlan: 'concentrated',
+    mealNext: null,
+  };
+}
+
+export function operatingWeekFocus(state: SimState, day: number): OperatingWeekFocus | null {
+  const week = state.campaign?.operatingWeek;
+  if (week === undefined || state.config.city === 'waterTown') return null;
+  const index = day - week.startDay;
+  if (index < 0 || index >= OPERATING_WEEK_DAYS) return null;
+  const district = (index + week.number - 1) % state.world.districts.length;
+  return { day, district, peak: (index + week.number - 1) % 2 === 0 ? 'noon' : 'evening' };
+}
+
+export function operatingWeekSupportEditDay(state: SimState): number | null {
+  const week = state.campaign?.operatingWeek;
+  if (week === undefined) return null;
+  const day = Math.max(week.startDay, dayOf(state.step));
+  const focus = operatingWeekFocus(state, day);
+  if (focus === null) return null;
+  if (state.step < peakWindow(day, focus.peak).start) return day;
+  return operatingWeekFocus(state, day + 1) === null ? null : day + 1;
+}
+
+export function operatingWeekSupportPlan(state: SimState, day: number): OperatingWeekSupport | null {
+  return state.campaign?.operatingWeek?.support.find((plan) => plan.day === day) ?? null;
+}
+
+/** 只允许普通站跨区支援。飞机须仍归属这座站，实际出发和落地仍按照日常规则。 */
+export function operatingWeekDonorDrones(state: SimState, station: number, district: number): number[] {
+  if (!Number.isInteger(station)) return [];
+  const site = state.campaign?.stations[station];
+  if (site === undefined || state.stations[station]?.removed !== false || site.kind === 'landingPad') return [];
+  const origin = mapForCity(state.config.city).roofs[site.roof]?.district;
+  if (origin === undefined || origin === district) return [];
+  return state.drones.filter((drone) => drone.home === station && !drone.removed).map((drone) => drone.id);
+}
+
+export function activeWeekSupport(state: SimState): OperatingWeekSupport | null {
+  const support = operatingWeekSupportPlan(state, dayOf(state.step));
+  if (support === null) return null;
+  const span = peakWindow(support.day, support.peak);
+  if (state.step < span.start || state.step >= span.end) return null;
+  const drones = support.drones.filter((id) => state.drones[id]?.removed === false && state.drones[id]?.home === support.station);
+  return drones.length === 0 ? null : { ...support, drones };
+}
+
+export function operatingWeekMealPlan(state: SimState, day: number): OperatingWeekMealMode | null {
+  const week = state.campaign?.operatingWeek;
+  if (week === undefined || operatingWeekFocus(state, day) === null) return null;
+  return week.mealNext !== null && day >= week.mealNext.day ? week.mealNext.mode : week.mealPlan;
+}
+
+export function operatingWeekMealEditDay(state: SimState): number | null {
+  const week = state.campaign?.operatingWeek;
+  if (week === undefined) return null;
+  const today = dayOf(state.step);
+  const day = Math.max(week.startDay, today + Number(state.step % DAY_STEPS >= OPERATING_WEEK_MEAL_FIRST_TICK));
+  return operatingWeekFocus(state, day) === null ? null : day;
+}
+
+export function settleOperatingWeekDay(state: SimState, day: number, business: readonly BusinessDayRecord[]): void {
+  const week = state.campaign?.operatingWeek;
+  const focus = operatingWeekFocus(state, day);
+  if (week === undefined || focus === null || day !== week.startDay + week.days.length) return;
+  const { start, end } = peakWindow(day, focus.peak);
+  const dayStart = day * DAY_STEPS;
+  const row: OperatingWeekDay = {
+    ...focus, onTime: 0, total: 0, otherOnTime: 0, otherTotal: 0,
+    supportOnTime: 0, supportTotal: 0, mealOnTime: 0, mealTotal: 0, met: false,
+  };
+  for (let i = state.orders.length - 1; i >= 0; i--) {
+    const order = state.orders[i]!;
+    if (order.tOrder < dayStart) break;
+    const onTime = Number(order.tDeliver >= 0 && order.tDeliver - order.tOrder <= orderPromiseSteps(order));
+    if (order.weekSupport === true) {
+      row.supportTotal++;
+      row.supportOnTime += onTime;
+    }
+    if (order.line >= 0 || order.tOrder < start || order.tOrder >= end) continue;
+    if (order.district === focus.district) {
+      row.total++;
+      row.onTime += onTime;
+    } else {
+      row.otherTotal++;
+      row.otherOnTime += onTime;
+    }
+  }
+  const meal = business.find((record) => record.line === GROUP_MEAL_LINE && record.tier !== null && !record.pending);
+  if (meal !== undefined) {
+    row.mealOnTime = meal.onTime;
+    row.mealTotal = meal.total;
+  }
+  row.met = row.total >= OPERATING_WEEK_TARGET_MIN_ORDERS && row.otherTotal >= OPERATING_WEEK_OTHER_MIN_ORDERS &&
+    row.onTime * 100 >= row.total * OPERATING_WEEK_TARGET_RATE && row.otherOnTime * 100 >= row.otherTotal * OPERATING_WEEK_OTHER_RATE;
+  week.days.push(row);
+}

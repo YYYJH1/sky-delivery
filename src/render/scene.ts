@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
+import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeWeekSupport, bayCap, businessSchedule, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, stationBayCap } from '../core/index.ts';
 import type { Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -385,10 +385,12 @@ export function specialistStation(state: SimState): number | null {
   return (live[3] ?? live[live.length - 1])?.id ?? null;
 }
 
-/** 站务员跟随写字楼区最早建成且仍营业的普通站。 */
+/** 支援期间站务员在出机站，平时在写字楼区最早建成且仍营业的普通站。 */
 export function stationAttendantStation(state: SimState): number | null {
   const campaign = state.campaign;
   if (campaign === null || state.config.city === 'waterTown' || campaign.districts[1]?.open !== true) return null;
+  const support = activeWeekSupport(state);
+  if (support !== null) return support.station;
   const roofs = mapForCity(state.config.city).roofs;
   const station = state.stations.find(({ id, removed }) => {
     const progress = campaign.stations[id];

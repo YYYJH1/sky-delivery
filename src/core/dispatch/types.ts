@@ -25,9 +25,9 @@ export interface ZoneRule {
   id: string;
   /**
    * 从 drone.station 号站出发的飞机，能不能接这张单。
-   * 停在停机位上的飞机传它自己。订单插进别的飞机的路线时，传一个只带这一趟出发站的对象。
+   * 停在停机位上的飞机传它自己。订单插进别的飞机的路线时，传这一趟的出发站和飞机编号。
    */
-  allows(state: SimState, now: number, drone: Pick<Drone, 'station'>, order: Order): boolean;
+  allows(state: SimState, now: number, drone: Pick<Drone, 'station'> & Partial<Pick<Drone, 'id'>>, order: Order): boolean;
 }
 
 /** 合单策略。 */

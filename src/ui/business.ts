@@ -29,7 +29,7 @@ export interface BusinessView {
   readonly toggle: { label: string; command: BusinessCommand } | null;
   readonly end: BusinessCommand | null;
   readonly effective: readonly string[];
-  readonly mark: { at: number; endAt?: number; text: string } | null;
+  readonly mark: { at: number; endAt?: number; splitAt?: number; splitLabel?: string; text: string } | null;
 }
 
 export interface BusinessPanelView {
@@ -286,6 +286,10 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
     mark: schedule === null ? null : {
       at: schedule.tick / DAY_STEPS, text: name,
       ...(config.duration === undefined ? {} : { endAt: (schedule.tick + config.duration) / DAY_STEPS }),
+      ...(schedule.splitAt === undefined ? {} : {
+        splitAt: schedule.splitAt / DAY_STEPS,
+        splitLabel: fmt(STR.operatingWeek.mealSchedule, { first: clockText(schedule.tick), second: clockText(schedule.splitAt) }),
+      }),
     },
   };
 }

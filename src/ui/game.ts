@@ -8,7 +8,7 @@ import { createBrowserAudio } from '../audio/index.ts';
 import type { Attached, BrowserEnv, RoofForecastHandle, SaveReport } from '../app/index.ts';
 import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { BREAKFAST_LINE, DAY_STEPS, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, GROUP_MEAL_LINE, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
@@ -72,6 +72,7 @@ import {
   miniWindowAvailable,
   noteDistrict,
   officeRoofPreview,
+  operatingWeekOpen,
   pickingDistrict,
   procurementOpen,
   roofForecast,
@@ -509,6 +510,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     businessOpen.value = false;
     procurementOpen.value = false;
     dispatcherOpen.value = false;
+    operatingWeekOpen.value = false;
     updateRoofLabels();
   };
 
@@ -530,6 +532,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       businessOpen.value = false;
       procurementOpen.value = false;
       dispatcherOpen.value = false;
+      operatingWeekOpen.value = false;
       cancelBuild();
     }
   };
@@ -541,6 +544,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     upgradesOpen.value = false;
     procurementOpen.value = false;
     dispatcherOpen.value = false;
+    operatingWeekOpen.value = false;
     cancelBuild();
   }
 
@@ -556,6 +560,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       upgradesOpen.value = false;
       businessOpen.value = false;
       dispatcherOpen.value = false;
+      operatingWeekOpen.value = false;
       cancelBuild();
     }
   };
@@ -577,6 +582,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       businessOpen.value = false;
       procurementOpen.value = false;
       dispatcherOpen.value = false;
+      operatingWeekOpen.value = false;
       cancelBuild();
     }
     refreshUi();
@@ -589,12 +595,34 @@ export async function startGame(els: GameElements, search: string): Promise<void
       upgradesOpen.value = false;
       businessOpen.value = false;
       procurementOpen.value = false;
+      operatingWeekOpen.value = false;
       cancelBuild();
     }
   };
 
   actions.runDispatcher = (command) => {
     if (execute(command).ok) refreshUi();
+  };
+
+  actions.clickOperatingWeek = () => {
+    if (challenge !== null || uiData.peek()?.operatingWeek == null) return;
+    operatingWeekOpen.value = !operatingWeekOpen.peek();
+    if (!operatingWeekOpen.peek()) return;
+    endingOpen.value = false;
+    serviceOpen.value = false;
+    upgradesOpen.value = false;
+    businessOpen.value = false;
+    procurementOpen.value = false;
+    dispatcherOpen.value = false;
+    cancelBuild();
+  };
+
+  actions.openWeekMealBusiness = () => {
+    if (operatingWeekOpen.peek()) openBusinessPanel(GROUP_MEAL_LINE);
+  };
+
+  actions.runOperatingWeek = (command) => {
+    if (operatingWeekOpen.peek() && execute(command).ok) refreshUi();
   };
 
   actions.runNeighborhood = (command) => {
@@ -1423,6 +1451,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     else if (procurementOpen.peek()) actions.clickProcurement();
     else if (serviceOpen.peek()) actions.clickService();
     else if (dispatcherOpen.peek()) actions.clickDispatcher();
+    else if (operatingWeekOpen.peek()) actions.clickOperatingWeek();
     else if (boardOpen.peek()) actions.clickBoard();
     else if (selected.peek() !== null) actions.closeStation();
   }
@@ -1439,7 +1468,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       return;
     }
     const target = event.target;
-    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     if (event.key === ' ') {
       if (target instanceof HTMLButtonElement) return;
       event.preventDefault();

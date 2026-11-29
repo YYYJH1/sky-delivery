@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MAP_V1, MILESTONE_IDS, MILESTONE_REWARDS, REWARD_LIMITS, STEPS_PER_SECOND } from '../core/index.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, FLEET_UPGRADES_V1, MAP_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, STEPS_PER_SECOND } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
@@ -113,7 +113,7 @@ const ORDER: Check = obj({
     bool: 'early shared',
   }),
   line: boundedInt(-1, 6),
-}, { regular: bool });
+}, { regular: bool, weekSupport: bool });
 
 const STATS: Check = obj({
   stranded: int,
@@ -325,6 +325,36 @@ const DISPATCHER: Check = obj({
   manual: bool,
 });
 
+const WEEK_FOCUS = { day: natural, district: boundedInt(0, MAP_V1.districts.length - 1), peak: oneOf(['noon', 'evening']) };
+const WEEK_MEAL_MODE = oneOf(['concentrated', 'split']);
+const WEEK_DAY = obj({
+  ...WEEK_FOCUS,
+  ...fields({ natural: 'onTime total otherOnTime otherTotal supportOnTime supportTotal mealOnTime mealTotal', bool: 'met' }),
+});
+const WEEK_SUPPORT = obj({
+  ...WEEK_FOCUS, station: natural,
+  drones(value, ctx) {
+    arr(natural)(value, ctx);
+    if (Array.isArray(value) && (value.length < 1 || value.length > 2 || new Set(value).size !== value.length)) {
+      report(ctx, 'expected one or two distinct support drones');
+    }
+  },
+});
+const OPERATING_WEEK: Check = obj({
+  number: boundedInt(1, Number.MAX_SAFE_INTEGER),
+  startDay: natural,
+  days(value, ctx) {
+    arr(WEEK_DAY)(value, ctx);
+    if (Array.isArray(value) && value.length > OPERATING_WEEK_DAYS) report(ctx, 'too many week results');
+  },
+  support(value, ctx) {
+    arr(WEEK_SUPPORT)(value, ctx);
+    if (Array.isArray(value) && value.length > OPERATING_WEEK_DAYS) report(ctx, 'too many support assignments');
+  },
+  mealPlan: WEEK_MEAL_MODE,
+  mealNext: nullable(obj({ day: natural, mode: WEEK_MEAL_MODE })),
+});
+
 const CAMPAIGN: Check = obj({
   ...fields({ int: 'contentVersion delivered', num: 'money spent refunded', bool: 'nearestOwned' }),
   income: arr(num),
@@ -356,6 +386,7 @@ const CAMPAIGN: Check = obj({
   progress: SERVICE_PROGRESS,
 }, {
   dispatcher: DISPATCHER,
+  operatingWeek: OPERATING_WEEK,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
   })),

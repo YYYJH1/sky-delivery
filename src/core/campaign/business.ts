@@ -9,6 +9,7 @@ import { dayOf } from '../systems/schedule.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { BusinessArrival, BusinessBatch, BusinessDayRecord, BusinessEvent, BusinessExpansion, BusinessLineState, BusinessResult, BusinessState, BusinessTip, LargeOrderOffer, Order, SimState, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD, dist } from '../world.ts';
+import { OPERATING_WEEK_MEAL_SECOND_TICK, operatingWeekMealPlan } from './operating-week.ts';
 import { resultStep } from './rating.ts';
 import { recordBusinessTier } from './progress.ts';
 
@@ -33,6 +34,8 @@ export interface BusinessSchedule {
   shop: number | null;
   count: number;
   trial: boolean;
+  /** 团餐分批的第二个出餐时刻。第一批为向上取整的半数。 */
+  splitAt?: number;
 }
 
 export function businessSlotLimit(state: SimState): number {
@@ -65,9 +68,10 @@ export function businessMaxTier(state: SimState, line: number): number {
   return Math.min(base + bonus, BUSINESS_LINES[line]?.tiers.length ?? base);
 }
 
-/** 团餐在午高峰前下单，归入当日午高峰小结。 */
+/** 高峰前发出的两批团餐也归入当日午高峰小结。 */
 export function isBusinessPeakOrder(order: Order, day: number, peak: PeakName): boolean {
-  return peak === 'noon' && order.line === GROUP_MEAL_LINE && order.tOrder === day * DAY_STEPS + GROUP_MEAL_TICK;
+  const tick = order.tOrder - day * DAY_STEPS;
+  return peak === 'noon' && order.line === GROUP_MEAL_LINE && (tick === GROUP_MEAL_TICK || tick === OPERATING_WEEK_MEAL_SECOND_TICK);
 }
 
 /** 店铺离最近可用站点的直飞时间，单位为秒。 */
@@ -99,7 +103,10 @@ export function businessSchedule(state: SimState, line: number): BusinessSchedul
   const day = dayOf(state.step);
   const tick = rule.tick;
   const batch = info.batch;
-  if (batch?.day === day) return { day, tick, shop: batch.shop, count: batch.total, trial: batch.trial };
+  if (batch?.day === day) {
+    const splitAt = line === GROUP_MEAL_LINE ? batch.planned?.at(-1)?.tick : undefined;
+    return { day, tick, shop: batch.shop, count: batch.total, trial: batch.trial, ...(splitAt === undefined ? {} : { splitAt }) };
+  }
   if (state.config.orderEndStep !== null && day * DAY_STEPS + tick >= state.config.orderEndStep) return null;
   if (info.phase === 'trial' && info.trialDay === day) {
     if (line !== GROUP_MEAL_LINE) return { day, tick, shop: null, count: BUSINESS_V1.trialCount, trial: true };
@@ -111,7 +118,10 @@ export function businessSchedule(state: SimState, line: number): BusinessSchedul
   const event = state.campaign?.business.expansion?.today;
   const extra = event?.day === day && event.kind === 'businessSurge' && event.line === line
     ? Math.max(1, Math.round(tier.count * BUSINESS_EXPANSION_V1.surgeExtraShare)) : 0;
-  return { day, tick, shop: info.shop, count: tier.count + extra, trial: false };
+  const count = tier.count + extra;
+  const split = line === GROUP_MEAL_LINE && count > 1 && operatingWeekMealPlan(state, day) === 'split' &&
+    (state.config.orderEndStep === null || day * DAY_STEPS + OPERATING_WEEK_MEAL_SECOND_TICK < state.config.orderEndStep);
+  return { day, tick, shop: info.shop, count, trial: false, ...(split ? { splitAt: OPERATING_WEEK_MEAL_SECOND_TICK } : {}) };
 }
 
 function businessTip(state: SimState, id: TipId, business: BusinessTip): void {
@@ -343,6 +353,23 @@ function staggeredOrders(state: SimState, line: number, schedule: BusinessSchedu
   return planned;
 }
 
+function addBusinessOrder(state: SimState, line: number, arrival: BusinessArrival, priceMultiplier: number): number {
+  return addOrder(state, {
+    merchant: arrival.shop, building: arrival.building, prepSteps: arrival.prepSteps,
+    line, portion: 1, amountMultiplier: priceMultiplier,
+  }).id;
+}
+
+/** 团餐会在同一步发出多份；其他业务仍按原来的逐份日程出票。 */
+function spawnPlannedOrders(state: SimState, line: number, batch: BusinessBatch | null, tick: number, priceMultiplier: number): void {
+  if (batch?.day !== dayOf(state.step) || batch.planned === undefined || batch.orderIds === undefined) return;
+  let arrival = batch.planned[batch.orderIds.length];
+  while (arrival?.tick === tick) {
+    batch.orderIds.push(addBusinessOrder(state, line, arrival, priceMultiplier));
+    arrival = batch.planned[batch.orderIds.length];
+  }
+}
+
 function spawnStaggered(state: SimState, line: number, info: BusinessLineState, tick: number): void {
   const rule = BUSINESS_LINES[line];
   if (rule?.duration === undefined || tick < rule.tick || tick >= rule.tick + rule.duration) return;
@@ -360,15 +387,56 @@ function spawnStaggered(state: SimState, line: number, info: BusinessLineState, 
       info.trialResult = null;
     }
   }
-  const batch = info.batch;
-  if (batch?.day !== dayOf(state.step) || batch.planned === undefined || batch.orderIds === undefined) return;
-  const arrival = batch.planned[batch.orderIds.length];
-  if (arrival?.tick !== tick) return;
-  const order = addOrder(state, {
-    merchant: arrival.shop, building: arrival.building, prepSteps: arrival.prepSteps,
-    line, portion: 1, amountMultiplier: rule.priceMultiplier,
-  });
-  batch.orderIds.push(order.id);
+  spawnPlannedOrders(state, line, info.batch, tick, rule.priceMultiplier);
+}
+
+function groupMealArrivals(state: SimState, info: BusinessLineState, tick: number): void {
+  const rule = BUSINESS_LINES[GROUP_MEAL_LINE]!;
+  if (tick === OPERATING_WEEK_MEAL_SECOND_TICK) {
+    spawnPlannedOrders(state, GROUP_MEAL_LINE, info.batch, tick, rule.priceMultiplier);
+    return;
+  }
+  if (tick !== rule.tick) return;
+  const schedule = businessSchedule(state, GROUP_MEAL_LINE);
+  if (schedule?.shop == null || info.batch?.day === schedule.day) return;
+  const nBuildings = schedule.trial ? 1 : (rule.tiers[info.tier - 1]?.buildings ?? 1);
+  const district = state.campaign?.districts[DISTRICT_OFFICE]?.open === true ? DISTRICT_OFFICE : DISTRICT_OLD;
+  const available = [...(state.world.buildingsByDistrict[district] ?? [])];
+  const selected: number[] = [];
+  for (let i = 0; i < nBuildings; i++) {
+    const index = nextInt(state.rng.business, available.length);
+    const building = available.splice(index, 1)[0];
+    if (building === undefined) return;
+    selected.push(building);
+  }
+  const firstOrder = state.orderBase + state.orders.length;
+  const splitAt = schedule.splitAt;
+  const first: BusinessArrival[] = [];
+  const later: BusinessArrival[] = [];
+  const portionsPerBuilding = Math.floor(schedule.count / selected.length);
+  const extraPortions = schedule.count % selected.length;
+  let portion = 0;
+  for (const [index, building] of selected.entries()) {
+    const count = portionsPerBuilding + Number(index < extraPortions);
+    for (let i = 0; i < count; i++) {
+      const prepSteps = Math.round(nextRange(state.rng.business, PREP_MIN_SECONDS, PREP_MAX_SECONDS) * STEPS_PER_SECOND);
+      // 交替分装，两个批次都能覆盖多栋楼，且保留同一份单的出餐时间和目的地。
+      const second = splitAt !== undefined && portion % 2 === 1;
+      const arrival = { tick: second ? splitAt : tick, shop: schedule.shop, building, prepSteps };
+      if (splitAt !== undefined) (second ? later : first).push(arrival);
+      else addBusinessOrder(state, GROUP_MEAL_LINE, arrival, rule.priceMultiplier);
+      portion += 1;
+    }
+  }
+  info.batch = {
+    day: schedule.day, shop: schedule.shop, tier: info.tier, trial: schedule.trial, firstOrder, total: schedule.count,
+    ...(splitAt === undefined ? {} : { planned: [...first, ...later], orderIds: [] }),
+  };
+  if (splitAt !== undefined) spawnPlannedOrders(state, GROUP_MEAL_LINE, info.batch, tick, rule.priceMultiplier);
+  if (schedule.trial) {
+    info.trialDay = null;
+    info.trialResult = null;
+  }
 }
 
 export function businessArrivals(state: SimState): void {
@@ -378,35 +446,8 @@ export function businessArrivals(state: SimState): void {
   campaign.business.lines.forEach((info, line) => {
     const rule = BUSINESS_LINES[line];
     if (rule?.enabled !== true) return;
-    if (line !== GROUP_MEAL_LINE) {
-      spawnStaggered(state, line, info, tick);
-      return;
-    }
-    if (tick !== rule.tick) return;
-    const schedule = businessSchedule(state, line);
-    if (schedule?.shop == null || info.batch?.day === schedule.day) return;
-    const nBuildings = schedule.trial ? 1 : (rule.tiers[info.tier - 1]?.buildings ?? 1);
-    const district = campaign.districts[DISTRICT_OFFICE]?.open === true ? DISTRICT_OFFICE : DISTRICT_OLD;
-    const available = [...(state.world.buildingsByDistrict[district] ?? [])];
-    const selected: number[] = [];
-    for (let i = 0; i < nBuildings; i++) {
-      const index = nextInt(state.rng.business, available.length);
-      const building = available.splice(index, 1)[0];
-      if (building === undefined) return;
-      selected.push(building);
-    }
-    const firstOrder = state.orderBase + state.orders.length;
-    for (const building of selected) {
-      for (let i = 0; i < schedule.count / selected.length; i++) {
-        const prepSeconds = nextRange(state.rng.business, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
-        addOrder(state, { merchant: schedule.shop, building, line, portion: 1, prepSteps: Math.round(prepSeconds * STEPS_PER_SECOND), amountMultiplier: rule.priceMultiplier });
-      }
-    }
-    info.batch = { day: schedule.day, shop: schedule.shop, tier: info.tier, trial: schedule.trial, firstOrder, total: schedule.count };
-    if (schedule.trial) {
-      info.trialDay = null;
-      info.trialResult = null;
-    }
+    if (line === GROUP_MEAL_LINE) groupMealArrivals(state, info, tick);
+    else spawnStaggered(state, line, info, tick);
   });
   if (campaign.business.expansion !== undefined) spawnLargeOrder(state, dayOf(state.step), tick);
 }

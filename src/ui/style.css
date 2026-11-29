@@ -896,6 +896,87 @@ button.link {
   line-height: 1.45;
 }
 
+.operating-week {
+  width: 660px;
+  background-color: var(--paper);
+}
+
+.week-scroll {
+  max-height: min(610px, calc(max(100vh, 720px) / var(--s) - 150px));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 10px;
+}
+
+.week-scroll p {
+  margin: 5px 0;
+}
+
+.week-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.week-section {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--shade);
+}
+
+.week-section h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.week-section > strong + span {
+  margin-left: 10px;
+}
+
+.week-settings {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.week-settings label {
+  display: grid;
+  gap: 2px;
+}
+
+.week-settings select {
+  color: var(--ink);
+  background-color: var(--paper);
+  border: 1px solid var(--ink);
+  font: inherit;
+}
+
+.week-roster {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-roster caption {
+  font-weight: 700;
+  text-align: left;
+}
+
+.week-roster th,
+.week-roster td {
+  padding: 4px;
+  border-bottom: 1px solid var(--shade);
+  text-align: left;
+}
+
+.week-result {
+  font-weight: 700;
+}
+
 .business-head,
 .business-tier {
   display: flex;

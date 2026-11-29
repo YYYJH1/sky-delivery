@@ -213,6 +213,12 @@ export function EndingNote({ d }: { d: UiData }) {
             }}>{STR.business.startBreakfastTrial}</button>{' '}
           </>
         )}
+        {d.operatingWeek === null ? null : (
+          <button type="button" class="business-action" data-part="ending-operating-week" onClick={(event) => {
+            event.stopPropagation();
+            actions.clickOperatingWeek();
+          }}>{STR.operatingWeek.invitation}</button>
+        )}{' '}
         {isOriginal ? (
           <button type="button" class="business-action" data-part="ending-switch-city" onClick={(event) => {
             event.stopPropagation();

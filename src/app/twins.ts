@@ -75,6 +75,9 @@ export function twinCommand(watch: Pick<EffectWatch, 'kind' | 'station'>, comman
     case 'hireDispatcher':
     case 'setDispatchPlan':
     case 'resumeDispatchPlan':
+    case 'startOperatingWeek':
+    case 'setWeekSupport':
+    case 'setWeekMealPlan':
     case 'enableRegulars':
     case 'endBusiness':
     case 'hireBusinessSpecialist':

@@ -21,7 +21,7 @@ import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, Order, RuleColumn, RuleSet, SimState, Station, TipId } from '../types.ts';
+import type { CampaignState, CampaignStation, DispatchPlan, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, Station, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { watchPurchase } from './effects.ts';
@@ -29,6 +29,7 @@ import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_M
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationCount, stationBayCap } from './landing-pads.ts';
 import { refreshShops } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
+import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, OPERATING_WEEK_DAYS } from './operating-week.ts';
 import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
@@ -74,6 +75,9 @@ export type Command =
   | { type: 'hireDispatcher' }
   | { type: 'setDispatchPlan'; period: number; plan: DispatchPlan }
   | { type: 'resumeDispatchPlan' }
+  | { type: 'startOperatingWeek' }
+  | { type: 'setWeekSupport'; station: number | null; district: number; count: 1 | 2; peak: PeakName }
+  | { type: 'setWeekMealPlan'; mode: OperatingWeekMealMode }
   | { type: 'enableRegulars' }
   | { type: 'decorateStation'; station: number; decoration: Decoration }
   | { type: 'refundDrone'; drone: number }
@@ -136,6 +140,12 @@ export type CommandFailure =
   | 'milestoneRewardUnavailable'
   | 'dispatcherUnavailable'
   | 'dispatchPlanInvalid'
+  | 'operatingWeekUnavailable'
+  | 'operatingWeekActive'
+  | 'weekSupportLocked'
+  | 'weekSupportInvalid'
+  | 'weekMealLocked'
+  | 'weekMealInvalid'
   | 'neighborhoodLocked'
   | 'decorationLocked'
   | 'procurementReserveInvalid';
@@ -511,6 +521,52 @@ function evaluate(state: SimState, command: Command): Evaluation {
         dispatcher.triggeredAt = null;
         applyDispatcher(state, true);
         return -1;
+      });
+    }
+
+    case 'startOperatingWeek': {
+      if (!operatingWeekAvailable(state)) return fail('operatingWeekUnavailable');
+      const current = campaign.operatingWeek;
+      if (current !== undefined && current.days.length < OPERATING_WEEK_DAYS) return fail('operatingWeekActive');
+      return plan('free', 0, () => {
+        campaign.operatingWeek = nextOperatingWeek(state);
+        return -1;
+      });
+    }
+
+    case 'setWeekSupport': {
+      const week = campaign.operatingWeek;
+      const day = operatingWeekSupportEditDay(state);
+      if (week === undefined || day === null) return fail('weekSupportLocked');
+      const focus = operatingWeekFocus(state, day)!;
+      if (command.district !== focus.district || command.peak !== focus.peak || (command.count !== 1 && command.count !== 2)) {
+        return fail('weekSupportInvalid');
+      }
+      const station = command.station;
+      const drones = station === null ? [] : operatingWeekDonorDrones(state, station, focus.district).slice(0, command.count);
+      if (station !== null && drones.length < command.count) return fail('weekSupportInvalid');
+      return plan('free', 0, () => {
+        week.support = week.support.filter((assignment) => assignment.day !== day);
+        if (station !== null) week.support.push({ ...focus, station, drones });
+        return station ?? -1;
+      });
+    }
+
+    case 'setWeekMealPlan': {
+      const week = campaign.operatingWeek;
+      const day = operatingWeekMealEditDay(state);
+      if (week === undefined || day === null) return fail('weekMealLocked');
+      const { mode } = command;
+      if (mode !== 'concentrated' && mode !== 'split') return fail('weekMealInvalid');
+      return plan('free', 0, () => {
+        if (day <= today || today < week.startDay) {
+          week.mealPlan = mode;
+          week.mealNext = null;
+        } else {
+          week.mealPlan = operatingWeekMealPlan(state, today) ?? week.mealPlan;
+          week.mealNext = { day, mode };
+        }
+        return day;
       });
     }
 

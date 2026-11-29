@@ -18,6 +18,7 @@ import type { PeakKey } from './schedule.ts';
 import type { ServiceCommand } from './service.ts';
 import type { DispatchUiCommand } from './dispatcher.ts';
 import type { NeighborhoodCommand } from './neighborhood.ts';
+import type { OperatingWeekCommand } from './operating-week.ts';
 import type { UpgradeItem } from './tags.ts';
 import type { UiData } from './view-model.ts';
 
@@ -94,6 +95,7 @@ export const businessTab = signal<number | null>(null);
 export const procurementOpen = signal(false);
 export const serviceOpen = signal(false);
 export const dispatcherOpen = signal(false);
+export const operatingWeekOpen = signal(false);
 export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
 export const challengePanel = signal<(ChallengeView & {
@@ -161,6 +163,9 @@ export interface Actions {
   clickService(): void;
   clickDispatcher(): void;
   runDispatcher(command: DispatchUiCommand): void;
+  clickOperatingWeek(): void;
+  openWeekMealBusiness(): void;
+  runOperatingWeek(command: OperatingWeekCommand): void;
   runNeighborhood(command: NeighborhoodCommand): void;
   openMiniWindow(): void;
   claimService(command: ServiceCommand): void;
@@ -241,6 +246,9 @@ export const actions: Actions = {
   clickService: none,
   clickDispatcher: none,
   runDispatcher: none,
+  clickOperatingWeek: none,
+  openWeekMealBusiness: none,
+  runOperatingWeek: none,
   runNeighborhood: none,
   openMiniWindow: none,
   claimService: none,

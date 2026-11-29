@@ -17,6 +17,7 @@ import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton, ForecastSheet } from './forecast-panel.tsx';
 import { cardPlacement } from './map-layout.ts';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
+import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
@@ -39,6 +40,7 @@ import {
   mapFailed,
   menuOpen,
   miniWindowAvailable,
+  operatingWeekOpen,
   procurementOpen,
   roofForecast,
   roofLabels,
@@ -266,7 +268,11 @@ export function Schedule({ d }: { d: UiData }) {
                 {mark.endAt === undefined
                   ? <line class="business-tick" x1={mark.at * RULER_WIDTH} y1="18" x2={mark.at * RULER_WIDTH} y2="33" />
                   : <line class="business-tick" x1={mark.at * RULER_WIDTH} y1="25" x2={mark.endAt * RULER_WIDTH} y2="25" />}
-                <text class="band-name" x={(mark.at + (mark.endAt ?? mark.at)) * RULER_WIDTH / 2} y={mark.line > 3 ? 46 : 13} text-anchor="middle">{mark.text}</text>
+                {mark.splitAt === undefined ? null : <g data-part="week-meal-second-marker">
+                  <title>{mark.splitLabel}</title>
+                  <line class="business-tick" x1={mark.splitAt * RULER_WIDTH} y1="18" x2={mark.splitAt * RULER_WIDTH} y2="33" />
+                </g>}
+                <text class="band-name" x={(mark.at + (mark.endAt ?? mark.splitAt ?? mark.at)) * RULER_WIDTH / 2} y={mark.line > 3 ? 46 : 13} text-anchor="middle">{mark.text}</text>
               </g>
             ))}
             {mealBatches.map((batch) => {
@@ -436,6 +442,9 @@ export function PriceTags({ d }: { d: UiData }) {
       )}
       {challenge?.id === 'water-market' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
         <Tag part="tag-dispatcher" text={STR.dispatchPlan.title} seed={35} on={dispatcherOpen.value} onClick={() => actions.clickDispatcher()} />
+      )}
+      {challenge !== null || d.operatingWeek === null ? null : (
+        <Tag part="tag-operating-week" text={STR.operatingWeek.title} seed={54} on={operatingWeekOpen.value} onClick={actions.clickOperatingWeek} />
       )}
     </div>
   );
@@ -941,6 +950,7 @@ export function Hud() {
           {career ? <ProcurementPanel view={d.procurement} /> : null}
           {d.dispatcher === null || !dispatcherOpen.value || !active ? null
             : <DispatcherPanel view={d.dispatcher} initialPeriod={challenge?.id === 'rain-shift' ? 3 : 0} />}
+          {career && operatingWeekOpen.value && d.operatingWeek !== null ? <OperatingWeekPanel view={d.operatingWeek} /> : null}
           <PadForecast d={d} />
           {buildMode.value && buildKind.value === 'extendStation' ? (
             <Sheet kind="strip" seed={34} class="block paper pad-forecast" part="roof-extension-mode">

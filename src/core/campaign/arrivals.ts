@@ -17,9 +17,11 @@ import {
 import { nextFloat, nextRange, poisson } from '../rng.ts';
 import { curveSteps } from '../systems/curve.ts';
 import { addOrder, orderById, searchCumulative } from '../systems/orders.ts';
+import { peakAt, peakId } from '../systems/schedule.ts';
 import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
 import { DISTRICT_OFFICE } from '../world.ts';
 import { currentOpeningMultiplier } from './opening.ts';
+import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
 
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
 const DISTRICT_CURVES: readonly (readonly number[])[] = DISTRICT_RATES_V1.map((d) => curveSteps(d.curveSeconds, d.curveRate));
@@ -103,9 +105,12 @@ export function campaignArrivals(state: SimState): void {
   const tickOfDay = step % DAY_STEPS;
   const event = activeBusinessEvent(state);
   const weather = event?.kind === 'rain' ? BUSINESS_EXPANSION_V1.rainOrders : 1;
+  const focus = operatingWeekFocus(state, day);
+  const boostedDistrict = focus !== null && peakAt(step) === peakId(focus.peak) ? focus.district : -1;
   campaign.districts.forEach((district, k) => {
     if (!district.open) return;
-    const n = poisson(state.rng.orders, weather * districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city));
+    const demand = districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city);
+    const n = poisson(state.rng.orders, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
     for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event);
   });
 }

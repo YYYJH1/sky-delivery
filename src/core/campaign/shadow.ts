@@ -78,6 +78,9 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'upgradeBattery',
   'claimMilestoneReward',
   'enableRegulars',
+  'startOperatingWeek',
+  'setWeekSupport',
+  'setWeekMealPlan',
 ]);
 
 /** 这条命令要不要做给副本。 */

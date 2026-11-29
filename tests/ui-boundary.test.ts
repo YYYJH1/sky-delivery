@@ -214,7 +214,7 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'forecast-panel.tsx', 'note-panels.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'ticket-panels.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'forecast-panel.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'ticket-panels.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });

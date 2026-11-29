@@ -67,8 +67,8 @@ interface RouteTable {
 export interface DraftDrone {
   drone: Drone;
   route: readonly RouteStop[];
-  /** 这一趟从哪座站出发。只带这一项，供「协同策略」判断 */
-  from: { station: number };
+  /** 协同策略按这一趟的出发站判断，经营周的支援班次使用飞机编号。 */
+  from: { id: number; station: number };
   /** 当前试算路线的表，路线改变时清掉 */
   forecast: RouteTable | null;
 }
@@ -78,7 +78,7 @@ export function makeDrafts(state: SimState): DraftDrone[] {
   return state.drones.map((d) => ({
     drone: d,
     route: d.route,
-    from: { station: d.departed >= 0 ? d.departed : d.station },
+    from: { id: d.id, station: d.departed >= 0 ? d.departed : d.station },
     forecast: null,
   }));
 }

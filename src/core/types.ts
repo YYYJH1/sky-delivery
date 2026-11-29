@@ -119,6 +119,8 @@ export interface Drone {
 
 export interface Order {
   regular?: true;
+  /** 经营周中由当班支援机接单的记录，供当天的班次结算使用。 */
+  weekSupport?: true;
   id: number;
   line: number; // 普通订单为 -1，业务订单为业务线编号
   tOrder: number;
@@ -711,6 +713,41 @@ export interface ServiceProgress {
   };
 }
 
+export type OperatingWeekMealMode = 'concentrated' | 'split';
+
+export interface OperatingWeekFocus {
+  day: number;
+  district: number;
+  peak: PeakName;
+}
+
+export interface OperatingWeekSupport extends OperatingWeekFocus {
+  station: number;
+  drones: number[];
+}
+
+export interface OperatingWeekDay extends OperatingWeekFocus {
+  onTime: number;
+  total: number;
+  otherOnTime: number;
+  otherTotal: number;
+  supportOnTime: number;
+  supportTotal: number;
+  mealOnTime: number;
+  mealTotal: number;
+  met: boolean;
+}
+
+export interface OperatingWeek {
+  number: number;
+  /** 第一个完整经营日，从 0 开始计数。 */
+  startDay: number;
+  days: OperatingWeekDay[];
+  support: OperatingWeekSupport[];
+  mealPlan: OperatingWeekMealMode;
+  mealNext: { day: number; mode: OperatingWeekMealMode } | null;
+}
+
 export interface CampaignState {
   contentVersion: number; // 内容表的版本号，存档只记它，不记内容本身
   money: number; // 余额
@@ -745,6 +782,7 @@ export interface CampaignState {
   progress: ServiceProgress;
   dispatcher?: DispatcherState;
   neighborhood?: RegularCustomer[];
+  operatingWeek?: OperatingWeek;
 }
 
 export type Decoration = 'none' | 'plants' | 'lantern' | 'awning';

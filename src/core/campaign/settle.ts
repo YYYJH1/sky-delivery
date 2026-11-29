@@ -16,6 +16,7 @@ import { settleBusiness } from './business.ts';
 import { settleEffects } from './effects.ts';
 import { takeDayBusy } from './fleet.ts';
 import { refreshShops } from './map.ts';
+import { settleOperatingWeekDay } from './operating-week.ts';
 import { newShopAt } from './places.ts';
 import { recordServiceDay } from './progress.ts';
 import { MAX_ORDER_LIFE, decideStar, emptyCounts, pct, resultStep, tallyResults, windowOfDay } from './rating.ts';
@@ -112,6 +113,7 @@ export function settleDay(state: SimState, day: number): DayRecord {
     ...(notice?.day === day + 1 ? { businessNotice: notice } : {}),
   };
   campaign.days.push(record);
+  settleOperatingWeekDay(state, day, record.business);
   recordServiceDay(campaign, record, state.config.city);
 
   // 靠日结判断的开放项。便签随开放项一起放出，顺序是：调度台、价签、写字楼区

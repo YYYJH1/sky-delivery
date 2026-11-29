@@ -98,3 +98,10 @@ export { AWAY_CAP_SECONDS, AWAY_DAY_SECONDS, AWAY_LOG_LIMIT, AWAY_MAX_DAYS, AWAY
 export type { AwayQuote } from './campaign/away.ts';
 export type * from './types.ts';
 export { MILESTONE_IDS, MILESTONE_REWARDS, REWARD_LIMITS, SERVICE_TARGETS, addOnTime, emptyServiceProgress, forecastChargeLimit, milestoneOptions, recordBusinessTier, recordServiceDay } from './campaign/progress.ts';
+export {
+  OPERATING_WEEK_DAYS, OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_RATE, OPERATING_WEEK_OTHER_RATE,
+  OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_PEAK_BOOST,
+  OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
+  operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan,
+  activeWeekSupport, operatingWeekDonorDrones, operatingWeekMealPlan, operatingWeekMealEditDay,
+} from './campaign/operating-week.ts';

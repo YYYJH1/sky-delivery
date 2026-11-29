@@ -1,0 +1,154 @@
+import { useState } from 'preact/hooks';
+import { districtName, fmt, peakName, stationNumeral, STR } from '../content/strings.zh.ts';
+import type { DistrictIndex } from '../content/strings.zh.ts';
+import { weekMealTime } from './operating-week.ts';
+import type { OperatingWeekView } from './operating-week.ts';
+import { PanelClose, Sheet } from './sheets.tsx';
+import { actions } from './state.ts';
+
+const TEXT = STR.operatingWeek;
+type Week = NonNullable<OperatingWeekView['week']>;
+type Shift = NonNullable<Week['support']['editable']>;
+
+function shiftText(shift: Shift): string {
+  return fmt(TEXT.shift, { day: shift.day + 1, district: districtName(shift.district as DistrictIndex), peak: peakName(shift.peak) });
+}
+
+function SupportPlan({ shift, support }: { shift: Shift; support: Week['support'] }) {
+  const { stationOptions, stationPlan, previousPlan } = support;
+  const suggestion = stationPlan ?? previousPlan;
+  const [station, setStation] = useState(suggestion?.station ?? -1);
+  const [count, setCount] = useState<1 | 2>(suggestion?.drones.length === 2 ? 2 : 1);
+  const available = stationOptions.find(({ id }) => id === station)?.fleet ?? 0;
+  const flightCount = count === 2 && available >= 2 ? 2 : 1;
+  return (
+    <>
+      <strong data-part="week-shift">{shiftText(shift)}</strong>
+      {stationPlan === null ? null : <span data-part="week-support-saved">{fmt(TEXT.savedSupport, {
+        station: stationNumeral(stationPlan.station + 1), count: stationPlan.drones.length,
+      })}</span>}
+      {stationOptions.length === 0 ? <p>{TEXT.noStations}</p> : (
+        <form class="week-settings" onSubmit={(event) => {
+          event.preventDefault();
+          if (available > 0) actions.runOperatingWeek({ type: 'setWeekSupport', station, district: shift.district, count: flightCount, peak: shift.peak });
+        }}>
+          <label>{TEXT.supportStation}
+            <select data-part="week-support-station" value={String(station)} onChange={(event) => setStation(Number(event.currentTarget.value))}>
+              <option value="-1" disabled>{TEXT.chooseStation}</option>
+              {stationOptions.map((item) => <option value={String(item.id)} key={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label>{TEXT.supportCount}
+            <select data-part="week-support-count" value={String(flightCount)} onChange={(event) => setCount(event.currentTarget.value === '2' ? 2 : 1)}>
+              <option value="1">{fmt(TEXT.count, { count: 1 })}</option>
+              <option value="2" disabled={available < 2}>{fmt(TEXT.count, { count: 2 })}</option>
+            </select>
+          </label>
+          <button class="business-action" type="submit" data-part="week-support-save" disabled={available === 0}>{TEXT.saveSupport}</button>
+        </form>
+      )}
+      {stationPlan === null ? null : (
+        <button class="business-action" type="button" data-part="week-support-clear" onClick={() => actions.runOperatingWeek({
+          type: 'setWeekSupport', station: null, district: shift.district, count: 1, peak: shift.peak,
+        })}>{TEXT.clearSupport}</button>
+      )}
+    </>
+  );
+}
+
+function Crew({ week }: { week: Week }) {
+  const { support, meal } = week;
+  const { editable, active, stationPlan } = support;
+  return (
+    <>
+      <section class="week-section" aria-labelledby="week-support-heading">
+        <h3 id="week-support-heading">{STR.staff.stationAttendantName} · {TEXT.support}</h3>
+        {active === null ? null : <p data-part="week-support-active">{fmt(TEXT.activeSupport, {
+          station: stationNumeral(active.station + 1), district: districtName(active.district as DistrictIndex), count: active.drones.length,
+        })}</p>}
+        {editable === null ? <p>{TEXT.noSupportShifts}</p> : (
+          <>
+            <p>{TEXT.supportDescription}</p>
+            <SupportPlan key={`${editable.day}:${stationPlan?.station ?? ''}:${stationPlan?.drones.length ?? ''}`} shift={editable} support={support} />
+          </>
+        )}
+      </section>
+      <section class="week-section" aria-labelledby="week-meal-heading">
+        <h3 id="week-meal-heading">{STR.staff.mealPackerName} · {TEXT.meals}</h3>
+        {!meal.signed ? (
+          <><p>{TEXT.needsMeal}</p><button type="button" class="business-action" data-part="week-meal-setup" onClick={actions.openWeekMealBusiness}>{TEXT.setUpMeal}</button></>
+        ) : meal.plan === null ? <p>{TEXT.noMealDay}</p> : (
+          <>
+            <p data-part="week-meal-day"><strong>{fmt(TEXT.mealLine, { day: meal.plan.day + 1, shop: meal.plan.shop })}</strong></p>
+            <p>{TEXT.mealHint}</p>
+            <div class="business-tabs week-meal-controls">
+              {(['concentrated', 'split'] as const).map((mode) => (
+                <button type="button" class="business-action" key={mode} data-part={`week-meal-${mode}`} aria-pressed={meal.plan?.mode === mode}
+                  onClick={() => actions.runOperatingWeek({ type: 'setWeekMealPlan', mode })}>{mode === 'split'
+                    ? fmt(TEXT.split, weekMealTime)
+                    : fmt(TEXT.concentrated, { first: weekMealTime.first })}</button>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+function score(onTime: number, total: number): string {
+  return total === 0 ? TEXT.empty : fmt(TEXT.score, { onTime, total });
+}
+
+function WeekRoster({ week }: { week: Week }) {
+  return (
+    <table class="week-roster">
+      <caption>{TEXT.history}</caption>
+      <thead><tr><th scope="col">{TEXT.focusColumn}</th><th scope="col">{TEXT.focusRate}</th><th scope="col">{TEXT.otherRate}</th>
+        <th scope="col">{TEXT.supportRate}</th><th scope="col">{TEXT.mealRate}</th></tr></thead>
+      <tbody>
+        {week.roster.map(({ index, focus, result }) => focus === null ? null : (
+          <tr key={index} data-part={`week-day-${index}`} data-settled={String(result !== undefined)}>
+            <th scope="row">{shiftText(focus)}</th>
+            {result === undefined ? <td colSpan={4}>{TEXT.upcoming}</td> : (
+              <>
+                <td>{score(result.onTime, result.total)} <strong>{result.met ? TEXT.met : TEXT.short}</strong></td>
+                <td>{score(result.otherOnTime, result.otherTotal)}</td>
+                <td>{score(result.supportOnTime, result.supportTotal)}</td>
+                <td>{score(result.mealOnTime, result.mealTotal)}</td>
+              </>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
+  const { week } = view;
+  return (
+    <Sheet kind="strip" seed={54} class="block paper business operating-week" part="operating-week" attrs={{ role: 'region', 'aria-label': TEXT.title }}>
+      <div class="business-head">
+        <strong class="business-title">{TEXT.title}</strong>
+        <PanelClose inline part="operating-week-close" onClose={actions.clickOperatingWeek} />
+      </div>
+      <div class="week-scroll">
+        {week === null ? <p>{TEXT.intro}</p> : (
+          <p class="week-progress"><strong>{fmt(TEXT.range, { week: week.number, first: week.start + 1, last: week.start + view.days })}</strong>
+            <span>{week.waiting ? TEXT.waiting : fmt(TEXT.progress, { done: week.done, days: view.days, met: week.met })}</span></p>
+        )}
+        <p>{view.goals} {view.samples}</p>
+        {week?.complete ? <p class="week-result" data-part="week-result">{week.left === 0
+          ? fmt(TEXT.passed, { met: week.met })
+          : fmt(TEXT.missed, { met: week.met, left: week.left })}</p> : null}
+        {week === null || week.complete ? <button type="button" class="business-action" data-part="operating-week-start"
+          onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek' })}>{view.startToday ? (week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}</button> : null}
+        {week === null ? null : <>
+          {week.complete ? null : <Crew week={week} />}
+          <WeekRoster week={week} />
+        </>}
+      </div>
+    </Sheet>
+  );
+}
