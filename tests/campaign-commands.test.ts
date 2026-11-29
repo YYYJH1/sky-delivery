@@ -17,11 +17,14 @@ import {
   fleetOf,
   hashState,
   inboundTo,
+  isUnlocked,
+  officePreparationUntilDay,
   quoteCommand,
   refreshShops,
   stationCount,
   stationPrice,
   step,
+  unlock,
 } from '../src/core/index.ts';
 import type { SimState, StepObserver } from '../src/core/index.ts';
 import { campaignOf, expectRejected, must, quietState, roofWhere, withMoney } from './campaign-helpers.ts';
@@ -625,6 +628,50 @@ describe('命令：就近降落', () => {
 });
 
 describe('命令：开通片区', () => {
+  it('原城写字楼区随老街三星显示，从次日第一步开始可按原价开通', () => {
+    const state = withMoney(quietState({}, false));
+    const campaign = campaignOf(state);
+    const office = { type: 'openDistrict', district: 1 } as const;
+    const price = ECONOMY_V1.districtOpenPrice[1]!;
+    advance(state, 2 * DAY_STEPS);
+    campaign.districts[0]!.star = 3;
+    expect(officePreparationUntilDay(state)).toBeNull();
+    expectRejected(state, office, 'districtHidden');
+    step(state); // 第二天日结显示片区，进入第三天
+    expect(campaign.unlocks.showOffice).toBe(2 * DAY_STEPS);
+    expect(officePreparationUntilDay(state)).toBe(3);
+    expect(quoteCommand(state, office)).toEqual({ ok: false, reason: 'officePreparing', kind: 'buy', price });
+    expectRejected(state, office, 'officePreparing');
+    expect(campaign.districts[1]!.open).toBe(false);
+    expect(campaign.shopOpen.every((open, shop) => !open || MAP_V1.shops[shop]!.district !== 1)).toBe(true);
+    expect(isUnlocked(state, 'ruleSets')).toBe(false);
+    expect(isUnlocked(state, 'prioDistrict')).toBe(false);
+    expectRejected(state, { type: 'buildStation', roof: OFFICE_ROOF }, 'districtClosed');
+
+    advance(state, 3 * DAY_STEPS - state.step - 1);
+    expectRejected(withMoney(state, price - 1), office, 'officePreparing');
+    step(state);
+    expect(state.step).toBe(3 * DAY_STEPS);
+    expect(officePreparationUntilDay(state)).toBeNull();
+    expectRejected(state, office, 'notEnoughMoney');
+    withMoney(state, price);
+    must(state, office);
+    expect(campaign.money).toBe(0);
+    expect(campaign.districts[1]!.open).toBe(true);
+    expect(isUnlocked(state, 'ruleSets')).toBe(true);
+    expect(isUnlocked(state, 'prioDistrict')).toBe(true);
+  });
+
+  it('水乡显示渡口集市时可以开通', () => {
+    const state = withMoney(quietState({ city: 'waterTown' }, false));
+    const campaign = campaignOf(state);
+    state.step = 2 * DAY_STEPS;
+    campaign.districts[0]!.star = 3;
+    unlock(state, 'showOffice');
+    expect(officePreparationUntilDay(state)).toBeNull();
+    must(state, { type: 'openDistrict', district: 1 });
+  });
+
   it('上一个片区达到三星、余额够：开通价取价格表，开通后星级不变，这个片区的楼和开局开张的店开始使用', () => {
     const state = withMoney(quietState());
     const campaign = campaignOf(state);

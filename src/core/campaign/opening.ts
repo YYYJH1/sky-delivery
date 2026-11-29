@@ -4,11 +4,23 @@
 import { DISTRICT_RATES_V1 } from '../../content/districts_v1.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { SimState } from '../types.ts';
+import { DISTRICT_OFFICE } from '../world.ts';
 
 /** 一个片区现在处在开业期的第几天，以及这一天的来单倍数。 */
 export interface OpeningPhase {
   day: number; // 开业第几天，从 1 数起，1 是开通的那一天
   multiplier: number; // 这一天的来单倍数
+}
+
+/** 原城写字楼区仍在筹备时，返回可开通的游戏日，从 0 数起。 */
+export function officePreparationUntilDay(state: SimState): number | null {
+  const campaign = state.campaign;
+  if (campaign === null || state.config.city === 'waterTown' || campaign.districts[DISTRICT_OFFICE]?.open !== false) return null;
+  const revealedAt = campaign.unlocks.showOffice;
+  // 第 0 步已显示的片区是预设局面。正常经营的亮区来自日结。
+  if (revealedAt <= 0) return null;
+  const openingDay = dayOf(revealedAt) + 1;
+  return dayOf(state.step) < openingDay ? openingDay : null;
 }
 
 /** 开业期第 day 天（从 1 数起）的来单倍数。没有开业期的片区和开业期之后的天数都是 1。 */

@@ -1,7 +1,7 @@
 import { FLEET_UPGRADES_V1 } from '../content/fleet_upgrades_v1.ts';
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { activeBusinessEvent } from './business-conditions.ts';
-import { DroneState, SPEED, STEP_DIST } from './constants.ts';
+import { DroneState, RANGE, SPEED, STEP_DIST } from './constants.ts';
 import type { FleetEquipment, SimState } from './types.ts';
 
 export type FleetUpgradeKind = 'speed' | 'handling';
@@ -21,12 +21,24 @@ export function fleetUpgradeLevel(state: SimState, kind: FleetUpgradeKind): numb
   return factors.indexOf(factor);
 }
 
+function fleetSpeedFactor(state: SimState): number {
+  return state.equipment.speedFactor * (state.equipment.starterSpeedFactor ?? 1);
+}
+
+export function fleetCruiseSpeed(state: SimState): number {
+  return SPEED * fleetSpeedFactor(state);
+}
+
 export function fleetFlightSpeed(state: SimState): number {
-  return SPEED * state.equipment.speedFactor * weatherSpeedFactor(state);
+  return fleetCruiseSpeed(state) * weatherSpeedFactor(state);
 }
 
 export function fleetStepDistance(state: SimState): number {
-  return STEP_DIST * state.equipment.speedFactor * weatherSpeedFactor(state);
+  return STEP_DIST * fleetSpeedFactor(state) * weatherSpeedFactor(state);
+}
+
+export function fleetBatteryCapacity(state: SimState): number {
+  return RANGE * (state.equipment.batteryFactor ?? 1);
 }
 
 function weatherSpeedFactor(state: SimState): number {

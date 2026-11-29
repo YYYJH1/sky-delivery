@@ -86,6 +86,7 @@ export const anchor = signal<StationAnchor | null>(null);
 export const buildMode = signal(false);
 export const buildKind = signal<BuildKind>('buildStation');
 export const buildDistrict = signal<number | null>(null);
+export const officeRoofPreview = signal(false);
 export const roofForecast = signal<'running' | readonly RoofForecastResult[] | null>(null);
 export const upgradesOpen = signal(false);
 export const businessOpen = signal(false);
@@ -128,6 +129,8 @@ export const summaryPhase = signal<SummaryPhase>('closed');
 export const dayEndOpen = signal(false);
 /** 结局的提示开着，点一下收起，游戏照常运行。 */
 export const endingOpen = signal(false);
+/** 本局已有可回看的推演结果。 */
+export const forecastReviewAvailable = signal(false);
 export const districtAnchors = signal<readonly DistrictAnchor[]>([]);
 /** 开着的推演单，没有时为 null。推演进行中它写「推演中」，所有「推演」按钮也跟着写「推演中」。 */
 export const forecastSheet = signal<ForecastSheetState | null>(null);
@@ -147,6 +150,7 @@ export const tooltip = signal<TooltipInfo | null>(null);
 /** 部件的点击要做的事，由 game.ts 在启动时填上。 */
 export interface Actions {
   clickBuild(kind?: BuildKind, district?: number | null): void;
+  cancelBuild(): void;
   clickRoofForecast(): void;
   clickAddBay(): void;
   clickAddDrone(): void;
@@ -168,6 +172,7 @@ export interface Actions {
   setSpeed(speed: Speed): void;
   openMenu(): void;
   closeMenu(): void;
+  closeStation(): void;
   openChallenge(id: ChallengeId): void;
   startChallenge(): void;
   planChallenge(peak: PeakKey): void;
@@ -176,6 +181,7 @@ export interface Actions {
   nextChallenge(): void;
   returnFromChallenge(): void;
   exportSave(): void;
+  closeExport(): void;
   /** 点菜单里的导入存档：展开或收起粘贴导出码的文本框。 */
   toggleImport(): void;
   /** 点菜单里的声音开关。 */
@@ -195,15 +201,19 @@ export interface Actions {
   clickNoteName(): void;
   clickCampusStation(): void;
   clickOpenDistrict(district: number): void;
+  toggleOfficeRoofPreview(): void;
+  closeOfficeRoofPreview(): void;
   /** 点便签：标成已读，下一张才贴出来。 */
   clickTip(): void;
   /** 点高峰小结的小票或小标签：展开，游戏暂停。 */
   clickSummary(): void;
   clickSummaryContinue(): void;
   clickSummaryBoard(): void;
+  openDayEnd(): void;
   clickDayEndContinue(): void;
   clickDayEndInspectOffice(): void;
   clickEnding(): void;
+  openEnding(): void;
   clickEndingBreakfast(): void;
   /** 点「推演」：推演这个选项。host 是按钮所在的物件（改装单、站点小卡、调度台的 data-part），推演单贴在它旁边。推演进行中不响应，次数用完时提示。 */
   clickForecast(option: ForecastPlan, host: string | null): void;
@@ -211,12 +221,14 @@ export interface Actions {
   applyForecast(id: number): void;
   /** 关掉推演单。推演还在算时取消它，不扣次数。 */
   closeForecast(): void;
+  reopenForecast(): void;
 }
 
 const none = (): void => undefined;
 
 export const actions: Actions = {
   clickBuild: none,
+  cancelBuild: none,
   clickRoofForecast: none,
   clickAddBay: none,
   clickAddDrone: none,
@@ -238,6 +250,7 @@ export const actions: Actions = {
   setSpeed: none,
   openMenu: none,
   closeMenu: none,
+  closeStation: none,
   openChallenge: none,
   startChallenge: none,
   planChallenge: none,
@@ -246,6 +259,7 @@ export const actions: Actions = {
   nextChallenge: none,
   returnFromChallenge: none,
   exportSave: none,
+  closeExport: none,
   toggleImport: none,
   toggleSound: none,
   importSave: none,
@@ -258,15 +272,20 @@ export const actions: Actions = {
   clickNoteName: none,
   clickCampusStation: none,
   clickOpenDistrict: none,
+  toggleOfficeRoofPreview: none,
+  closeOfficeRoofPreview: none,
   clickTip: none,
   clickSummary: none,
   clickSummaryContinue: none,
   clickSummaryBoard: none,
+  openDayEnd: none,
   clickDayEndContinue: none,
   clickDayEndInspectOffice: none,
   clickEnding: none,
+  openEnding: none,
   clickEndingBreakfast: none,
   clickForecast: none,
   applyForecast: none,
   closeForecast: none,
+  reopenForecast: none,
 };

@@ -68,7 +68,11 @@ describe('文字：照词表', () => {
       revenueMore: '收入平均增加 ¥{amount}',
       revenueLess: '收入平均减少 ¥{amount}',
       revenueSame: '收入平均持平',
-      unclear: '全城准时单数差别不明显',
+      verdict: {
+        better: '准时单数通常更多',
+        worse: '准时单数通常更少',
+        unclear: '准时单数差别不明显',
+      },
       scope: '与推演开始时的方案对照，统计至接下来第二场高峰小结',
       apply: '采用策略',
       failed: '无法推演　{reason}',
@@ -80,6 +84,7 @@ describe('文字：照词表', () => {
       gate: '{station}号站起降口 {level} 级',
       doubleBox: '双层货箱',
       tripleBox: '三层货箱',
+      battery: '长续航电池',
       nearestBuy: '就近降落',
       nearestOn: '开启就近降落',
       nearestOff: '关闭就近降落',
@@ -104,6 +109,7 @@ describe('选项的名称和命令', () => {
     { option: { kind: 'gate', station: 1, level: 2 }, name: '二号站起降口 2 级', command: { type: 'upgradeGate', station: 1 } },
     { option: { kind: 'gate', station: 3, level: 3 }, name: '四号站起降口 3 级', command: { type: 'upgradeGate', station: 3 } },
     { option: { kind: 'doubleBox' }, name: '双层货箱', command: { type: 'buyDoubleBox' } },
+    { option: { kind: 'battery' }, name: '长续航电池', command: { type: 'upgradeBattery' } },
     { option: { kind: 'nearestBuy' }, name: '就近降落', command: { type: 'buyNearestLanding' } },
     { option: { kind: 'nearestOn' }, name: '开启就近降落', command: { type: 'setNearestLanding', on: true } },
     { option: { kind: 'nearestOff' }, name: '关闭就近降落', command: { type: 'setNearestLanding', on: false } },
@@ -179,11 +185,11 @@ describe('入口的显示条件', () => {
 });
 
 describe('改装单里哪些节点能推演', () => {
-  it('没买过的、已经开放的节点：双层货箱。没选站点时起降口两行没有，只有一座站时就近降落没开放，也没有', () => {
+  it('一座站且未选择站点时，已开放的货箱和一级提速可以推演', () => {
     const state = withMoney(quietState());
     const rows = upgradeRows(data(state), null);
     expect(rows.slice(0, 4).map((r) => r.key)).toEqual(['doubleBox', 'gate2', 'gate3', 'nearbyLanding']);
-    expect(rows.map(upgradeForecast).filter((option) => option !== null)).toEqual([{ kind: 'doubleBox' }]);
+    expect(rows.map(upgradeForecast).filter((option) => option !== null)).toEqual([{ kind: 'doubleBox' }, { kind: 'flightSpeed', level: 1 }]);
   });
 
   it('选中一座一级站：起降口 2 级能推演，3 级要先到 2 级，没有；升到 2 级之后 3 级能推演，2 级已购买，没有', () => {
@@ -199,6 +205,17 @@ describe('改装单里哪些节点能推演', () => {
     const state = withMoney(quietState());
     must(state, { type: 'buyDoubleBox' });
     expect(upgradeForecast(upgradeRows(data(state), null)[0]!)).toBeNull();
+  });
+
+  it('长续航电池在机务员到岗后可推演，购买后收起推演入口', () => {
+    const state = withMoney(quietState());
+    const option = () => upgradeForecast(upgradeRows(data(state), null).find((row) => row.key === 'battery')!);
+    expect(option()).toBeNull();
+    must(state, { type: 'buildStation', roof: 1 });
+    must(state, { type: 'hireMechanic' });
+    expect(option()).toEqual({ kind: 'battery' });
+    must(state, { type: 'upgradeBattery' });
+    expect(option()).toBeNull();
   });
 
   it('资金不足的节点也能推演：节点变淡，推演照样可以点', () => {
@@ -409,7 +426,7 @@ describe('推演单上各行的文字和数的写法', () => {
     expect(flat.revenue).toBe('收入平均持平');
   });
 
-  it('有明确结论：标题，每套一个记号，次数，准时订单，收入，统计范围；没有「差别不明显」', () => {
+  it('明确改善时写出「准时单数通常更多」，同时给出记号、单数、收入和统计范围', () => {
     const half = [9, 8, 7, 6, 6, 8, 9, 10, 7, 8, 9, 8, 7, 6, 8, 0];
     const diffs = [...half, ...half];
     expect(diffs).toHaveLength(FORECAST_V1.sequences);
@@ -419,11 +436,12 @@ describe('推演单上各行的文字和数的写法', () => {
     expect(view).toEqual<ForecastDoneView>({
       phase: 'done',
       title: '推演　二号站起降口 2 级',
+      verdict: STR.hud.forecast.verdict.better,
       marks: [...Array<'better'>(30).fill('better'), 'tie', 'tie'],
       tally: '推演 32 次，准时单数较多的有 30 次，较少的有 0 次',
       onTime: '准时订单平均多 7.3 单', // 合计 232，平均 7.25，保留一位小数时 5 进位
       revenue: `收入平均增加 ¥${String(Math.round((diffs.reduce((a, b) => a + b, 0) * 6.9) / diffs.length))}`,
-      unclear: null,
+      incomeNote: null,
       scope: '与推演开始时的方案对照，统计至接下来第二场高峰小结',
       districts: [],
       canApply: false,
@@ -438,25 +456,31 @@ describe('推演单上各行的文字和数的写法', () => {
     expect(result.verdict).toBe('worse');
     const view = doneView({ kind: 'doubleBox' }, result);
     expect(view.title).toBe('推演　双层货箱');
+    expect(view.verdict).toBe(STR.hud.forecast.verdict.worse);
     expect(view.tally).toBe('推演 32 次，准时单数较多的有 2 次，较少的有 28 次');
     expect(view.onTime).toBe('准时订单平均少 1.8 单');
     expect(view.revenue).toBe('收入平均减少 ¥18');
-    expect(view.unclear).toBeNull();
     expect(view.marks.slice(0, 2)).toEqual(['better', 'better']);
     expect(view.marks.slice(2, 4)).toEqual(['tie', 'tie']);
     expect(view.marks.slice(4)).toEqual(Array(28).fill('worse'));
   });
 
-  it('差别不明显：更好和更差的次数都不到门槛，多一行「差别不明显」', () => {
+  it('更好和更差的次数都不到门槛时写出「准时单数差别不明显」', () => {
     const half = [3, -2, 1, 0, -1, 2, 4, -3, 0, 1, 2, -1, 0, 5, -2, 1];
     const diffs = [...half, ...half];
     expect(diffs).toHaveLength(FORECAST_V1.sequences);
     const result = resultOf(diffs, diffs.map((d) => d * 4));
     expect(result.verdict).toBe('unclear');
     const view = doneView(option, result);
-    expect(view.unclear).toBe(STR.hud.forecast.unclear);
+    expect(view.verdict).toBe(STR.hud.forecast.verdict.unclear);
     expect(view.tally).toBe(fmt(STR.hud.forecast.tally, { runs: 32, better: result.better, worse: result.worse }));
     expect(view.marks.filter((m) => m === 'tie')).toHaveLength(result.tied);
+  });
+
+  it('有报价时在配送收入外列出购置费用，免费操作省略费用', () => {
+    const result = resultOf([1]);
+    expect(doneView(option, { ...result, price: 441 }).incomeNote).toContain('¥441');
+    expect(doneView(option, result).incomeNote).toBeNull();
   });
 
   it('记号：更好的在前，持平的居中，更差的在后，一套一个', () => {
@@ -570,6 +594,7 @@ function rig(charges = 2, unlocked = true) {
   const toasts: string[] = [];
   const requests: { option: ForecastAction; sequences: number }[] = [];
   const applied: Command[] = [];
+  let remembered = 0;
   const useForecast: Command = { type: 'useForecast' };
   const flow = createForecastFlow({
     state: () => state,
@@ -590,10 +615,11 @@ function rig(charges = 2, unlocked = true) {
       return applyCommand(state, command).ok;
     },
     show: (sheet) => shown.push(sheet),
+    remember: () => { remembered += 1; },
     toast: (text) => toasts.push(text),
   });
   const last = (): ForecastSheetState | null => shown[shown.length - 1] ?? null;
-  return { state, worker, client, flow, shown, toasts, requests, applied, last, charges: () => campaignOf(state).forecast.charges };
+  return { state, worker, client, flow, shown, toasts, requests, applied, last, remembered: () => remembered, charges: () => campaignOf(state).forecast.charges };
 }
 
 describe('点「推演」之后的流程', () => {
@@ -622,18 +648,60 @@ describe('点「推演」之后的流程', () => {
     const view = r.last()?.view as ForecastDoneView;
     expect(view.phase).toBe('done');
     expect(view.title).toBe('推演　双层货箱');
+    expect(view.verdict).toBe(STR.hud.forecast.verdict.better);
     // BETTER 里第一套持平，其余各套准时单数多 6 单，收入多 30 元
     const total = FORECAST_V1.sequences;
     expect(view.tally).toBe(fmt(STR.hud.forecast.tally, { runs: total, better: total - 1, worse: 0 }));
     expect(view.marks).toEqual([...Array<'better'>(total - 1).fill('better'), 'tie']);
     expect(view.onTime).toBe(onTimeText((6 * (total - 1)) / total));
     expect(view.revenue).toBe(revenueText((30 * (total - 1)) / total));
-    expect(view.unclear).toBeNull();
     // 同一个推演单的编号不变，host 不变
     expect(r.shown[1]?.id).toBe(r.shown[0]?.id);
     expect(r.last()?.host).toBe('upgrades');
     expect(r.flow.apply(r.last()!.id)).toBe(false);
     expect(r.applied).toEqual([]);
+  });
+
+  it('次数用完后仍可回看最近的结果，回看时不能采用旧策略', async () => {
+    const r = rig(1);
+    expect(r.flow.reopen()).toBe(false);
+    r.flow.click({ kind: 'card', column: 'select', rule: 'deadline', peak: null }, 'board');
+    expect(r.flow.reopen()).toBe(false);
+    r.worker.reply(r.worker.runs()[0]!, part(BETTER));
+    await settled();
+    const done = r.last();
+    expect(done?.view).toMatchObject({ phase: 'done', canApply: true });
+    expect(r.charges()).toBe(0);
+    expect(r.remembered()).toBe(1);
+    r.flow.close();
+    expect(r.last()).toBeNull();
+
+    expect(r.flow.reopen()).toBe(true);
+    expect(r.last()).toEqual({ ...done, view: { ...done!.view, canApply: false } });
+    expect(r.flow.apply(done!.id)).toBe(false);
+    expect(r.applied).toEqual([]);
+    expect(r.requests).toHaveLength(1);
+    expect(r.charges()).toBe(0);
+    expect(r.remembered()).toBe(1);
+  });
+
+  it('失败的推演不替换上一次已完成的结果', async () => {
+    const r = rig();
+    r.flow.click(OPTION, 'upgrades');
+    r.worker.reply(r.worker.runs()[0]!, part(BETTER));
+    await settled();
+    const done = r.last();
+    r.flow.close();
+
+    r.flow.click({ kind: 'addDrone', station: 0 }, 'card');
+    expect(r.flow.reopen()).toBe(false);
+    r.worker.reply(r.worker.runs()[1]!, { ok: false, reason: 'noFreeBay' });
+    await settled();
+    expect(r.last()?.view.phase).toBe('failed');
+    expect(r.flow.reopen()).toBe(true);
+    expect(r.last()).toEqual(done);
+    expect(r.charges()).toBe(1);
+    expect(r.remembered()).toBe(1);
   });
 
   it('采用晚高峰推演只改晚高峰策略，不改午高峰，不重复扣次数', async () => {

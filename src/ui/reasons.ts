@@ -52,6 +52,7 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   needDoubleBox: 'needDoubleBox',
   roofNotNearby: 'roofNotNearby',
   districtHidden: 'districtHidden',
+  officePreparing: 'officePreparing',
   ruleLocked: 'ruleLocked',
   orderNotWaiting: 'orderNotWaiting',
   gateMax: 'gateMax',
@@ -116,6 +117,8 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('landingPadLimitReached', { limit: need(context.limit, 'limit') });
     case 'districtClosed':
       return reasonText('districtClosed', { district: districtName(need(context.district, 'district') as DistrictIndex, context.city) });
+    case 'officePreparing':
+      return reasonText('officePreparing');
     case 'needStars': {
       const district = need(context.district, 'district');
       const previous = DISTRICTS[district - 1];

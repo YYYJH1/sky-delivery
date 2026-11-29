@@ -3,6 +3,7 @@
 // 路径按种子生成，同一个种子画出同一笔。线的粗细和颜色由样式表给（.mark），拉伸时线宽不变。
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
+import { STR } from '../content/strings.zh.ts';
 import { handStar, stretchCircle, stretchUnderline } from './hand.ts';
 import type { PaperKind } from './paper.ts';
 import { usePaper } from './paper-use.ts';
@@ -39,6 +40,8 @@ export interface SheetProps {
   /** 另加的属性，如 data-state。 */
   readonly attrs?: Record<string, string>;
   readonly onClick?: () => void;
+  readonly button?: boolean;
+  readonly disabled?: boolean;
   /** 物件排出来的大小量出来或者变了的时候调用，宽高是布局像素，不含缩放。站点小卡按它的高度摆放。 */
   readonly onSize?: (size: { readonly w: number; readonly h: number }) => void;
   readonly children?: ComponentChildren;
@@ -46,17 +49,36 @@ export interface SheetProps {
 
 /** 一张纸：直接当一个物件的外壳用。背景图画在 .sheet::before 上，物件的大小变了就重新画。 */
 export function Sheet(props: SheetProps) {
-  const paper = usePaper<HTMLDivElement>(props.kind, props.seed, { depth: props.depth });
+  const paper = usePaper<HTMLElement>(props.kind, props.seed, { depth: props.depth });
   const { w, h } = paper.size;
   const { onSize } = props;
   // 量出大小之后马上告诉调用者，在浏览器画出这一帧之前
   useLayoutEffect(() => {
     if (onSize !== undefined && w > 0 && h > 0) onSize({ w, h });
   }, [onSize, w, h]);
+  const Element = props.button === true ? 'button' : 'div';
   return (
-    <div class={`${props.class} sheet`} data-part={props.part} ref={paper.ref} style={{ ...props.style, ...paper.style }} onClick={props.onClick} {...props.attrs}>
+    <Element type={props.button === true ? 'button' : undefined} disabled={props.disabled} class={`${props.class} sheet`} data-part={props.part}
+      ref={(element: HTMLElement | null) => { paper.ref.current = element; }}
+      style={{ ...props.style, ...paper.style }} onClick={props.onClick} {...props.attrs}>
       {props.children}
-    </div>
+    </Element>
+  );
+}
+
+export function PanelClose({ part, onClose, inline = false, label = STR.hud.closePanel }: {
+  part: string;
+  onClose: () => void;
+  inline?: boolean;
+  label?: string;
+}) {
+  return (
+    <button type="button" class={inline ? 'panel-close inline' : 'panel-close'} data-part={part} onClick={(event) => {
+      event.stopPropagation();
+      onClose();
+    }}>
+      <span aria-hidden="true">×</span> {label}
+    </button>
   );
 }
 

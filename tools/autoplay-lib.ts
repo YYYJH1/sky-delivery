@@ -244,6 +244,8 @@ export interface SelectCards {
 
 export interface PlayOptions {
   city?: CityId;
+  /** 使用新开业经营档的基础飞行速度。缺省保留历史对照速度。 */
+  newCareer?: boolean;
   days?: number;
   clickDelay?: number;
   decideEvery?: number;
@@ -760,6 +762,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   const decideEvery = options.decideEvery ?? DECIDE_EVERY;
   const spec = POLICIES[policyId];
   const state = createState({ mode: 'campaign', seed, city: options.city, keepHistory: options.keepHistory ?? false });
+  if (options.newCareer === true) state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
   const campaign = campaignOf(state);
   campaign.money += options.startMoney ?? 0;
   if (options.business === false) campaign.business.lines = [];

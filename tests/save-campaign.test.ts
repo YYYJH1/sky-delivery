@@ -9,7 +9,7 @@ import { CONTENT_VERSION as tableVersionConst } from '../src/content/version.ts'
 
 // 旧存档样本是在内容版本 3 时写的。现在的内容版本可能更高，按数字比较，不按字面量类型
 const tableVersion: number = tableVersionConst;
-import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, advance, applyCommand, createBusinessRng, createFleetEquipment, createState, dayOf, hashState, isUnlocked, orderById, settleAway, step } from '../src/core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, advance, applyCommand, createBusinessRng, createFleetEquipment, createState, dayOf, fleetBatteryCapacity, fleetCruiseSpeed, hashState, isUnlocked, officePreparationUntilDay, orderById, settleAway, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import {
   CONTENT_VERSION,
@@ -1365,6 +1365,24 @@ describe('旧格式的存档（版本 4）', () => {
     expect(reopened.state).toEqual(state);
   });
 
+  it('开办时的基础飞速、长续航容量和安装前电量随存档保留', () => {
+    const state = structuredClone(RICH);
+    campaignOf(state).money = 10_000;
+    state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+    must(state, { type: 'hireMechanic' });
+    const batteries = state.drones.map((drone) => drone.battery);
+    must(state, { type: 'upgradeBattery' });
+    const reopened = parseSave(textOf(state));
+    if (!reopened.ok) throw new Error(reopened.reason.message);
+    expect(reopened.state.equipment).toEqual(state.equipment);
+    expect(reopened.state.drones.map((drone) => drone.battery)).toEqual(batteries);
+    expect(fleetCruiseSpeed(reopened.state)).toBe(fleetCruiseSpeed(state));
+    expect(fleetBatteryCapacity(reopened.state)).toBe(fleetBatteryCapacity(state));
+    advance(state, DAY_STEPS);
+    advance(reopened.state, DAY_STEPS);
+    expect(reopened.state).toEqual(state);
+  });
+
   it('从旧档安排试单，团餐下单后保存并接着跑，结果逐步相同', () => {
     const loaded = parseSave(v4Text());
     if (!loaded.ok) throw new Error(loaded.reason.message);
@@ -1451,6 +1469,39 @@ describe('旧格式的存档（版本 4）', () => {
 });
 
 describe('内容版本和存档里的不同：照常读，在读档的结果里标出来', () => {
+  it('写字楼区的旧档按原显示日计算筹备期，已在同日开通的不会受到影响', () => {
+    const state = createState({ mode: 'campaign', seed: 7 });
+    const campaign = campaignOf(state);
+    const revealStep = 2 * DAY_STEPS;
+    state.step = revealStep + 40;
+    campaign.districts[0]!.star = 3;
+    campaign.unlocks.showOffice = revealStep;
+    campaign.money = 1000;
+
+    const load = () => {
+      const encoded = serializeSave(state, WALL, { contentVersion: tableVersion - 1 });
+      if (!encoded.ok) throw new Error(encoded.reason.message);
+      const result = parseSave(encoded.text);
+      if (!result.ok) throw new Error(result.reason.message);
+      return result.state;
+    };
+    const office = { type: 'openDistrict', district: 1 } as const;
+    const unsettled = load();
+    expect(officePreparationUntilDay(unsettled)).toBe(3);
+    expectRejected(unsettled, office, 'officePreparing');
+    unsettled.step = 3 * DAY_STEPS;
+    must(unsettled, office);
+
+    // 旧内容允许在显示当天开通，生成一份处在这一情形的已开通存档。
+    campaign.unlocks.showOffice = 0;
+    must(state, office);
+    campaign.unlocks.showOffice = revealStep;
+    const alreadyOpen = load();
+    expect(officePreparationUntilDay(alreadyOpen)).toBeNull();
+    expect(campaignOf(alreadyOpen).districts[1]?.open).toBe(true);
+    expectRejected(alreadyOpen, office, 'alreadyOpen');
+  });
+
   it('存档里的内容版本是旧的：状态原样读进来，loadGame 的结果标出 contentChanged，界面不需要提示', async () => {
     const store = new MemoryStore();
     const state = campaignState(7);

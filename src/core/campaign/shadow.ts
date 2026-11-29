@@ -75,6 +75,7 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'setProcurementSpecialistReserve',
   'upgradeFlightSpeed',
   'upgradeHandling',
+  'upgradeBattery',
   'claimMilestoneReward',
   'enableRegulars',
 ]);

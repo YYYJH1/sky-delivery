@@ -363,6 +363,7 @@ describe('命令做不做给副本：twinCommand', () => {
     buildLandingPad: { type: 'buildLandingPad', roof: 3 },
     extendStation: { type: 'extendStation', station: 0, roof: 3 },
     hireMechanic: { type: 'hireMechanic' },
+    upgradeBattery: { type: 'upgradeBattery' },
     hireProcurement: { type: 'hireProcurement' },
     setProcurementTarget: { type: 'setProcurementTarget', station: 0, bays: 3, drones: 3 },
     setProcurementReserve: { type: 'setProcurementReserve', reserve: 500 },

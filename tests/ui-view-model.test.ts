@@ -280,7 +280,7 @@ describe('改装单', () => {
 
   it('列出现有改装和两条机务改装线，选中不同站点不改变节点顺序', () => {
     const d = data(unlockAll(campaignState()));
-    const all = ['doubleBox', 'gate2', 'gate3', 'nearbyLanding', 'flightSpeed1', 'flightSpeed2', 'flightSpeed3', 'quickHandover1', 'quickHandover2'];
+    const all = ['doubleBox', 'gate2', 'gate3', 'nearbyLanding', 'flightSpeed1', 'flightSpeed2', 'flightSpeed3', 'quickHandover1', 'quickHandover2', 'battery'];
     expect(keys(upgradeRows(d, null))).toEqual(all);
     expect(keys(upgradeRows(d, 0))).toEqual(all);
   });

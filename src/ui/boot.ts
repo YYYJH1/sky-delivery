@@ -9,7 +9,7 @@
 import { awaySecondsSince } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { createState, dropEffectWatches, settleAway } from '../core/index.ts';
+import { FLEET_UPGRADES_V1, createState, dropEffectWatches, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
 import { SLOTS, citySlotOptions, decodeSaveCode, loadGame, slotKey } from '../save/index.ts';
 import type { KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
@@ -45,7 +45,9 @@ export interface BootOptions {
 
 /** 新的一局经营模式。 */
 export function newCampaign(seed: number, city?: CityId): SimState {
-  return createState({ mode: 'campaign', seed, city });
+  const state = createState({ mode: 'campaign', seed, city });
+  state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+  return state;
 }
 
 /** 一个随机的订单种子，随机数由调用方传入。 */

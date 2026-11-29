@@ -6,7 +6,7 @@
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DroneState, LANDING_PADS_V1, extensionRoof, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DroneState, LANDING_PADS_V1, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -124,6 +124,7 @@ export interface UiData {
   /** 就近降落：没开放，能买，或者买下之后的开关。 */
   readonly nearbyLanding: UpgradeItem;
   readonly fleetUpgrades: readonly UpgradeItem[];
+  readonly equipment: { readonly speed: number; readonly range: number; readonly capacity: number };
   readonly mechanic: MechanicOffer | null;
   readonly procurement: ProcurementView | null;
   /** 价签和改装面板要不要显示：第一次日结之后余额达到内容表里的数才开放，开放之前整排价签都不出现。 */
@@ -152,6 +153,7 @@ export interface UiData {
   readonly summary: SummaryView | null;
   /** 最近一次日结，只在日结小票开着时才算。 */
   readonly dayEnd: DayEndView | null;
+  readonly hasDayEnd: boolean;
   /** 现在贴出来的便签。 */
   readonly tip: TipView | null;
   /** 到了结局时的文字。 */
@@ -338,6 +340,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     ...(tripleBox === null ? {} : { tripleBox }),
     nearbyLanding: nearbyLandingItem(state),
     fleetUpgrades: fleetUpgradeRows(state),
+    equipment: { speed: fleetCruiseSpeed(state), range: fleetBatteryCapacity(state), capacity: state.capacity },
     mechanic: mechanicOffer(state),
     procurement: procurementView(state),
     tagsShown: isUnlocked(state, 'priceTags'),
@@ -353,6 +356,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     board,
     summary: latestSummary(state, board !== null),
     dayEnd: view.dayEndOpen ? latestDayEnd(state) : null,
+    hasDayEnd: campaign.days.length > 0,
     tip: currentTip(state),
     ending: endingText(state),
     endingBreakfastTrial: endingBreakfastTrial(state),

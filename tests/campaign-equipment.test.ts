@@ -6,8 +6,10 @@ import {
   FLEET_UPGRADES_V1,
   LAND_STEPS,
   PICK_STEPS,
+  RANGE,
   SPEED,
   STEP_DIST,
+  STEPS_PER_SECOND,
   StopKind,
   TAKEOFF_STEPS,
   addOrder,
@@ -15,6 +17,8 @@ import {
   canTrackEffect,
   effectValue,
   fleetActionSteps,
+  fleetBatteryCapacity,
+  fleetCruiseSpeed,
   fleetFlightSpeed,
   fleetStepDistance,
   fleetUpgradeLevel,
@@ -47,7 +51,7 @@ describe('机务员与全机队改装', () => {
     const state = withMoney(quietState());
     expect(mechanicAvailable(state)).toBe(false);
     expectRejected(state, { type: 'hireMechanic' }, 'mechanicUnavailable');
-    expectRejected(state, { type: 'upgradeFlightSpeed', level: 1 }, 'mechanicRequired');
+    expectRejected(state, { type: 'upgradeFlightSpeed', level: 2 }, 'mechanicRequired');
     const second = must(state, { type: 'buildStation', roof });
     must(state, { type: 'refundStation', station: second });
     expect(mechanicAvailable(state)).toBe(true);
@@ -70,9 +74,83 @@ describe('机务员与全机队改装', () => {
     }
     for (const level of [1, 2]) must(state, { type: 'upgradeHandling', level });
     expect(state.equipment).toEqual({ mechanicHired: true, speedFactor: 1.15, handlingFactor: 0.5 });
-    expect(campaignOf(state).money).toBe(start - 900 - 2200 - 4800 - 1200 - 3600);
+    const prices = [...FLEET_UPGRADES_V1.speed.prices, ...FLEET_UPGRADES_V1.handling.prices];
+    expect(campaignOf(state).money).toBe(start - prices.reduce((total, price) => total + price, 0));
     expect(campaignOf(state).effectWatches.map(({ kind, level }) => [kind, level]))
       .toEqual([['flightSpeed', 1], ['flightSpeed', 2], ['flightSpeed', 3], ['handling', 1], ['handling', 2]]);
+  });
+
+  it('新开办使用较慢的基础机型，价签出现后可以在招聘机务员前提速', () => {
+    const command = { type: 'upgradeFlightSpeed', level: 1 } as const;
+    expectRejected(withMoney(quietState({}, false)), command, 'priceTagsLocked');
+    const price = FLEET_UPGRADES_V1.speed.prices[0];
+    const state = withMoney(quietState(), price);
+    state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+    expect(fleetCruiseSpeed(state)).toBeCloseTo(SPEED * 0.95);
+    expect(fleetStepDistance(state)).toBeCloseTo(STEP_DIST * 0.95);
+    const order = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 0 });
+    const drone = state.drones[0]!;
+    const shop = state.world.merchants[order.merchant]!;
+    expect(buildRound(state).ctx.flyTime[0]).toBeCloseTo(dist(drone.x, drone.y, shop.x, shop.y) / fleetCruiseSpeed(state));
+    expect(quoteCommand(state, command)).toMatchObject({ ok: true, price });
+    must(state, command);
+    expect(state.equipment.mechanicHired).toBe(false);
+    expect(fleetCruiseSpeed(state)).toBeCloseTo(SPEED * 0.95 * 1.05);
+    expect(campaignOf(state).money).toBe(0);
+    expectRejected(state, { type: 'upgradeFlightSpeed', level: 2 }, 'mechanicRequired');
+  });
+
+  it('长续航电池提高机队容量并扩大可派航程，原有飞机仍按原功率充电', () => {
+    const command = { type: 'upgradeBattery' } as const;
+    expectRejected(withMoney(quietState()), command, 'mechanicRequired');
+    const state = hiredState();
+    const { price, factor } = FLEET_UPGRADES_V1.battery;
+    expectRejected(withMoney(state, price - 1), command, 'notEnoughMoney');
+    withMoney(state, price + 2_000);
+    const drone = state.drones[0]!;
+    state.world = structuredClone(state.world);
+    const shop = state.world.merchants[0]!;
+    const building = state.world.buildings[0]!;
+    Object.assign(shop, { x: drone.x + 3000, y: drone.y });
+    Object.assign(building, { x: drone.x + 3400, y: drone.y });
+    Object.assign(state.world.merchants[1]!, { x: drone.x + 2700, y: drone.y });
+    Object.assign(state.world.buildings[1]!, { x: drone.x + 3000, y: drone.y });
+    const long = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 0 });
+    const short = addOrder(state, { merchant: 1, building: 1, portion: 1, prepSteps: 0 });
+    expect(buildRound(state).eligible).toEqual([short.id]);
+    expect(quoteCommand(state, command)).toMatchObject({ ok: true, price });
+    must(state, command);
+    expect(fleetBatteryCapacity(state)).toBe(RANGE * factor);
+    expect(drone.battery).toBe(RANGE);
+    expect(buildRound(state).eligible).toEqual([short.id]);
+    expect(campaignOf(state).money).toBe(2000);
+    expectRejected(state, command, 'alreadyOwned');
+    recordFleet(state);
+    expect(campaignOf(state).tally.day.used[0]).toBe(state.drones.length);
+    tickDrones(state);
+    const chargePerStep = RANGE / (state.config.chargeTime * STEPS_PER_SECOND);
+    expect(drone.battery).toBe(RANGE + chargePerStep);
+    for (let i = 0; i < Math.ceil(fleetBatteryCapacity(state) / chargePerStep); i++) tickDrones(state);
+    expect(drone.battery).toBe(fleetBatteryCapacity(state));
+    expect(buildRound(state).eligible).toEqual([long.id, short.id]);
+    must(state, { type: 'buyBay', station: 0 });
+    const newId = must(state, { type: 'buyDrone', station: 0 });
+    expect(state.drones[newId]?.battery).toBe(RANGE * factor);
+  });
+
+  it('安装长续航电池后，同样的剩余电量采用原有的降落优先线', () => {
+    const state = hiredState();
+    const station = state.stations[0]!;
+    const [departing, arriving] = state.drones;
+    departing!.state = DroneState.TakeoffQueue;
+    arriving!.state = DroneState.LandQueue;
+    arriving!.battery = 1200;
+    station.occupied = 1;
+    station.queue = [departing!.id, arriving!.id];
+    must(state, { type: 'upgradeBattery' });
+    runGates(state);
+    expect(departing!.state).toBe(DroneState.Takeoff);
+    expect(arriving!.state).toBe(DroneState.LandQueue);
   });
 
   it('机型提速立刻改变在途飞机和新派单的预计用时，耗电仍按飞行距离', () => {

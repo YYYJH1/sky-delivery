@@ -1,13 +1,14 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { FLEET_UPGRADES_V1, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, quoteCommand, regularStationCount, showKeyOf, stationBasePrice } from '../core/index.ts';
+import { FLEET_UPGRADES_V1, dronePrice, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, showKeyOf, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import type { UiHint } from './reasons.ts';
 import type { BuildKind, CandidateRoof } from './roofs.ts';
+import { candidateRoofs } from './roofs.ts';
 
 /**
  * 点击之后做什么：执行一个命令，只显示一条提示，或者什么也不做。
@@ -111,20 +112,22 @@ export function mechanicOffer(state: SimState): MechanicOffer | null {
 
 export function fleetUpgradeRows(state: SimState): readonly UpgradeItem[] {
   const money = state.campaign?.money ?? 0;
-  const row = (key: UpgradeKey, command: Extract<Command, { type: 'upgradeFlightSpeed' | 'upgradeHandling' }>): UpgradeItem => {
+  const row = (key: UpgradeKey, command: Extract<Command, { type: 'upgradeFlightSpeed' | 'upgradeHandling' | 'upgradeBattery' }>): UpgradeItem => {
     const quote = quoteCommand(state, command);
     const status = quote.reason;
-    if (status === 'mechanicRequired' || status === 'upgradeLevelLocked') {
-      const reason = command.type === 'upgradeFlightSpeed' ? STR.reasons.needPreviousFlightSpeed : STR.reasons.needPreviousQuickHandover;
+    const lockText = status === 'mechanicRequired'
+      ? mechanicAvailable(state) ? STR.reasons.mechanicRequired : STR.reasons.mechanicUnavailable
+      : status === 'upgradeLevelLocked' && 'level' in command
+        ? fmt(command.type === 'upgradeFlightSpeed' ? STR.reasons.needPreviousFlightSpeed : STR.reasons.needPreviousQuickHandover, { level: command.level - 1 })
+        : undefined;
+    if (lockText !== undefined) {
       return {
         key,
         price: quote.price,
         note: 'locked',
         dim: false,
         click: { kind: 'none' },
-        lockText: status === 'mechanicRequired'
-          ? mechanicAvailable(state) ? STR.reasons.mechanicRequired : STR.reasons.mechanicUnavailable
-          : fmt(reason, { level: command.level - 1 }),
+        lockText,
       };
     }
     return quoted(key, quote, command, money);
@@ -138,6 +141,7 @@ export function fleetUpgradeRows(state: SimState): readonly UpgradeItem[] {
       const level = i + 1;
       return row(`quickHandover${level}` as UpgradeKey, { type: 'upgradeHandling', level });
     }),
+    row('battery', { type: 'upgradeBattery' }),
   ];
 }
 
@@ -243,6 +247,28 @@ export interface OpenDistrictTag {
   readonly reason: CommandFailure | null;
   readonly command: Command;
   readonly startupBudget?: number;
+  readonly office?: OfficePreview;
+}
+
+export interface OfficePreview {
+  /** 可开通的游戏日，从 1 开始。准备期过去后不再显示。 */
+  readonly readyDay: number | null;
+  readonly roofs: readonly CandidateRoof[];
+  readonly budget: { readonly total: number; readonly station: number; readonly fleet: number } | null;
+}
+
+function officePreview(state: SimState, district: number, openingPrice: number): OfficePreview {
+  const day = officePreparationUntilDay(state);
+  const roofs = candidateRoofs(state, 'buildStation', district);
+  const station = Math.min(...roofs.map((roof) => roof.price));
+  const fleet = dronePrice(1) + dronePrice(2);
+  return {
+    readyDay: day === null ? null : day + 1,
+    roofs,
+    budget: Number.isFinite(station) && regularStationCount(state) < ECONOMY_V1.maxStations
+      ? { total: openingPrice + station + fleet, station, fleet }
+      : null,
+  };
 }
 
 function campusStartupBudget(state: SimState, district: number, openingPrice: number): number | undefined {
@@ -273,8 +299,9 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
     const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
+    const office = key === 'showOffice' && state.config.city !== 'waterTown' ? officePreview(state, district, quote.price) : undefined;
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
-      ...(startupBudget === undefined ? {} : { startupBudget }) });
+      ...(startupBudget === undefined ? {} : { startupBudget }), ...(office === undefined ? {} : { office }) });
   });
   return out;
 }

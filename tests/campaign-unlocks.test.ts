@@ -634,7 +634,7 @@ describe('「短程优先」、显示写字楼区、显示大学城：看星级'
     expect(isUnlocked(state, 'showCampus')).toBe(false);
   });
 
-  it('老街到三星：显示写字楼区，放出「写字楼区已可开通」的便签，之前开通写字楼区失败 districtHidden', () => {
+  it('老街到三星：显示写字楼区并贴便签，次日开放开通', () => {
     const state = withMoney(quietState({}, false));
     campaignOf(state).unlocks.priceTags = 0;
     const campaign = campaignOf(state);
@@ -647,6 +647,8 @@ describe('「短程优先」、显示写字楼区、显示大学城：看星级'
     settle(state, 1);
     expect(stepOf(state, 'showOffice')).toBe(2 * DAY_STEPS);
     expect(campaign.tips.filter((t) => t.id === 'openOffice').map((t) => t.step)).toEqual([2 * DAY_STEPS]);
+    expectRejected(state, { type: 'openDistrict', district: 1 }, 'officePreparing');
+    state.step = 3 * DAY_STEPS;
     expect(must(state, { type: 'openDistrict', district: 1 })).toBe(1);
   });
 

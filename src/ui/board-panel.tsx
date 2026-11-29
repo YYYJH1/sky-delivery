@@ -3,12 +3,13 @@
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 // 样式：白板白，铝框灰的边，圆角 6，标题和栏目名是手写体。磁贴圆角 3，选中的蓝黑实心配纸白手写字，没选中的白底细边，没开放的虚线边。
 // 底部用一段胶带贴着一张小票条，写上一场同类高峰的结果。
+import { STR } from '../content/strings.zh.ts';
 import { actions, boardOpen, pickingDistrict } from './state.ts';
 import type { BoardCard, BoardColumn, BoardView } from './board.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton } from './forecast-panel.tsx';
 import { paperImage } from './paper.ts';
-import { MarkCircle, MarkUnderline, Sheet } from './sheets.tsx';
+import { MarkCircle, MarkUnderline, PanelClose, Sheet } from './sheets.tsx';
 import type { UiData } from './view-model.ts';
 
 /** 小票条的文字是一句话，几段之间隔着全角空格。第一段（昨日的高峰）写一行，后面几段合在第二行，全角空格留在页面里但不占位置。 */
@@ -115,17 +116,18 @@ export function BoardPanel({ d }: { d: UiData }) {
   if (!boardOpen.value) {
     return (
       <div class="corner rm">
-        <Sheet kind="board" seed={41} class="block board collapsed" part="board" attrs={{ 'data-state': 'collapsed' }} onClick={() => actions.clickBoard()}>
-          <div class="board-title" data-part="board-title">
-            {board.title}
-          </div>
-          <div class="board-sub" data-part="board-sub">
+        <Sheet button kind="board" seed={41} class="block board collapsed" part="board" attrs={{ 'data-state': 'collapsed', 'aria-expanded': 'false' }} onClick={actions.clickBoard}>
+          <span class="board-collapsed-head">
+            <span class="board-title" data-part="board-title">{board.title}</span>
+            <span class="board-open-hint" data-part="board-open-hint">{STR.hud.openPanel}</span>
+          </span>
+          <span class="board-sub" data-part="board-sub">
             {board.sub}
-          </div>
+          </span>
           {board.picked.map((name) => (
-            <div key={name} class="board-picked">
+            <span key={name} class="board-picked">
               {name}
-            </div>
+            </span>
           ))}
         </Sheet>
       </div>
@@ -148,6 +150,7 @@ export function BoardPanel({ d }: { d: UiData }) {
               ))}
             </div>
           )}
+          <PanelClose inline part="board-close" onClose={actions.clickBoard} />
         </div>
         {board.columns.map((column, index) => (
           <Column key={column.key} column={column} board={board} index={index} info={d.forecast} />

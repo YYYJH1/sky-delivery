@@ -83,6 +83,9 @@ const EQUIPMENT: Check = obj({
   mechanicHired: bool,
   speedFactor: upgradeFactor(FLEET_UPGRADES_V1.speed.factors),
   handlingFactor: upgradeFactor(FLEET_UPGRADES_V1.handling.factors),
+}, {
+  starterSpeedFactor: upgradeFactor([1, FLEET_UPGRADES_V1.starterSpeedFactor]),
+  batteryFactor: upgradeFactor([1, FLEET_UPGRADES_V1.battery.factor]),
 });
 const PROCUREMENT: Check = obj({
   hired: bool,

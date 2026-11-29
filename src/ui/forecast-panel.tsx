@@ -1,10 +1,10 @@
 // 数据员的推演在界面上的两样东西：入口处的「推演」按钮，和点了之后打开的推演单。
 // 按钮是文字本身（加下划线），在改装单的节点旁、站点小卡的「本站可购买」旁、调度台的磁贴上。数据员没到岗时没有按钮。
-// 推演单是一张纸条：标题，每套订单序列一个记号（更好是实心的向上三角，更差是空心的向下三角，持平是一小段横线，
+// 推演单是一张纸条：标题、结论、每套订单序列一个记号（更好是实心的向上三角，更差是空心的向下三角，持平是一小段横线，
 // 一行最多 MARKS_PER_ROW 个，套数多时排成几行，纸条的宽度不变），更好和更差的次数，准时订单一行，收入一行，
-// 差别不明显时加一行，最后一行小字写统计范围。
+// 最后一行小字写统计范围。
 // 推演单贴在按钮所在的物件旁边，不压住改装单、站点小卡、调度台和别的纸条，贴的办法与便签相同（note-panels.tsx）。
-// 点推演单收起，右键和 Esc 也收起。部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
+// 用收起按钮、点击纸面、右键或 Esc 收起。部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { MARKS_PER_ROW, forecastButton, forecastOptionName, markRows } from './forecast.ts';
@@ -12,7 +12,8 @@ import type { ForecastInfo, ForecastMark, ForecastPlan, ForecastSheetState } fro
 import type { Rect } from './map-layout.ts';
 import { hudRects } from './note-panels.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, forecastSheet, windowView } from './state.ts';
+import { PanelClose } from './sheets.tsx';
+import { actions, cityTravel, forecastSheet, windowView } from './state.ts';
 import type { WindowView } from './state.ts';
 import { placeTip } from './tip-anchor.ts';
 import type { UiData } from './view-model.ts';
@@ -27,12 +28,14 @@ export function ForecastButton({ info, option, host, part }: { info: ForecastInf
   const view = forecastButton(info, option, busy);
   if (view === null || option === null) return null;
   const cls = `forecast-btn${view.dim ? ' dim' : ''}${view.busy ? ' busy' : ''}`;
+  const optionName = forecastOptionName(option, cityTravel.value.current);
   return (
     <button
       type="button"
       class={cls}
       data-part={part}
-      aria-label={fmt(STR.hud.forecast.title, { option: forecastOptionName(option) })}
+      aria-label={fmt(STR.hud.forecast.title, { option: optionName })}
+      title={fmt(STR.hud.forecast.hint, { option: optionName })}
       disabled={view.busy}
       onClick={(event) => {
         event.stopPropagation();
@@ -87,8 +90,9 @@ function SheetBody({ state }: { state: ForecastSheetState }) {
   const v = state.view;
   return (
     <>
-      <div class="forecast-title" data-part="forecast-title">
-        {v.title}
+      <div class="forecast-heading">
+        <div class="forecast-title" data-part="forecast-title">{v.title}</div>
+        <PanelClose part="forecast-close" onClose={actions.closeForecast} inline />
       </div>
       {v.phase === 'running' ? (
         <div class="forecast-line" data-part="forecast-running">
@@ -102,6 +106,7 @@ function SheetBody({ state }: { state: ForecastSheetState }) {
       ) : null}
       {v.phase === 'done' ? (
         <>
+          <div class="forecast-verdict" data-part="forecast-verdict">{v.verdict}</div>
           <Marks marks={v.marks} />
           <div class="forecast-line" data-part="forecast-tally">
             {v.tally}
@@ -112,10 +117,8 @@ function SheetBody({ state }: { state: ForecastSheetState }) {
           <div class="forecast-line" data-part="forecast-revenue">
             {v.revenue}
           </div>
-          {v.unclear === null ? null : (
-            <div class="forecast-line" data-part="forecast-unclear">
-              {v.unclear}
-            </div>
+          {v.incomeNote === null ? null : (
+            <div class="forecast-scope" data-part="forecast-income-note">{v.incomeNote}</div>
           )}
           {v.districts.length === 0 ? null : (
             <div class="forecast-districts" data-part="forecast-districts">
@@ -196,7 +199,7 @@ function ForecastPaper({ sheet }: { sheet: ForecastSheetState; d: UiData }) {
     visibility: place === null ? 'hidden' : 'visible',
   };
   return (
-    <div class="block paper forecast sheet" data-part="forecast" data-phase={sheet.view.phase} ref={paper.ref} style={style} onClick={() => actions.closeForecast()}>
+    <div class="block paper forecast sheet" data-part="forecast" data-phase={sheet.view.phase} ref={paper.ref} style={style} onClick={actions.closeForecast}>
       <SheetBody state={sheet} />
     </div>
   );

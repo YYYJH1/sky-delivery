@@ -8,7 +8,7 @@ import { STR, fmt, reasonText } from '../content/strings.zh.ts';
 import { FORECAST_V1 } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { doneView, failedView, forecastAction, forecastCommand, forecastOptionName, runningView } from './forecast.ts';
-import type { ForecastOption, ForecastPlan, ForecastSheetState, ForecastSheetView } from './forecast.ts';
+import type { ForecastDoneView, ForecastOption, ForecastPlan, ForecastSheetState, ForecastSheetView } from './forecast.ts';
 import { failureContext, failureText } from './reasons.ts';
 
 export interface ForecastFlowDeps {
@@ -24,6 +24,8 @@ export interface ForecastFlowDeps {
   readonly apply: (command: Command) => boolean;
   /** 显示推演单，null 是收起。 */
   readonly show: (sheet: ForecastSheetState | null) => void;
+  /** 有已完成的推演可以回看。 */
+  readonly remember?: () => void;
   /** 系统提示。 */
   readonly toast: (text: string) => void;
 }
@@ -35,6 +37,8 @@ export interface ForecastFlow {
   apply(id: number): boolean;
   /** 关掉推演单。推演还在算时取消它，不扣次数。 */
   close(): void;
+  /** 回看本次游戏中最后一次已完成的推演。 */
+  reopen(): boolean;
   /** 有推演在算。 */
   busy(): boolean;
 }
@@ -53,6 +57,7 @@ export function createForecastFlow(deps: ForecastFlowDeps): ForecastFlow {
   /** 在算的推演。关掉推演单或者出了结果之后为 null。 */
   let active: { readonly id: number; readonly handle: ForecastHandle } | null = null;
   let ready: { readonly id: number; readonly option: CardOption; readonly before: string } | null = null;
+  let lastDone: (ForecastSheetState & { readonly view: ForecastDoneView }) | null = null;
 
   const show = (id: number, host: string | null, view: ForecastSheetView): void => deps.show({ id, host, view });
 
@@ -101,7 +106,9 @@ export function createForecastFlow(deps: ForecastFlowDeps): ForecastFlow {
           return;
         }
         if (option.kind === 'card' && before !== null) ready = { id, option, before };
-        show(id, host, doneView(option, result, city));
+        lastDone = { id, host, view: doneView(option, result, city) };
+        deps.show(lastDone);
+        deps.remember?.();
       },
       (error: unknown) => {
         if (!settle()) return;
@@ -133,5 +140,12 @@ export function createForecastFlow(deps: ForecastFlowDeps): ForecastFlow {
     current?.handle.cancel();
   }
 
-  return { click, apply, close, busy: () => active !== null };
+  function reopen(): boolean {
+    if (active !== null || lastDone === null) return false;
+    ready = null;
+    deps.show({ ...lastDone, view: { ...lastDone.view, canApply: false } });
+    return true;
+  }
+
+  return { click, apply, close, reopen, busy: () => active !== null };
 }

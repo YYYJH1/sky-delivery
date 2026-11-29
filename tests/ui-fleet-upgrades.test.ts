@@ -13,10 +13,13 @@ describe('改装单的机务员和机队改装', () => {
     const state = withMoney(quietState());
     expect(mechanicOffer(state)).toBeNull();
     expect(mechanicStation(state)).toBeNull();
-    expect(fleetUpgradeRows(state).every((row) => row.lockText === STR.reasons.mechanicUnavailable && upgradeForecast(row) === null)).toBe(true);
+    const [starter, ...advanced] = fleetUpgradeRows(state);
+    expect(starter).toMatchObject({ key: 'flightSpeed1', price: 480, note: 'desc' });
+    expect(upgradeForecast(starter!)).toEqual({ kind: 'flightSpeed', level: 1 });
+    expect(advanced.every((row) => row.lockText === STR.reasons.mechanicUnavailable && upgradeForecast(row) === null)).toBe(true);
     const second = must(state, { type: 'buildStation', roof: 1 });
     expect(mechanicOffer(state)).toEqual({ hired: false, price: 500, dim: false });
-    expect(fleetUpgradeRows(state).every((row) => row.lockText === STR.reasons.mechanicRequired)).toBe(true);
+    expect(fleetUpgradeRows(state).slice(1).every((row) => row.lockText === STR.reasons.mechanicRequired)).toBe(true);
     const money = campaignOf(state).money;
     must(state, { type: 'hireMechanic' });
     expect(campaignOf(state).money).toBe(money - 500);
@@ -31,8 +34,9 @@ describe('改装单的机务员和机队改装', () => {
     must(state, { type: 'buildStation', roof: 1 });
     must(state, { type: 'hireMechanic' });
     const rows = fleetUpgradeRows(state);
-    expect(rows.map(({ price }) => price)).toEqual([900, 2200, 4800, 1200, 3600]);
-    expect(rows.map(({ note }) => note)).toEqual(['desc', 'locked', 'locked', 'desc', 'locked']);
+    expect(rows.map(({ price }) => price)).toEqual([480, 2200, 4800, 1200, 3600, 1400]);
+    expect(rows.map(({ note }) => note)).toEqual(['desc', 'locked', 'locked', 'desc', 'locked', 'desc']);
+    expect(rows.at(-1)?.click).toEqual({ kind: 'run', command: { type: 'upgradeBattery' } });
     expect(rows[1]?.lockText).toBe(fmt(STR.reasons.needPreviousFlightSpeed, { level: 1 }));
     expect(rows[4]?.lockText).toBe(fmt(STR.reasons.needPreviousQuickHandover, { level: 1 }));
     for (const row of [rows[0]!, rows[3]!]) {
@@ -43,7 +47,7 @@ describe('改装单的机务员和机队改装', () => {
     }
     campaignOf(state).money = 0;
     const next = fleetUpgradeRows(state);
-    expect(next.map(({ note }) => note)).toEqual(['owned', 'desc', 'locked', 'owned', 'desc']);
+    expect(next.map(({ note }) => note)).toEqual(['owned', 'desc', 'locked', 'owned', 'desc', 'desc']);
     expect(next[1]?.dim).toBe(true);
     expect(upgradeForecast(next[1]!)).toEqual({ kind: 'flightSpeed', level: 2 });
     expect(upgradeForecast(next[4]!)).toEqual({ kind: 'quickHandover', level: 2 });

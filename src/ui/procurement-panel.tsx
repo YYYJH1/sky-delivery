@@ -1,6 +1,6 @@
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { ProcurementView } from './procurement.ts';
-import { Sheet } from './sheets.tsx';
+import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, procurementOpen } from './state.ts';
 
 const TEXT = STR.procurement;
@@ -22,6 +22,7 @@ export function ProcurementPanel({ view }: { view: ProcurementView | null }) {
             {fmt(TEXT.hire, { price: view.price })}
           </button>
         )}
+        <PanelClose inline part="procurement-close" onClose={actions.clickProcurement} />
       </div>
       <div class="procurement-help">{TEXT.desc}</div>
       {view.hired ? (

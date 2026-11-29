@@ -273,7 +273,7 @@ export const STR = {
     button: '服务成绩 {count} 单',
     ready: '{count} 项奖励待选',
     page: '配送数据',
-    close: '收起',
+    endingReopen: '查看经营结局',
     next: '累计准时 {count} / {target} 单',
     complete: '已达成全部准时单数目标',
     record: '第 {day} 天',
@@ -298,6 +298,10 @@ export const STR = {
   },
   /** 常驻界面 */
   hud: {
+    closePanel: '关闭',
+    openPanel: '展开',
+    cancelBuild: '取消选址',
+    newStationPrompt: '选择一块空屋顶建站。',
     // 左上小票
     ticket: '资金　¥{balance}　今日收入 ¥{earned}',
     // 日程纸条。午高峰、晚高峰两个标签用 PEAKS。
@@ -322,6 +326,12 @@ export const STR = {
       // 地图上显示了、还没开通的片区中间的价签
       openDistrict: '开通{district} ¥{price}',
       campusStartupBudget: '连起降点及 4 架无人机，合计 ¥{price} 起',
+    },
+    office: {
+      readyDay: '第 {day} 天早上可开通',
+      budget: '建议预留 ¥{total} 起',
+      breakdown: '开通 ¥{opening} · 建站 ¥{station} 起 · 两架无人机 ¥{fleet}',
+      preview: '查看屋顶报价',
     },
     pad: {
       roof: '起降点　停机位上限 {limit}　¥{price}',
@@ -390,7 +400,15 @@ export const STR = {
       place: '{district} {name}',
     },
     // 改装单里每个节点说明下面的两行：适用条件和对应指标。{text} 是各节点自己的文字，见 upgrades 里的 when 和 metric
-    upgradeLines: { when: '适用条件　{text}', metric: '对应指标　{text}' },
+    upgradeLines: {
+      aircraft: '无人机改装',
+      station: '站点设施',
+      cruise: '巡航速度 {speed}／秒',
+      battery: '满电航程 {range}',
+      capacity: '每趟最多 {count} 份',
+      when: '适用条件　{text}',
+      metric: '对应指标　{text}',
+    },
     // 选中一座站时旁边的小卡。
     // 站号写成「{station}号站」，{station} 用 stationNumeral，等降落的架数用上面的 holding，等起飞的架数用 takeoffQueue。
     // 下面是最近一场高峰里这座站的一行（recent 是块的标题，{peak} 用高峰名），没有这座站的记录时只写 none，
@@ -415,9 +433,13 @@ export const STR = {
     // 推演单上准时订单的平均值保留一位小数，收入取整数。平均值的绝对值小于 0.05 单或 0.5 元时写持平
     forecast: {
       button: '推演',
+      reopen: '查看最近推演',
       charges: '推演次数 {count}/{max}',
       running: '推演中',
       title: '推演　{option}',
+      hint: '用同一批订单对比当前方案和「{option}」',
+      verdict: { better: '准时单数通常更多', worse: '准时单数通常更少', unclear: '准时单数差别不明显' },
+      incomeNote: '购置 ¥{price}，未计入上述配送收入。',
       tally: '推演 {runs} 次，准时单数较多的有 {better} 次，较少的有 {worse} 次',
       onTimeMore: '准时订单平均多 {count} 单',
       onTimeLess: '准时订单平均少 {count} 单',
@@ -447,6 +469,7 @@ export const STR = {
         nearestOn: '开启就近降落',
         nearestOff: '关闭就近降落',
         flightSpeed: '机型提速 {level} 级',
+        battery: '长续航电池',
         quickHandover: '快速交接 {level} 级',
         card: '{column}改为{card}',
         cardInPeak: '{peak}{column}改为{card}',
@@ -549,6 +572,12 @@ export const STR = {
       when: SPEED_WHEN,
       metric: SPEED_METRIC,
     },
+    battery: {
+      name: '长续航电池 ¥{price}',
+      desc: '全队满电航程增加 25%，充满电需要更久',
+      when: '跨片区配送或长距离订单较多',
+      metric: '满电航程',
+    },
     quickHandover1: {
       name: '快速交接 1 级 ¥{price}',
       desc: '将起飞、降落、取餐和送达用时缩短至基础的 75%',
@@ -568,7 +597,7 @@ export const STR = {
     mechanicName: '周岚',
     nameBadge: '{role}　{name}',
     hire: '招聘机务员 ¥{price}',
-    desc: '开放机型提速和快速交接',
+    desc: '可安装长续航电池、进阶提速和快速交接',
     hired: '已到岗',
   },
 
@@ -625,6 +654,7 @@ export const STR = {
     trialFailed: '试单准时 {onTime} 份，共 {total} 份，至少要 {need} 份',
     retry: '再试一次',
     shop: '{shop}　离最近的站点 {seconds} 秒',
+    chooseAnotherShop: '换一家',
     sign: '签约',
     changeShop: '更换店铺',
     signed: '{tier}　每天 11:10，{count} 份',
@@ -736,6 +766,7 @@ export const STR = {
   /** 日结 */
   dayEnd: {
     title: '日结',
+    reopen: '查看最近日结',
     day: '第 {day} 天',
     rows: {
       ordered: '今日订单',
@@ -786,11 +817,11 @@ export const STR = {
     // 第一次日结之后，资金达到价签开放的数（内容表 UNLOCKS_V1.priceTagsBalance）
     canAddBay: '停机位已满时，先新增停机位，再购买无人机。',
     // 与上一条同时：价签开放时数据员到岗，推演不收费
-    dataClerk: '数据员已到岗。点击「推演」，比较购买或调整策略的效果。',
+    dataClerk: '拿不准要不要改装或换策略时，点「推演」和当前方案比一比。',
     // 第一次有站点在一场高峰里有无人机排队（等待起飞或等待降落）的时间大于一成，内容表 NOTES_V1.gateBusyPct
     gateBusy: '{station}号站出现起降排队。可在改装中查看起降口。',
     // 老街三星
-    openOffice: '点击地图上的价签，开通写字楼区。',
+    openOffice: '写字楼区已显示。先看报价和开通日期。',
     businessOpened: '团餐今天 11:10 有一批试单，共 {count} 份。',
     businessTrialPassed: '团餐试单通过，可以在业务中签约。',
     businessTrialFailed: '团餐试单准时 {onTime} 份，可以在业务中再试一次。',
@@ -891,6 +922,7 @@ export const STR = {
     roofNotNearby: '扩建需要同一片区内的邻近屋顶',
     // 片区还没在地图上出现。显示的条件在内容表 UNLOCKS_V1.show 里：{previous} 是要升星的片区，{star} 是星级的汉字
     districtHidden: '{previous}达到{star}星后显示',
+    officePreparing: '写字楼区明早开放，今天可以先看屋顶报价',
     // 换到一张还没开放的卡。数据员还没到岗时点推演也用这一条
     ruleLocked: '尚未解锁',
     // 推演次数用完了。每场高峰结束后加一次

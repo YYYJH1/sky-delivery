@@ -11,7 +11,7 @@ import {
   STEPS_PER_SECOND,
   StopKind,
 } from '../constants.ts';
-import { fleetActionSteps, fleetStepDistance } from '../equipment.ts';
+import { fleetActionSteps, fleetBatteryCapacity, fleetStepDistance } from '../equipment.ts';
 import { orderById } from './orders.ts';
 import { creditOrder, deliverOrder } from './settlement.ts';
 import { hasFreeBay, nearestFreeStation } from './stations.ts';
@@ -263,10 +263,11 @@ function tickDrone(state: SimState, d: Drone): void {
         return;
       case DroneState.Dock:
       case DroneState.TakeoffQueue: {
-        // 停在机位上充电，包括等起飞的时候
-        if (d.battery < RANGE) {
+        // 停在机位上充电，包括等起飞的时候。换大电池不影响机位的充电功率。
+        const capacity = fleetBatteryCapacity(state);
+        if (d.battery < capacity) {
           const b = d.battery + RANGE / (state.config.chargeTime * STEPS_PER_SECOND);
-          d.battery = b > RANGE ? RANGE : b;
+          d.battery = b > capacity ? capacity : b;
         }
         return;
       }

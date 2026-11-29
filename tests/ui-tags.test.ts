@@ -3,13 +3,39 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { bayPrice, dronePrice, gatePrice, hashState, landingPadPrice, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
+import { DAY_STEPS, bayPrice, dronePrice, gatePrice, hashState, landingPadPrice, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
 import { candidateRoofs } from '../src/ui/roofs.ts';
 import { buildTag, doubleBoxItem, gateItem, gateRows, nearbyLandingItem, openDistrictTags, stationTags, tagFromQuote } from '../src/ui/tags.ts';
 import { campaignOf, campaignState as lockedState, must, quietState, unlockAll, withMoney } from './campaign-helpers.ts';
 
 /** 这个文件里的测试都要能买东西，所以开局先把价签、双层货箱这些开放项全部打开。开放条件本身的测试在 ui-unlocks.test.ts。 */
 const campaignState = (): ReturnType<typeof lockedState> => unlockAll(lockedState());
+
+it('筹备日显示未开通写字楼区的实际建站价以及开通、建站、两架无人机的预算', () => {
+  const state = withMoney(campaignState());
+  const campaign = campaignOf(state);
+  campaign.districts[0]!.star = 3;
+  campaign.unlocks.showOffice = 2 * DAY_STEPS;
+  state.step = 2 * DAY_STEPS;
+  const before = hashState(state);
+  const tag = openDistrictTags(state).find((item) => item.district === 1)!;
+  const roofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
+  const prices = roofs.map((roof) => stationPrice(1, roof));
+  const fleet = dronePrice(1) + dronePrice(2);
+  const station = Math.min(...prices);
+  expect(tag).toMatchObject({ ok: false, reason: 'officePreparing', office: { readyDay: 4, budget: { total: tag.price + station + fleet, station, fleet } } });
+  expect(tag.office?.roofs.map(({ roof, price, reason }) => [roof, price, reason])).toEqual(roofs.map((roof, index) => [roof, prices[index], 'districtClosed']));
+  expect(candidateRoofs(state).every(({ district }) => district !== 1)).toBe(true);
+  expect(hashState(state)).toBe(before);
+
+  state.step = 3 * DAY_STEPS;
+  campaign.money = tag.price;
+  const available = openDistrictTags(state).find((item) => item.district === 1)!;
+  expect(available).toMatchObject({ ok: true, office: { readyDay: null, budget: tag.office?.budget } });
+  must(state, { type: 'openDistrict', district: 1 });
+  expect(campaign.money).toBe(0);
+  expect(openDistrictTags(state).some(({ district }) => district === 1)).toBe(false);
+});
 
 it('大学城开通价签另列起降点和四架无人机的最低启动费用', () => {
   const state = withMoney(campaignState());

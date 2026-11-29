@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { DispatcherView } from './dispatcher.ts';
-import { Sheet } from './sheets.tsx';
+import { PanelClose, Sheet } from './sheets.tsx';
 import { actions } from './state.ts';
 
 const TEXT = STR.dispatchPlan;
@@ -17,6 +17,7 @@ export function DispatcherPanel({ view, initialPeriod = 0 }: { view: DispatcherV
         <strong class="business-title">{TEXT.title}</strong>
         {periods === null ? <button type="button" class={view.dim ? 'business-action dim' : 'business-action'} data-part="hire-dispatcher"
           onClick={() => actions.runDispatcher({ type: 'hireDispatcher' })}>{fmt(TEXT.hire, { price: view.price })}</button> : null}
+        <PanelClose inline part="dispatcher-close" onClose={actions.clickDispatcher} />
       </div>
       {plan === undefined ? <div>{TEXT.intro}</div> : (
         <>

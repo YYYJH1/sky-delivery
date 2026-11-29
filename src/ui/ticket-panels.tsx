@@ -6,7 +6,7 @@
 // 高峰小结生成时从右侧送出，只露出标题和时段，不打断游戏。点一下展开并暂停，「继续」恢复，十几秒不点就收起，
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
-import { MarkCircle, Sheet } from './sheets.tsx';
+import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
 import { actions, boardOpen, dayEndOpen, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
 import type { CompareBlock, FleetBlock, RecordNote, SummaryDistrictLine, TicketRow } from './tickets.ts';
@@ -204,6 +204,7 @@ export function SummaryTicket({ d }: { d: UiData }) {
           depth={4}
           class={boardOpen.value ? 'block slip ticket-tab shifted' : 'block slip ticket-tab'}
           part="summary-tab"
+          button
           onClick={() => actions.clickSummary()}
         >
           {s.title}
@@ -225,6 +226,7 @@ export function SummaryTicket({ d }: { d: UiData }) {
   return (
     <div class={beside ? 'corner rt beside' : 'corner rt'}>
       <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="summary">
+        <PanelClose part="summary-close" onClose={actions.clickSummaryContinue} />
         <div class="ticket-scroll" data-part="summary-scroll">
           <div class="ticket-title" data-part="summary-title">
             {s.title}
@@ -282,13 +284,13 @@ export function SummaryTicket({ d }: { d: UiData }) {
         </div>
         <div class="actions">
           {s.openBoard === null ? null : (
-            <span class="link" data-part="summary-board" onClick={() => actions.clickSummaryBoard()}>
+            <button type="button" class="link" data-part="summary-board" onClick={actions.clickSummaryBoard}>
               {s.openBoard}
-            </span>
+            </button>
           )}
-          <span class="link" data-part="summary-continue" onClick={() => actions.clickSummaryContinue()}>
+          <button type="button" class="link" data-part="summary-continue" onClick={actions.clickSummaryContinue}>
             {s.next}
-          </span>
+          </button>
         </div>
       </Sheet>
     </div>
@@ -301,6 +303,7 @@ export function DayEndTicket({ d }: { d: UiData }) {
   return (
     <div class={d.board !== null ? 'corner rt beside' : 'corner rt'}>
       <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="dayend">
+        <PanelClose part="day-end-close" onClose={actions.clickDayEndContinue} />
         <div class="ticket-scroll" data-part="dayend-scroll">
           <div class="ticket-title" data-part="dayend-title">
             {e.title}
@@ -356,9 +359,9 @@ export function DayEndTicket({ d }: { d: UiData }) {
               {e.officeReview.action}
             </button>
           )}
-          <span class="link" data-part="dayend-continue" onClick={() => actions.clickDayEndContinue()}>
+          <button type="button" class="link" data-part="dayend-continue" onClick={actions.clickDayEndContinue}>
             {e.next}
-          </span>
+          </button>
         </div>
       </Sheet>
     </div>

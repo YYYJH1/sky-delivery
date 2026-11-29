@@ -67,10 +67,10 @@ export interface CandidateRoof {
   readonly flight: RoofFlight;
 }
 
-/** 可以建站的候选屋顶：所在片区已开通，屋顶上还没有站。按地图 v1 里的顺序。 */
 export type BuildKind = 'buildStation' | 'buildLandingPad' | 'extendStation';
 
-export function candidateRoofs(state: SimState, kind: Exclude<BuildKind, 'extendStation'> = 'buildStation'): CandidateRoof[] {
+/** 选址只列已开通的片区。查看报价时可限定一个尚未开通的片区。 */
+export function candidateRoofs(state: SimState, kind: Exclude<BuildKind, 'extendStation'> = 'buildStation', previewDistrict?: number): CandidateRoof[] {
   const campaign = state.campaign;
   if (campaign === null) return [];
   const { merchants, buildings } = state.world;
@@ -78,7 +78,7 @@ export function candidateRoofs(state: SimState, kind: Exclude<BuildKind, 'extend
   const out: CandidateRoof[] = [];
   mapForCity(state.config.city).roofs.forEach((roof, index) => {
     const district = campaign.districts[roof.district];
-    if (district === undefined || !district.open) return;
+    if (district === undefined || (previewDistrict === undefined ? !district.open : roof.district !== previewDistrict)) return;
     if (campaign.roofStation[index] !== -1) return;
     const quote = quoteCommand(state, { type: kind, roof: index });
     out.push({

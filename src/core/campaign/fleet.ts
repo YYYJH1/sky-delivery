@@ -7,8 +7,8 @@
 // - 全天：按时刻分 24 段，累计全部无人机和其中占用的「架·步」数。占用指不是停放，或者停放但电量没有充满、正在充电。
 // 每一步只做与「无人机数加站数」同级的工作：扫描一遍无人机，扫描一遍站，不碰订单列表。
 // 小结时刻读出当场高峰的计数（summary.ts），日结时读出当天的计数（settle.ts），读完清零。
-import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, DroneState, RANGE } from '../constants.ts';
-import { isHandling } from '../equipment.ts';
+import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, DroneState } from '../constants.ts';
+import { fleetBatteryCapacity, isHandling } from '../equipment.ts';
 import { peakAt } from '../systems/schedule.ts';
 import type { DayTally, Drone, FleetTally, PeakTally, SimState } from '../types.ts';
 
@@ -109,11 +109,12 @@ export function recordFleet(state: SimState): void {
 
   let all = 0;
   let used = 0;
+  const capacity = fleetBatteryCapacity(state);
   for (const d of state.drones) {
     if (d.removed) continue;
     const cls = fleetClassOf(d);
     all += 1;
-    if (cls !== FleetClass.Parked || d.battery < RANGE) used += 1;
+    if (cls !== FleetClass.Parked || d.battery < capacity) used += 1;
     if (waiting === null || queued === null) continue;
     const row = peak.fleet[d.home] as number[];
     row[cls] = (row[cls] ?? 0) + 1;

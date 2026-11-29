@@ -19,7 +19,7 @@ import { cardPlacement } from './map-layout.ts';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
-import { MarkUnderline, Sheet, TagText } from './sheets.tsx';
+import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
 import {
   actions,
   anchor,
@@ -34,6 +34,7 @@ import {
   cityTravel,
   dispatcherOpen,
   exportCode,
+  forecastReviewAvailable,
   importOpen,
   mapFailed,
   menuOpen,
@@ -76,7 +77,8 @@ export function Ticket({ d }: { d: UiData }) {
         ))}
       </Sheet>
       {challenge ? null : <button class="service-button block paper" type="button" data-part="service-score" aria-expanded={serviceOpen.value} onClick={actions.clickService}>
-        <span>{d.service.score}</span>
+        <strong>{STR.service.page}</strong>
+        <small>{d.service.score}</small>
         {d.service.pending > 0 ? <small>{fmt(STR.service.ready, { count: d.service.pending })}</small> : null}
       </button>}
       {challenge ? null : serviceOpen.value ? <ServicePanel d={d} /> : <LivePanel d={d} />}
@@ -89,6 +91,7 @@ function ServicePanel({ d }: { d: UiData }) {
   const scroll = useRef<HTMLDivElement>(null);
   const report = useRef<HTMLElement>(null);
   const regulars = useRef<HTMLElement>(null);
+  const hasForecast = forecastReviewAvailable.value;
 
   function jumpTo(event: MouseEvent, section: HTMLElement | null): void {
     event.preventDefault();
@@ -101,10 +104,13 @@ function ServicePanel({ d }: { d: UiData }) {
     <Sheet kind="strip" seed={32} class="block paper service-page" part="service-page" attrs={{ role: 'region', 'aria-label': STR.service.page }}>
       <div class="business-head">
         <strong class="business-title">{STR.service.page}</strong>
-        <button type="button" class="business-action" onClick={actions.clickService}>{STR.service.close}</button>
+        <PanelClose part="service-close" onClose={actions.clickService} inline />
       </div>
-      {d.report === null && d.neighborhood === null ? null : (
+      {d.report === null && d.neighborhood === null && !d.hasDayEnd && d.ending === null && !hasForecast ? null : (
         <nav class="service-jumps" aria-label={STR.service.page}>
+          {d.hasDayEnd ? <button type="button" class="business-action" data-part="service-open-day-end" onClick={actions.openDayEnd}>{STR.dayEnd.reopen}</button> : null}
+          {d.ending === null ? null : <button type="button" class="business-action" data-part="service-open-ending" onClick={actions.openEnding}>{STR.service.endingReopen}</button>}
+          {hasForecast ? <button type="button" class="business-action" data-part="service-open-forecast" onClick={actions.reopenForecast}>{STR.hud.forecast.reopen}</button> : null}
           {d.report === null ? null : (
             <a class="link" href="#service-weekly-report" data-part="service-jump-report" onClick={(event) => jumpTo(event, report.current)}>{STR.report.jump}</a>
           )}
@@ -326,10 +332,11 @@ export function SpeedStrip() {
   const challenge = challengePanel.value;
   const playable = challenge === null || challenge.phase === 'running';
   const item = (name: string, label: string, on: boolean, onClick: () => void, seed: number) => (
-    <span class={on ? 'word on' : 'word'} data-part={name} onClick={onClick}>
+    <button type="button" class={on ? 'word on' : 'word'} data-part={name} onClick={onClick}
+      aria-expanded={name === 'menu' ? on : undefined} aria-pressed={name === 'menu' ? undefined : on}>
       {label}
       {on ? <MarkUnderline seed={seed} /> : null}
-    </span>
+    </button>
   );
   return (
     <div class="corner tr">
@@ -351,7 +358,8 @@ export function SpeedStrip() {
 function Tag(props: { part: string; text: string; seed: number; dim?: boolean; on?: boolean; onClick: () => void }) {
   const cls = `tag${props.dim === true ? ' dim' : ''}${props.on === true ? ' on' : ''}`;
   return (
-    <Sheet kind="tag" seed={props.seed} class={cls} part={props.part} onClick={props.onClick}>
+    <Sheet kind="tag" seed={props.seed} class={cls} part={props.part} onClick={props.onClick} button
+      attrs={props.on === undefined ? undefined : { 'aria-expanded': String(props.on) }}>
       <span class="tag-text">
         <TagText text={props.text} />
         {props.on === true ? <MarkUnderline seed={props.seed} /> : null}
@@ -438,11 +446,12 @@ function PadForecast({ d }: { d: UiData }) {
   if (!buildMode.value || buildKind.value !== 'buildLandingPad' || pad === null) return null;
   const assessment = roofForecast.value;
   const busy = assessment === 'running';
+  const canForecast = d.forecast !== null && challengePanel.value === null;
   return (
     <Sheet kind="strip" seed={27} class="block paper pad-forecast" part="pad-forecast">
       <div class="pad-actions">
         <span>{fmt(STR.hud.pad.limit, { count: pad.count, limit: pad.limit })}</span>
-        {d.forecast === null ? null : (
+        {!canForecast ? null : (
           <button
             type="button"
             class={d.forecast.charges === 0 ? 'forecast-btn dim' : 'forecast-btn'}
@@ -453,8 +462,9 @@ function PadForecast({ d }: { d: UiData }) {
             {busy ? STR.hud.forecast.running : STR.hud.pad.forecast}
           </button>
         )}
+        <PanelClose part="cancel-pad-build" label={STR.hud.cancelBuild} onClose={actions.cancelBuild} inline />
       </div>
-      {d.forecast === null ? null : <div>{fmt(STR.hud.pad.scope, { drones: pad.drones, sequences: pad.sequences })}</div>}
+      {canForecast ? <div>{fmt(STR.hud.pad.scope, { drones: pad.drones, sequences: pad.sequences })}</div> : null}
       {assessment === null || assessment === 'running' ? null : (
         <div aria-live="polite">
           {fmt(STR.hud.pad.result, { count: assessment.length })}
@@ -523,9 +533,7 @@ function UpgradeRow({ item, info }: { item: UpgradeItem; info: ForecastInfo | nu
 }
 
 /**
- * 改装单：列出全部节点，按顺序是双层货箱、起降口 2 级、起降口 3 级、就近降落。
- * 价签出现之后双层货箱总是列出（它随价签开放）。起降口看选中的站，没选站时两行都写请先选择站点。
- * 数据员到岗之后，顶部写推演次数，能推演的节点旁边有「推演」按钮。
+ * 改装单将机队改装与站点配置并排。挑战只显示题面允许的站点项目。
  */
 export function UpgradePanel({ d }: { d: UiData }) {
   if (!d.tagsShown || !upgradesOpen.value) return null;
@@ -533,8 +541,16 @@ export function UpgradePanel({ d }: { d: UiData }) {
   if (challenge !== null && (challenge.phase !== 'setup' || challenge.id === 'water-market')) return null;
   const rows = upgradeRows(d, selected.value).filter((item) => challenge === null || item.key === 'gate2'
     || (challenge.id === 'double-peak' ? item.key === 'gate3' : item.key === 'nearbyLanding'));
+  const isStationUpgrade = (item: UpgradeItem) => item.key === 'gate2' || item.key === 'gate3' || item.key === 'nearbyLanding';
+  const starterSpeed = rows.find((item) => item.key === 'flightSpeed1');
+  const battery = rows.find((item) => item.key === 'battery');
+  const line = STR.hud.upgradeLines;
   return (
     <Sheet kind="strip" seed={15} class="block paper upgrades" part="upgrades">
+      <div class="panel-heading upgrade-heading">
+        <strong>{STR.hud.price.upgrades}</strong>
+        <PanelClose part="upgrades-close" onClose={actions.clickUpgrades} inline />
+      </div>
       {d.forecast === null ? null : (
         <div class="forecast-head" data-part="forecast-charges">
           {chargesText(d.forecast)}
@@ -543,28 +559,42 @@ export function UpgradePanel({ d }: { d: UiData }) {
       {d.service.discounts === 0 ? null : (
         <div class="forecast-head" data-part="upgrade-discounts">{fmt(STR.service.discounts, { count: d.service.discounts })}</div>
       )}
-      <div class="upgrade-list" data-part="upgrade-list">
-        {challenge !== null || d.mechanic === null ? null : (
-          <div class="mechanic-offer" data-part="mechanic-offer">
-            <div>
-              <div class="upgrade-name">{fmt(STR.staff.nameBadge, { role: STR.staff.mechanic, name: STR.staff.mechanicName })}</div>
-              <div class="upgrade-when">{STR.staff.desc}</div>
-            </div>
-            {d.mechanic.hired ? <div data-part="mechanic-hired">{STR.staff.hired}</div> : (
-              <button
-                type="button"
-                class={d.mechanic.dim ? 'business-action dim' : 'business-action'}
-                data-part="hire-mechanic"
-                onClick={() => actions.hireMechanic()}
-              >
-                {fmt(STR.staff.hire, { price: d.mechanic.price })}
-              </button>
-            )}
+      <div class={challenge === null ? 'upgrade-list upgrade-columns' : 'upgrade-list'} data-part="upgrade-list">
+        {challenge === null ? <section class="upgrade-section" aria-labelledby="upgrade-aircraft-title">
+          <h2 class="upgrade-section-title" id="upgrade-aircraft-title" data-part="upgrade-aircraft">{line.aircraft}</h2>
+          <div class="upgrade-specs" data-part="upgrade-specs">
+            <span>{fmt(line.cruise, { speed: Number(d.equipment.speed.toFixed(1)) })}</span>
+            <span>{fmt(line.battery, { range: d.equipment.range })}</span>
+            <span>{fmt(line.capacity, { count: d.equipment.capacity })}</span>
           </div>
-        )}
-        {rows.map((item) => (
-          <UpgradeRow key={item.key} item={item} info={d.forecast} />
-        ))}
+          {starterSpeed === undefined ? null : <UpgradeRow item={starterSpeed} info={d.forecast} />}
+          {d.mechanic === null ? null : (
+            <div class="mechanic-offer" data-part="mechanic-offer">
+              <div>
+                <div class="upgrade-name">{fmt(STR.staff.nameBadge, { role: STR.staff.mechanic, name: STR.staff.mechanicName })}</div>
+                <div class="upgrade-when">{STR.staff.desc}</div>
+              </div>
+              {d.mechanic.hired ? <div data-part="mechanic-hired">{STR.staff.hired}</div> : (
+                <button
+                  type="button"
+                  class={d.mechanic.dim ? 'business-action dim' : 'business-action'}
+                  data-part="hire-mechanic"
+                  onClick={actions.hireMechanic}
+                >
+                  {fmt(STR.staff.hire, { price: d.mechanic.price })}
+                </button>
+              )}
+            </div>
+          )}
+          {battery === undefined ? null : <UpgradeRow item={battery} info={d.forecast} />}
+          {rows.filter((item) => !isStationUpgrade(item) && item !== starterSpeed && item !== battery).map((item) => (
+            <UpgradeRow key={item.key} item={item} info={d.forecast} />
+          ))}
+        </section> : null}
+        <section class="upgrade-section" aria-labelledby="upgrade-station-title">
+          <h2 class="upgrade-section-title" id="upgrade-station-title" data-part="upgrade-station">{line.station}</h2>
+          {rows.filter(isStationUpgrade).map((item) => <UpgradeRow key={item.key} item={item} info={d.forecast} />)}
+        </section>
       </div>
     </Sheet>
   );
@@ -645,7 +675,10 @@ function CardView({ card, at, buyShown, info }: { card: StationCard; at: Station
   const style = { left: `${place.left}px`, top: `${place.top}px`, transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}` };
   return (
     <Sheet kind="strip" seed={16} class="block paper card" part="card" style={style} onSize={trackCardHeight}>
-      <div class="card-title">{fmt(card.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(card.number) })}</div>
+      <div class="panel-heading card-title">
+        <span>{fmt(card.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(card.number) })}</span>
+        <PanelClose part="card-close" onClose={actions.closeStation} inline />
+      </div>
       <div>{fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })}</div>
       <div>{fmt(STR.hud.card.drones, { count: card.drones })}</div>
       <div>{fmt(STR.hud.card.gate, { level: card.gateLevel })}</div>
@@ -769,6 +802,10 @@ export function Menu() {
     return (
       <div class="menu-corner">
         <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
+          <div class="panel-heading menu-heading">
+            <strong>{STR.hud.speed.menu}</strong>
+            <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
+          </div>
           <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
           <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-retry" onClick={actions.retryChallenge}>{STR.challenge.retry}</button>
           <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-return" onClick={actions.returnFromChallenge}>{STR.challenge.return}</button>
@@ -787,9 +824,11 @@ export function Menu() {
   return (
     <div class="menu-corner">
       <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
-        <div class="menu-item" data-part="menu-resume" onClick={() => actions.closeMenu()}>
-          {STR.hud.menu.resume}
+        <div class="panel-heading menu-heading">
+          <strong>{STR.hud.speed.menu}</strong>
+          <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
         </div>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
         {challengeAvailable.value ? (
           <div class="city-menu">
             <div class="city-menu-current">{STR.challenge.menu}</div>
@@ -819,12 +858,12 @@ export function Menu() {
             {current === 'original' ? <div class="city-menu-brief">{STR.city.waterBrief}</div> : null}
           </div>
         ) : null}
-        <div class="menu-item" data-part="menu-export" onClick={() => actions.exportSave()}>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-export" onClick={actions.exportSave} aria-expanded={code !== null}>
           {STR.hud.menu.exportSave}
-        </div>
-        <div class="menu-item" data-part="menu-import" onClick={() => actions.toggleImport()}>
+        </button>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-import" onClick={actions.toggleImport} aria-expanded={importing}>
           {STR.hud.menu.importSave}
-        </div>
+        </button>
         {importing ? (
           <textarea
             class="export-code"
@@ -841,6 +880,7 @@ export function Menu() {
             }}
           />
         ) : null}
+        {importing ? <div class="save-close-row"><PanelClose part="import-close" onClose={actions.toggleImport} inline /></div> : null}
         <div class="menu-item" data-part="menu-sound" onClick={() => actions.toggleSound()}>
           {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
         </div>
@@ -850,7 +890,10 @@ export function Menu() {
         <div class="menu-item" data-part="menu-quit" onClick={() => actions.quit()}>
           {STR.hud.menu.quit}
         </div>
-        {code === null ? null : <textarea class="export-code" data-part="export-code" readOnly value={code} onFocus={(e) => e.currentTarget.select()} />}
+        {code === null ? null : <>
+          <textarea class="export-code" data-part="export-code" readOnly value={code} onFocus={(e) => e.currentTarget.select()} />
+          <div class="save-close-row"><PanelClose part="export-close" onClose={actions.closeExport} inline /></div>
+        </>}
       </Sheet>
     </div>
   );
@@ -898,12 +941,22 @@ export function Hud() {
           {career ? <ProcurementPanel view={d.procurement} /> : null}
           {d.dispatcher === null || !dispatcherOpen.value || !active ? null
             : <DispatcherPanel view={d.dispatcher} initialPeriod={challenge?.id === 'rain-shift' ? 3 : 0} />}
-          {career ? <PadForecast d={d} /> : null}
+          <PadForecast d={d} />
           {buildMode.value && buildKind.value === 'extendStation' ? (
-            <Sheet kind="strip" seed={34} class="block paper pad-forecast" part="roof-extension-mode">{STR.hud.extension.prompt}</Sheet>
+            <Sheet kind="strip" seed={34} class="block paper pad-forecast" part="roof-extension-mode">
+              <div class="panel-heading">
+                <span>{STR.hud.extension.prompt}</span>
+                <PanelClose part="cancel-extension" label={STR.hud.cancelBuild} onClose={actions.cancelBuild} inline />
+              </div>
+            </Sheet>
           ) : null}
-          {d.lastStationSlot && buildMode.value && buildKind.value === 'buildStation' ? (
-            <Sheet kind="strip" seed={33} class="block paper pad-forecast" part="last-station-slot">{STR.hud.price.lastStationSlot}</Sheet>
+          {buildMode.value && buildKind.value === 'buildStation' ? (
+            <Sheet kind="strip" seed={33} class="block paper pad-forecast" part={d.lastStationSlot ? 'last-station-slot' : 'build-mode'}>
+              <div class="panel-heading">
+                <span>{d.lastStationSlot ? STR.hud.price.lastStationSlot : STR.hud.newStationPrompt}</span>
+                <PanelClose part="cancel-build" label={STR.hud.cancelBuild} onClose={actions.cancelBuild} inline />
+              </div>
+            </Sheet>
           ) : null}
           <PriceTags d={d} />
         </div>

@@ -21,6 +21,7 @@ export type ForecastOption =
   | { readonly kind: 'gate'; readonly station: number; readonly level: number }
   | { readonly kind: 'doubleBox' }
   | { readonly kind: 'tripleBox' }
+  | { readonly kind: 'battery' }
   /** 买下就近降落 */
   | { readonly kind: 'nearestBuy' }
   /** 买过之后切换开关 */
@@ -47,6 +48,8 @@ export function forecastCommand(option: ForecastOption): Command {
       return { type: 'buyDoubleBox' };
     case 'tripleBox':
       return { type: 'buyTripleBox' };
+    case 'battery':
+      return { type: 'upgradeBattery' };
     case 'nearestBuy':
       return { type: 'buyNearestLanding' };
     case 'nearestOn':
@@ -84,6 +87,8 @@ export function forecastOptionName(option: ForecastPlan, city?: CityId): string 
       return text.doubleBox;
     case 'tripleBox':
       return text.tripleBox;
+    case 'battery':
+      return text.battery;
     case 'nearestBuy':
       return text.nearestBuy;
     case 'nearestOn':
@@ -118,6 +123,8 @@ export function upgradeForecast(item: UpgradeItem): ForecastOption | null {
       return { kind: 'doubleBox' };
     case 'buyTripleBox':
       return { kind: 'tripleBox' };
+    case 'upgradeBattery':
+      return { kind: 'battery' };
     case 'buyNearestLanding':
       return { kind: 'nearestBuy' };
     case 'setNearestLanding':
@@ -190,15 +197,15 @@ export interface ForecastFailedView {
 export interface ForecastDoneView {
   readonly phase: 'done';
   readonly title: string;
+  readonly verdict: string;
   /** 每套订单序列一个记号，更好的在前，持平的居中，更差的在后。 */
   readonly marks: readonly ForecastMark[];
   readonly tally: string;
   readonly onTime: string;
   readonly revenue: string;
+  readonly incomeNote: string | null;
   readonly districts: readonly { district: number; text: string }[];
   readonly canApply: boolean;
-  /** 结论是差别不明显时才有。 */
-  readonly unclear: string | null;
   readonly scope: string;
 }
 
@@ -272,20 +279,20 @@ export function failedView(option: ForecastPlan, reason: string, city?: CityId):
 }
 
 /**
- * 有结果的推演单，从上到下：标题，每套订单序列一个记号（一行最多 MARKS_PER_ROW 个，排成几行），更好和更差的次数，准时订单一行，收入一行，
- * 结论是差别不明显时加一行，最后一行小字写统计范围。
+ * 推演单在标题后先给结论，再列记号、次数、准时订单、收入和统计范围。
  */
 export function doneView(option: ForecastPlan, result: ForecastDone, city?: CityId): ForecastDoneView {
   return {
     phase: 'done',
     title: titleOf(option, city),
+    verdict: STR.hud.forecast.verdict[result.verdict],
     marks: forecastMarks(result.onTimeDiffs),
     tally: fmt(STR.hud.forecast.tally, { runs: result.sequences, better: result.better, worse: result.worse }),
     onTime: onTimeText(result.meanOnTime),
     revenue: revenueText(result.meanRevenue),
+    incomeNote: result.price > 0 ? fmt(STR.hud.forecast.incomeNote, { price: result.price }) : null,
     districts: (result.districtOnTime ?? []).map(({ district, meanOnTime }) => ({ district, text: districtOnTimeText(district, meanOnTime, city) })),
     canApply: option.kind === 'card',
-    unclear: result.verdict === 'unclear' ? STR.hud.forecast.unclear : null,
     scope: option.kind !== 'businessTier' ? STR.hud.forecast.scope
       : option.line === GROUP_MEAL_LINE ? STR.hud.forecast.businessScope : STR.business.orderDayScope,
   };

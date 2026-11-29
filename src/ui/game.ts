@@ -64,12 +64,14 @@ import {
   districtAnchors,
   endingOpen,
   exportCode,
+  forecastReviewAvailable,
   forecastSheet,
   importOpen,
   mapFailed,
   menuOpen,
   miniWindowAvailable,
   noteDistrict,
+  officeRoofPreview,
   pickingDistrict,
   procurementOpen,
   roofForecast,
@@ -472,6 +474,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     clearRoofForecast();
     updateRoofLabels();
   }
+  actions.cancelBuild = cancelBuild;
 
   actions.clickBuild = (kind = 'buildStation', district = null) => {
     if (buildMode.peek() && buildKind.peek() === kind && buildDistrict.peek() === district) {
@@ -493,6 +496,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
     clearRoofForecast();
     actions.closeForecast();
+    officeRoofPreview.value = false;
     buildKind.value = kind;
     buildDistrict.value = district;
     buildMode.value = true;
@@ -500,6 +504,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     upgradesOpen.value = false;
     businessOpen.value = false;
     procurementOpen.value = false;
+    dispatcherOpen.value = false;
     updateRoofLabels();
   };
 
@@ -520,6 +525,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       serviceOpen.value = false;
       businessOpen.value = false;
       procurementOpen.value = false;
+      dispatcherOpen.value = false;
       cancelBuild();
     }
   };
@@ -530,6 +536,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     serviceOpen.value = false;
     upgradesOpen.value = false;
     procurementOpen.value = false;
+    dispatcherOpen.value = false;
     cancelBuild();
   }
 
@@ -544,6 +551,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       serviceOpen.value = false;
       upgradesOpen.value = false;
       businessOpen.value = false;
+      dispatcherOpen.value = false;
       cancelBuild();
     }
   };
@@ -564,6 +572,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       upgradesOpen.value = false;
       businessOpen.value = false;
       procurementOpen.value = false;
+      dispatcherOpen.value = false;
       cancelBuild();
     }
     refreshUi();
@@ -633,7 +642,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     // 命令带着成功之后的提示时（切换就近降落的开关）才显示，买东西不另外提示
     const result = execute(click.command);
     if (result.ok && click.done !== undefined) showToast(click.done);
-    if (result.ok && (click.command.type === 'upgradeFlightSpeed' || click.command.type === 'upgradeHandling')) refreshUi();
+    if (result.ok && (click.command.type === 'upgradeFlightSpeed' || click.command.type === 'upgradeHandling' || click.command.type === 'upgradeBattery')) refreshUi();
   };
 
   actions.clickRefund = () => {
@@ -676,6 +685,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     show: (sheet) => {
       forecastSheet.value = sheet;
     },
+    remember: () => { forecastReviewAvailable.value = true; },
     toast: showToast,
   });
   actions.clickForecast = (option, host) => {
@@ -687,6 +697,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (forecast.apply(id)) pickingDistrict.value = false;
   };
   actions.closeForecast = () => forecast.close();
+  actions.reopenForecast = () => {
+    if (challenge !== null || !forecast.reopen()) return;
+    serviceOpen.value = false;
+  };
 
   actions.clickRoofForecast = () => {
     if (!buildMode.peek() || buildKind.peek() !== 'buildLandingPad' || roofRequest !== null || forecast.busy()) return;
@@ -745,21 +759,32 @@ export async function startGame(els: GameElements, search: string): Promise<void
     hold('menu');
     menuOpen.value = true;
   };
+  let menuSaveRequest = 0;
   actions.closeMenu = () => {
+    menuSaveRequest++;
     menuOpen.value = false;
     exportCode.value = null;
     importOpen.value = false;
     release('menu');
   };
+  actions.closeExport = () => {
+    menuSaveRequest++;
+    exportCode.value = null;
+  };
   actions.exportSave = () => {
     if (challenge !== null) return;
+    importOpen.value = false;
+    const request = ++menuSaveRequest;
     void (async () => {
       const result = await encodeSaveCode(game, Date.now());
+      if (request !== menuSaveRequest) return;
       if (!result.ok) {
         showToast(STR.system.saveFailed);
         return;
       }
-      if (await copyText(result.code)) {
+      const copied = await copyText(result.code);
+      if (request !== menuSaveRequest) return;
+      if (copied) {
         exportCode.value = null;
         showToast(STR.system.exportCopied);
       } else {
@@ -769,6 +794,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
   actions.toggleImport = () => {
     if (challenge !== null) return;
+    actions.closeExport();
     importOpen.value = !importOpen.peek();
   };
   let changingCityOrSave = false;
@@ -943,6 +969,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
     selected.value = id;
     updateAnchor();
   }
+  actions.closeStation = () => {
+    if (buildMode.peek() && buildKind.peek() === 'extendStation') cancelBuild();
+    selectStation(null);
+  };
 
   actions.clickCampusStation = () => {
     const target = uiData.peek()?.note.campusFleet?.action;
@@ -953,7 +983,25 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   actions.clickOpenDistrict = (district) => {
     const result = execute({ type: 'openDistrict', district });
-    if (result.ok) showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
+    if (result.ok) {
+      refreshUi();
+      showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
+    }
+  };
+
+  function officeRoofs(data: UiData | null) {
+    return data?.openTags.find((tag) => tag.office !== undefined)?.office?.roofs ?? [];
+  }
+
+  actions.toggleOfficeRoofPreview = () => {
+    if (challenge !== null || officeRoofs(uiData.peek()).length === 0) return;
+    cancelBuild();
+    officeRoofPreview.value = true;
+    updateRoofLabels();
+  };
+  actions.closeOfficeRoofPreview = () => {
+    officeRoofPreview.value = false;
+    updateRoofLabels();
   };
 
   actions.clickTip = () => {
@@ -982,6 +1030,13 @@ export async function startGame(els: GameElements, search: string): Promise<void
     boardOpen.value = true;
     release('summary', true);
   };
+  actions.openDayEnd = () => {
+    if (uiData.peek()?.hasDayEnd !== true) return;
+    serviceOpen.value = false;
+    endingOpen.value = false;
+    dayEndOpen.value = true;
+    refreshUi();
+  };
   actions.clickDayEndContinue = () => {
     if (!dayEndOpen.peek()) return;
     dayEndOpen.value = false;
@@ -995,6 +1050,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
   actions.clickEnding = () => {
     endingOpen.value = false;
+  };
+  actions.openEnding = () => {
+    if (uiData.peek()?.ending == null) return;
+    serviceOpen.value = false;
+    dayEndOpen.value = false;
+    endingOpen.value = true;
   };
   actions.clickEndingBreakfast = () => {
     if (!endingOpen.peek() || endingBreakfastTrial(game) === null) return;
@@ -1075,7 +1136,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   /** 候选屋顶的标注避开调度台和选址说明。 */
   function boardObstacles(): Rect[] {
-    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"]')].flatMap((element) => {
+    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"], [data-part="office-preparation"], [data-part="open-tag-1"]')].flatMap((element) => {
       const r = element.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, w: r.width, h: r.height }] : [];
     });
@@ -1108,7 +1169,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
 
   function updateRoofLabels(): void {
-    const candidates = activeBuildCandidates();
+    const preview = officeRoofPreview.peek();
+    const candidates = preview ? officeRoofs(uiData.peek()) : activeBuildCandidates();
     const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
@@ -1124,7 +1186,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         }
         const quality = assessment !== null && assessment !== 'running' ? assessment.find((item) => item.roof === c.roof)?.quality : undefined;
         if (quality === 'better' || quality === 'middle' || quality === 'worse') lines.push(STR.hud.pad.quality[quality]);
-        return [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines, ok: c.ok }];
+        return [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines, ok: preview || c.ok }];
       });
       const stations = stationBoxes(game, mapView.roofs).map((b) => worldRectToScreen(board, camera, b.rect));
       next = layoutRoofLabels(inputs, [...stations, ...boardObstacles()], labelBounds(), roofLabelFontPx(windowView.peek().scale), mapTextObstacles());
@@ -1180,6 +1242,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       };
     }
     challengeAvailable.value = challenge === null && city === 'original' && game.campaign?.ending != null;
+    if (officeRoofPreview.peek() && officeRoofs(data).length === 0) officeRoofPreview.value = false;
     const id = selected.peek();
     if (id !== null && data !== null && !data.stations.some((s) => s.id === id)) selected.value = null; // 选中的站退回了
     syncRun();
@@ -1318,19 +1381,23 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   /** 右键和 Esc：一层一层取消，菜单，日结和小结（等于点「继续」），推演单，选片区，选屋顶，改装面板，调度台，选中的站。 */
   function cancelOne(): void {
-    if (menuOpen.peek()) actions.closeMenu();
+    if (importOpen.peek()) actions.toggleImport();
+    else if (exportCode.peek() !== null) actions.closeExport();
+    else if (menuOpen.peek()) actions.closeMenu();
+    else if (endingOpen.peek()) actions.clickEnding();
     else if (dayEndOpen.peek()) actions.clickDayEndContinue();
     else if (summaryPhase.peek() === 'open') actions.clickSummaryContinue();
     else if (forecastSheet.peek() !== null) actions.closeForecast();
     else if (pickingDistrict.peek()) pickingDistrict.value = false;
+    else if (officeRoofPreview.peek()) actions.closeOfficeRoofPreview();
     else if (buildMode.peek()) cancelBuild();
-    else if (upgradesOpen.peek()) upgradesOpen.value = false;
-    else if (businessOpen.peek()) businessOpen.value = false;
-    else if (procurementOpen.peek()) procurementOpen.value = false;
-    else if (serviceOpen.peek()) serviceOpen.value = false;
-    else if (dispatcherOpen.peek()) dispatcherOpen.value = false;
+    else if (upgradesOpen.peek()) actions.clickUpgrades();
+    else if (businessOpen.peek()) actions.clickBusiness();
+    else if (procurementOpen.peek()) actions.clickProcurement();
+    else if (serviceOpen.peek()) actions.clickService();
+    else if (dispatcherOpen.peek()) actions.clickDispatcher();
     else if (boardOpen.peek()) actions.clickBoard();
-    else if (selected.peek() !== null) selected.value = null;
+    else if (selected.peek() !== null) actions.closeStation();
   }
   canvas.addEventListener('contextmenu', (event) => {
     event.preventDefault();
@@ -1340,6 +1407,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // ---- 键盘：空格暂停，数字键 1、2、3 换速度，Esc 取消 ----
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && !event.isComposing) {
+      cancelOne();
+      return;
+    }
     const target = event.target;
     if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
     if (event.key === ' ') {
@@ -1348,8 +1419,6 @@ export async function startGame(els: GameElements, search: string): Promise<void
       if (!event.repeat) actions.togglePause();
     } else if (event.key === '1' || event.key === '2' || event.key === '3') {
       actions.setSpeed(Number(event.key) as Speed);
-    } else if (event.key === 'Escape') {
-      cancelOne();
     }
   });
 

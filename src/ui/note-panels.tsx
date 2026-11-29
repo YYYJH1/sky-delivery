@@ -5,9 +5,10 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
-import { MarkUnderline, Sheet, Stars, TagText } from './sheets.tsx';
+import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, windowView } from './state.ts';
+import { actions, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, officeRoofPreview, windowView } from './state.ts';
+import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
 import { openDistrictLabel } from './tags.ts';
 import { placeTip, tipSpot, tipTarget, tipTilt, tipWidth } from './tip-anchor.ts';
@@ -172,7 +173,8 @@ export function EndingNote({ d }: { d: UiData }) {
   const isOriginal = cityTravel.value.current === 'original';
   return (
     <div class="corner mc">
-      <Sheet kind="strip" seed={22} class="block paper ending" part="ending" onClick={() => actions.clickEnding()}>
+      <Sheet kind="strip" seed={22} class="block paper ending" part="ending" onClick={actions.clickEnding}>
+        <PanelClose part="ending-close" onClose={actions.clickEnding} />
         {endingLines(d.ending).map((line) => (
           <div key={line}>{line}</div>
         ))}
@@ -199,12 +201,36 @@ export function EndingNote({ d }: { d: UiData }) {
 }
 
 // ---- 地图上：还没开通的片区的开通价签 ----
-function OpenTag({ district, price, dim, style }: { district: number; price: number; dim: boolean; style: Record<string, string> }) {
+function OpenTag({ tag, style }: { tag: OpenDistrictTag; style: Record<string, string> }) {
+  const { district, price, dim, office } = tag;
+  const preparing = office !== undefined && office.readyDay !== null;
   return (
-    <Sheet kind="tag" seed={25 + district} class={dim ? 'tag open-tag dim' : 'tag open-tag'} part={`open-tag-${district}`} style={style} onClick={() => actions.clickOpenDistrict(district)}>
+    <Sheet kind="tag" seed={25 + district} class={dim || preparing ? 'tag open-tag dim' : 'tag open-tag'} part={`open-tag-${district}`} style={style}
+      button disabled={preparing} attrs={preparing ? { 'aria-describedby': 'office-open-date' } : undefined} onClick={() => actions.clickOpenDistrict(district)}>
       <span class="tag-text">
         <TagText text={openDistrictLabel(district, price, cityTravel.value.current)} />
       </span>
+    </Sheet>
+  );
+}
+
+function OfficePreparation({ tag, style }: { tag: OpenDistrictTag; style: Record<string, string> }) {
+  const office = tag.office;
+  if (office === undefined) return null;
+  const preview = officeRoofPreview.value;
+  const text = STR.hud.office;
+  return (
+    <Sheet kind="strip" seed={53} class="block paper office-preparation" part="office-preparation" style={style}>
+      {office.readyDay === null ? null : <div id="office-open-date" data-part="office-open-date">{fmt(text.readyDay, { day: office.readyDay })}</div>}
+      {office.budget === null ? null : <>
+        <strong data-part="office-startup-budget">{fmt(text.budget, { total: office.budget.total })}</strong>
+        <div class="office-cost-breakdown" data-part="office-cost-breakdown">
+          {fmt(text.breakdown, { opening: tag.price, station: office.budget.station, fleet: office.budget.fleet })}
+        </div>
+      </>}
+      {office.roofs.length === 0 ? null : preview
+        ? <PanelClose part="office-roof-preview-close" onClose={actions.closeOfficeRoofPreview} inline />
+        : <button type="button" class="business-action" data-part="office-roof-preview" onClick={actions.toggleOfficeRoofPreview} aria-expanded="false">{text.preview}</button>}
     </Sheet>
   );
 }
@@ -218,9 +244,11 @@ export function OpenTags({ d }: { d: UiData }) {
         const at = anchors.find((a) => a.district === tag.district);
         if (at === undefined) return null;
         const style = { left: `${at.x + at.w / 2}px`, top: `${at.y + at.h / 2}px`, transform: `translate(-50%,-50%) scale(${view.scale})` };
+        const officeStyle = { left: style.left, top: `${at.y + at.h / 2 + 28 * view.scale}px`, transform: `translateX(-50%) scale(${view.scale})` };
         return (
           <Fragment key={tag.district}>
-            <OpenTag district={tag.district} price={tag.price} dim={tag.dim} style={style} />
+            <OpenTag tag={tag} style={style} />
+            <OfficePreparation tag={tag} style={officeStyle} />
             {tag.startupBudget === undefined ? null : (
               <Sheet kind="strip" seed={52} class="block paper campus-startup-budget" part="campus-startup-budget" style={style}>
                 {fmt(STR.hud.price.campusStartupBudget, { price: tag.startupBudget })}

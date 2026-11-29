@@ -13,11 +13,11 @@ export const DECIDE_EVERY = 5;
 // ---- 飞行与电量 ----
 export const SPEED = 110; // 单位/秒
 export const STEP_DIST = SPEED * DT; // 每步飞行距离
-export const RANGE = 7000; // 满电航程
+export const RANGE = 7000; // 基础电池的满电航程
 export const HOVER_COST = 30 * DT; // 悬停（等出餐、等降落）每步耗电
 export const HOVER_MARGIN = 150; // 派单前电量检查的悬停余量
-export const RESERVE = 0.1 * RANGE; // 派单前电量检查保留的电量
-export const LOW_BATTERY = 0.15; // 电量低于此比例的降落排到队首
+export const RESERVE = 0.1 * RANGE; // 派单前固定保留的电量
+export const LOW_BATTERY = 0.15; // 降落优先线占基础电池容量的比例
 export const EMPTY_SPEED_FACTOR = 0.2; // 电量耗尽后的速度比例
 
 // ---- 动作时长（步）----
@@ -52,7 +52,7 @@ export const PAY_FLOOR_AT = 2;
 
 // ---- 起降口 ----
 export const DEFAULT_GATE_INTERVAL = 1.2; // 秒，两次动作开始之间的最小间隔
-export const DEFAULT_CHARGE_TIME = 14; // 秒，从空电充满
+export const DEFAULT_CHARGE_TIME = 14; // 秒，基础电池从空电充满
 
 // ---- 运力占用：全天按时刻分段 ----
 export const BUSY_SEGMENTS = 24; // 一天分 24 段

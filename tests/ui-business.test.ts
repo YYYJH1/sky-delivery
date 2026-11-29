@@ -48,6 +48,20 @@ describe('团餐业务视图', () => {
     expect(view?.shops).toEqual([]);
   });
 
+  it('团餐签约默认选直飞时间最短的候选店；无可用站点时不提供推荐', () => {
+    const { state, business } = trialState();
+    const ranked = [...business.candidates].sort((a, b) =>
+      (businessShopSeconds(state, a) ?? Infinity) - (businessShopSeconds(state, b) ?? Infinity));
+    business.phase = 'ready';
+    business.candidates = [...ranked].reverse();
+    expect(businessView(state)?.recommendedShop).toBe(ranked[0]);
+
+    state.stations[0]!.removed = true;
+    const withoutStation = businessView(state);
+    expect(withoutStation?.recommendedShop).toBeNull();
+    expect(withoutStation?.shops.map(({ id }) => id)).toEqual(business.candidates);
+  });
+
   it('试单未通过即可安排下一天再试，预约后保留结果并显示新的日期', () => {
     const { state, business, day } = trialState();
     state.step = DAY_STEPS * day + 1000;
@@ -69,6 +83,7 @@ describe('团餐业务视图', () => {
     business.trialResult = { day, total: 6, onTime: 5 };
     const ready = businessView(state)!;
     expect(ready.trial).toEqual([fmt(STR.business.trialPassed, { onTime: 5, total: 6 })]);
+    expect(ready.sign).toBeNull(); // 团餐的签约命令需要包含店铺。
     expect(ready.shops[0]).toMatchObject({ id: 0, text: fmt(STR.business.shop, { shop: SHOPS[0]!.name, seconds: businessShopSeconds(state, 0)?.toFixed(1) ?? '' }) });
     const sign = businessShopCommand(ready, 0);
     expect(sign).toEqual({ type: 'signBusiness', line, shop: 0 });
@@ -76,6 +91,7 @@ describe('团餐业务视图', () => {
     business.maxTier = 2;
     const signed = businessView(state)!;
     expect(signed.selectedShop).toBe(0);
+    expect(signed.effective).toEqual([STR.business.tomorrowSign]);
     expect(signed.active).not.toContain(STR.business.unlockNext);
     const tier = signed.tiers[0]!;
     expect(tier.label).toBe('改为二档');

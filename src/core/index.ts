@@ -3,7 +3,7 @@ export * from './constants.ts';
 export { DEFAULT_CONFIG, LAYOUTS, MODES, RETURN_RULES, SCENARIOS, makeConfig } from './config.ts';
 export type { ConfigOverrides } from './config.ts';
 export { createState, prioritizeOrder, setRules } from './state.ts';
-export { createFleetEquipment, fleetActionSteps, fleetFlightSpeed, fleetStepDistance, fleetUpgradeLevel, mechanicAvailable } from './equipment.ts';
+export { createFleetEquipment, fleetActionSteps, fleetBatteryCapacity, fleetCruiseSpeed, fleetFlightSpeed, fleetStepDistance, fleetUpgradeLevel, mechanicAvailable } from './equipment.ts';
 export type { FleetUpgradeKind } from './equipment.ts';
 export { PROCUREMENT_V1 } from '../content/procurement_v1.ts';
 export { campusOpeningBudget, emptyProcurement, procurementAvailable, procurementCommand, specialistHiringBudget } from './campaign/procurement.ts';
@@ -63,7 +63,7 @@ export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSc
 export type { BusinessSchedule } from './campaign/business.ts';
 export { buildCampaignWorld, refreshShops } from './campaign/map.ts';
 export { campaignArrivals, districtLambda } from './campaign/arrivals.ts';
-export { currentOpeningMultiplier, districtOpenDay, openingMultiplier, openingPhase } from './campaign/opening.ts';
+export { currentOpeningMultiplier, districtOpenDay, officePreparationUntilDay, openingMultiplier, openingPhase } from './campaign/opening.ts';
 export type { OpeningPhase } from './campaign/opening.ts';
 export { districtPatienceSeconds, orderPatienceSteps, patienceSteps, shortestPatienceSteps } from './campaign/patience.ts';
 export { applyCommand, quoteCommand } from './campaign/commands.ts';

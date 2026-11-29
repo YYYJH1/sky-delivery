@@ -21,6 +21,7 @@ export interface BusinessView {
   readonly slotsFull: boolean;
   readonly slotsNotice: string | null;
   readonly shops: readonly { id: number; text: string }[];
+  readonly recommendedShop: number | null;
   readonly selectedShop: number | null;
   readonly signed: boolean;
   readonly active: readonly string[];
@@ -227,7 +228,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
     if (first !== undefined) active.push(second === undefined ? fmt(TEXT.recentOne, { first }) : fmt(TEXT.recentTwo, { first, second }));
     if (business.tier === business.maxTier && business.maxTier < BUSINESS_V1.standardTiers) active.push(TEXT.unlockNext);
     active.push(business.tier === 1 ? TEXT.autoPause : TEXT.autoLower);
-    if (supportsAutoSign && !ending && business.startDay === dayOf(state.step) + 1) effective.push(TEXT.tomorrowSign);
+    if (!ending && !nextPaused && business.startDay === dayOf(state.step) + 1) effective.push(TEXT.tomorrowSign);
     if (settling) effective.push(STR.reasons.businessChangePending);
     else if (ending) effective.push(TEXT.queuedEnd);
     else if (pending !== null) {
@@ -236,9 +237,15 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
       if (pending.paused !== paused) effective.push(pending.paused ? TEXT.queuedPause : TEXT.queuedResume);
     }
   }
+  let recommendedShop: number | null = null;
+  let shortest = Infinity;
   const shops = (group && !ending && !settling && (business.phase === 'ready' || signed) ? business.candidates : []).map((id) => {
     const shop = shopName(id);
     const distance = businessShopSeconds(state, id);
+    if (!signed && distance !== null && (distance < shortest || (distance === shortest && (recommendedShop === null || id < recommendedShop)))) {
+      recommendedShop = id;
+      shortest = distance;
+    }
     return { id, text: distance === null ? shop : fmt(TEXT.shop, { shop, seconds: distance.toFixed(1) }) };
   });
   const trialSlotNotice = supportsAutoSign && capacityFull && (slotsFull || autoSign !== null || business.trialSign === 'requested');
@@ -255,6 +262,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
     slotsFull,
     slotsNotice: trialSlotNotice ? TEXT.trialSignSlotsFull : slotsFull ? STR.reasons.businessSlotsFull : null,
     shops,
+    recommendedShop,
     selectedShop: pending?.shop ?? business.shop,
     signed,
     active,

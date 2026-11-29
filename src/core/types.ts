@@ -29,7 +29,7 @@ export interface SimConfig {
   extraBays: number; // 每座站在初始飞机数之外多出的停机位
   peakRate: number; // 到达曲线取 1 时每分钟来单数
   gateInterval: number; // 秒，起降口两次动作开始之间的最小间隔
-  chargeTime: number; // 秒，从空电充满
+  chargeTime: number; // 秒，基础电池从空电充满
   capacity: number; // 载量（份）
   constantRate: boolean; // 来单率恒定：每步的来单率不随一天里的时刻变化，容量标定用
   noonDestinations: boolean; // 目的片区一律按午间的比例，容量标定用
@@ -786,6 +786,8 @@ export interface FleetEquipment {
   mechanicHired: boolean;
   speedFactor: number;
   handlingFactor: number;
+  starterSpeedFactor?: number; // 新开办的经营档可采用较慢的基础机型
+  batteryFactor?: number; // 长续航电池的容量倍数，缺省为 1
 }
 
 export interface ProcurementTarget {

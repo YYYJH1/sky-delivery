@@ -277,15 +277,16 @@ describe('给界面用的接口', () => {
   });
 
   it('换策略的片区准时单数差来自两场小结，合并不同长度的分段后与直接推演相同', async () => {
+    const source = playGame('balanced', 42, { days: 7 }).state;
     const option: Command = { type: 'setRules', rules: { select: 'fifo' }, peak: 'noon' };
     const sequences = 4;
-    const firstRecord = campaignOf(state).peaks.length;
-    const end = forecastEndStep(state.step);
+    const firstRecord = campaignOf(source).peaks.length;
+    const end = forecastEndStep(source.step);
     const districtTotals = new Map([[0, 0], [1, 0]]);
     for (let index = 0; index < sequences; index++) {
-      const seed = sequenceSeed(state, index);
-      const baseline = openCopy(state, seed);
-      const changed = openCopy(state, seed);
+      const seed = sequenceSeed(source, index);
+      const baseline = openCopy(source, seed);
+      const changed = openCopy(source, seed);
       expect(applyCommand(changed, option).ok).toBe(true);
       for (const [copy, sign] of [[baseline, -1], [changed, 1]] as const) {
         advanceTo(copy, end);
@@ -300,11 +301,11 @@ describe('给界面用的接口', () => {
     const expected = Array.from(districtTotals, ([district, total]) => ({ district, meanOnTime: total / sequences }));
     expect(districtTotals.get(0)).toBeGreaterThan(0);
     expect(districtTotals.get(1)).toBeLessThan(0);
-    const serial = done(forecast(state, option, { sequences }));
+    const serial = done(forecast(source, option, { sequences }));
     expect(serial.districtOnTime).toEqual(expected);
     const { client } = fakeClient(3);
     try {
-      expect(await client.request(state, option, { sequences }).promise).toEqual(serial);
+      expect(await client.request(source, option, { sequences }).promise).toEqual(serial);
     } finally {
       client.dispose();
     }

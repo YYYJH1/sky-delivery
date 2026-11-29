@@ -1,17 +1,49 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { STR } from '../content/strings.zh.ts';
 import { businessShopCommand } from './business.ts';
 import type { BusinessExpansionView, BusinessPanelView, BusinessView } from './business.ts';
 import { chargesText } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton } from './forecast-panel.tsx';
-import { Sheet } from './sheets.tsx';
+import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, businessOpen, businessTab, cityTravel } from './state.ts';
 import type { UiData } from './view-model.ts';
 
 const TEXT = STR.business;
 
-function Shops({ view }: { view: BusinessView }) {
+function SignShop({ view }: { view: BusinessView }) {
+  const [picked, setPicked] = useState(() => view.recommendedShop ?? view.shops[0]?.id);
+  const [showOptions, setShowOptions] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
+  const shop = view.shops.find(({ id }) => id === picked) ?? view.shops[0];
+  if (shop === undefined) return null;
+  return (
+    <div class="business-shops">
+      <div class="business-sign-row">
+        <span data-part="business-sign-shop">{shop.text}</span>
+        <button type="button" class="business-action" data-part="business-sign" disabled={view.slotsFull}
+          onClick={() => actions.runBusiness(businessShopCommand(view, shop.id))}>{TEXT.sign}</button>
+      </div>
+      {view.shops.length > 1 ? (
+        <button type="button" class="link business-shop-picker" data-part="business-shop-options" ref={picker}
+          aria-expanded={showOptions} onClick={() => setShowOptions(!showOptions)}>{TEXT.chooseAnotherShop}</button>
+      ) : null}
+      {showOptions ? (
+        <div class="business-shop-options">
+          {view.shops.filter(({ id }) => id !== shop.id).map(({ id, text }) => (
+            <button type="button" key={id} class="business-shop" data-part={`business-shop-${id}`} onClick={() => {
+              setPicked(id);
+              setShowOptions(false);
+              picker.current?.focus();
+            }}>{text}</button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ChangeShop({ view }: { view: BusinessView }) {
   const [picked, setPicked] = useState<number | null>(null);
   const selected = picked ?? view.selectedShop;
   const canConfirm = picked !== null && picked !== view.selectedShop && !view.slotsFull;
@@ -33,13 +65,13 @@ function Shops({ view }: { view: BusinessView }) {
         type="button"
         class="business-action"
         disabled={!canConfirm}
-        data-part={view.signed ? 'business-change-shop' : 'business-sign'}
+        data-part="business-change-shop"
         onClick={() => {
           if (picked !== null) actions.runBusiness(businessShopCommand(view, picked));
           setPicked(null);
         }}
       >
-        {view.signed ? TEXT.changeShop : TEXT.sign}
+        {TEXT.changeShop}
       </button>
     </div>
   );
@@ -108,6 +140,7 @@ function BusinessLines({ panel, forecast }: { panel: BusinessPanelView; forecast
         <div data-part="business-slots">{panel.slots}</div>
         {forecast === null || view === null || view.tiers.every((tier) => tier.forecast === null)
           ? null : <div class="forecast-head">{chargesText(forecast)}</div>}
+        <PanelClose inline part="business-close" onClose={actions.clickBusiness} />
       </div>
       <div class="business-tabs">
         {tabs.map((name, line) => (
@@ -146,7 +179,7 @@ function BusinessBody({ view, forecast }: { view: BusinessView; forecast: Foreca
       {view.active.map((line) => <div key={line} data-part="business-active">{line}</div>)}
       {view.effective.map((line) => <div key={line} class="business-effective" data-part="business-effective">{line}</div>)}
       {view.slotsNotice === null ? null : <div data-part="business-slots-full">{view.slotsNotice}</div>}
-      {view.shops.length === 0 ? null : <Shops key={view.signed ? 'signed' : 'trial'} view={view} />}
+      {view.shops.length === 0 ? null : view.signed ? <ChangeShop view={view} /> : <SignShop view={view} />}
       {sign === null ? null : <button type="button" class="business-action" data-part="business-sign" disabled={view.slotsFull}
         onClick={() => actions.runBusiness(sign)}>{TEXT.sign}</button>}
       {view.tiers.length === 0 ? null : <Tiers view={view} info={forecast} />}

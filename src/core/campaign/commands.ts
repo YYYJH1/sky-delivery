@@ -13,9 +13,9 @@ import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../../content/postgame_upgrades_v1.ts';
 import { mapForCity } from '../cities.ts';
 import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
-import { DAY_STEPS, DroneState, OrderStatus, RANGE, STEPS_PER_SECOND } from '../constants.ts';
+import { DAY_STEPS, DroneState, OrderStatus, STEPS_PER_SECOND } from '../constants.ts';
 import { hasRule } from '../dispatch/registry.ts';
-import { fleetUpgradeLevel, mechanicAvailable, setHandlingFactor } from '../equipment.ts';
+import { fleetBatteryCapacity, fleetUpgradeLevel, mechanicAvailable, setHandlingFactor } from '../equipment.ts';
 import { prioritizeOrder, setRules } from '../state.ts';
 import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
@@ -28,6 +28,7 @@ import { watchPurchase } from './effects.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationCount, stationBayCap } from './landing-pads.ts';
 import { refreshShops } from './map.ts';
+import { officePreparationUntilDay } from './opening.ts';
 import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
@@ -63,6 +64,7 @@ export type Command =
   | { type: 'hireMechanic' }
   | { type: 'upgradeFlightSpeed'; level: number }
   | { type: 'upgradeHandling'; level: number }
+  | { type: 'upgradeBattery' }
   | { type: 'hireProcurement' }
   | { type: 'setProcurementTarget'; station: number; bays: number; drones: number }
   | { type: 'setProcurementReserve'; reserve: number }
@@ -112,6 +114,7 @@ export type CommandFailure =
   | 'needDoubleBox'
   | 'roofNotNearby'
   | 'districtHidden' // 这个片区还没显示：内容表 UNLOCKS_V1.show 里显示它的条件还没达到过
+  | 'officePreparing' // 原城写字楼区在显示的下一个游戏日才可开通
   | 'ruleLocked' // 这一栏或这张策略卡还没开放，或者经营模式的调度台里没有这张卡。开关就近降落（飞完回哪的规则）时，还没有买下就近降落也是这个原因。使用推演时，数据员还没到岗也是这个原因
   | 'noRuleSets' // 还没有分成午晚两套（开通写字楼区之前），不能指定改哪一套
   | 'noForecastCharge' // 推演次数不足，已经用完
@@ -279,7 +282,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
           id,
           x: s.x,
           y: s.y,
-          battery: RANGE,
+          battery: fleetBatteryCapacity(state),
           home: s.id,
           state: DroneState.Dock,
           station: s.id,
@@ -430,6 +433,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (shown !== null && !isUnlocked(state, shown)) return fail('districtHidden', 'buy', price);
       const previous = campaign.districts[k - 1] as { open: boolean; star: number };
       if (!previous.open || previous.star < ECONOMY_V1.districtOpenStars) return fail('needStars', 'buy', price);
+      if (k === DISTRICT_OFFICE && officePreparationUntilDay(state) !== null) return fail('officePreparing', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         district.open = true; // 星级不变，开通的这一步只是让片区开始用
@@ -657,7 +661,9 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const factor = line.factors[level];
       if (fullPrice === undefined || factor === undefined) return fail('upgradeLevelLocked', 'buy');
       const price = upgradePrice(campaign, fullPrice);
-      if (!state.equipment.mechanicHired) return fail('mechanicRequired', 'buy', price);
+      if (kind === 'speed' && level === 1) {
+        if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
+      } else if (!state.equipment.mechanicHired) return fail('mechanicRequired', 'buy', price);
       const owned = fleetUpgradeLevel(state, kind);
       if (level <= owned) return fail('alreadyOwned', 'buy', price);
       if (level !== owned + 1) return fail('upgradeLevelLocked', 'buy', price);
@@ -667,6 +673,19 @@ function evaluate(state: SimState, command: Command): Evaluation {
         else setHandlingFactor(state, factor);
         spendUpgrade(campaign, price);
         watchPurchase(state, kind === 'speed' ? 'flightSpeed' : 'handling', null, level);
+        return -1;
+      });
+    }
+
+    case 'upgradeBattery': {
+      const { factor, price: fullPrice } = FLEET_UPGRADES_V1.battery;
+      const price = upgradePrice(campaign, fullPrice);
+      if (state.equipment.batteryFactor === factor) return fail('alreadyOwned', 'buy', price);
+      if (!state.equipment.mechanicHired) return fail('mechanicRequired', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        state.equipment.batteryFactor = factor;
+        spendUpgrade(campaign, price);
         return -1;
       });
     }

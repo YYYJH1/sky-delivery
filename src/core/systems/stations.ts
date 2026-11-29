@@ -22,7 +22,7 @@ export function createStations(plans: readonly StationPlan[], config: SimConfig)
   }));
 }
 
-/** 从队列里挑下一架：电量低于 15% 的降落排到最前，其余先到先办；停机位满时不放降落。返回队列下标。 */
+/** 从队列里挑下一架：低电量的降落排到最前，其余先到先办。停机位满时不放降落。返回队列下标。 */
 function pickFromQueue(state: SimState, s: Station): number {
   const full = s.occupied >= s.bays;
   const limit = LOW_BATTERY * RANGE;
