@@ -13,10 +13,10 @@ import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
 import { districtModes, ticketState } from '../render/scene.ts';
-import { citySlotOptions, encodeSaveCode, encodeSaveText, openGameStore, saveGame, unpackSaveText } from '../save/index.ts';
+import { encodeSaveText, openGameStore, unpackSaveText } from '../save/index.ts';
 import type { IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
 import { computeBoard, ruleCommand } from './board.ts';
-import { bootCity, bootNotes, randomSeed, readCityArchive, readImport } from './boot.ts';
+import { bootCity, bootNotes, originalEndingRemembered, randomSeed, readCityArchive } from './boot.ts';
 import { endingBreakfastTrial } from './business.ts';
 import { canEnterChallenge, challengeUnlocked, challengeUrl, readChallengeRecords, saveChallengeRecord } from './challenge-mode.ts';
 import { cityFromSearch, cityUrl } from './cities.ts';
@@ -39,6 +39,8 @@ import { nextNoteDistrict, noteDistrictFor } from './note.ts';
 import { freshSince, seenOf } from './notices.ts';
 import { failureContext, failureText, hintText } from './reasons.ts';
 import { affordablePadFleet, roofLabelLines } from './roofs.ts';
+import { createSavePanelFlow } from './save-panel-flow.ts';
+import type { SavePanelView } from './save-panel-model.ts';
 import { activePeak, clockText, dayFraction, dayNumber } from './schedule.ts';
 import { OFFICE_STARTER_FLEET_PRICE, buildTag } from './tags.ts';
 import { orderSpot, sameSpot, tipSpot, tipTarget } from './tip-anchor.ts';
@@ -66,12 +68,10 @@ import {
   dispatcherOpen,
   districtAnchors,
   endingOpen,
-  exportCode,
   forecastReviewAvailable,
   forecastOptionsVisible,
   forecastSheet,
   guideOpen,
-  importOpen,
   mapFailed,
   mapFocus,
   mapPickerOpen,
@@ -86,6 +86,7 @@ import {
   serviceOpen,
   roofLabels,
   run,
+  savePanel,
   selected,
   soundOn,
   activityDistrict,
@@ -221,7 +222,10 @@ async function copyText(text: string): Promise<boolean> {
 
 export async function startGame(els: GameElements, search: string): Promise<void> {
   const { canvas, hud } = els;
-  const params = parseGameParams(search);
+  const query = new URLSearchParams(search);
+  const fromCheckpoint = query.get('fromCheckpoint') === '1';
+  query.delete('fromCheckpoint');
+  const params = parseGameParams(query.toString());
 
   // ---- 窗口和镜头 ----
   // 镜头框住已经显示的片区，没有平移和缩放的操作。片区第一次显示时镜头拉远，每帧挪一点，贴着地图的界面物件跟着挪。
@@ -263,8 +267,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const opened = await openGameStore({ indexedDb: pickIndexedDb(), storage: pickStorage(), nowMs: Date.now() });
   const store: KeyValueStore = opened.store;
   const namespace = params.debug ? DEBUG_NAMESPACE : undefined;
-  const requested = cityFromSearch(search);
-  const challengeId = new URLSearchParams(search).get('challenge');
+  const requested = cityFromSearch(query.toString());
+  const challengeId = query.get('challenge');
   const requestedStage = CHALLENGES.find((stage) => stage.id === challengeId);
   const records = await readChallengeRecords(store, namespace);
   const challenge = requestedStage !== undefined && challengeUnlocked(records, requestedStage.id) && await canEnterChallenge(store, namespace)
@@ -272,16 +276,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
     : null;
   const stage = challenge?.definition;
   const nextStage = stage === undefined ? undefined : CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1];
-  const career = challenge === null ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace) : null;
+  const career = challenge === null ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace, fromCheckpoint) : null;
   const city = stage?.city ?? career?.city ?? 'original';
   const booted = career?.booted;
   const waterTownReached = career?.waterTownReached ?? false;
   const challengeReachedFromWater = challenge === null && city === 'waterTown' && await canEnterChallenge(store, namespace);
+  const challengeReachedBeforeRestore = challenge === null && city === 'original' && await originalEndingRemembered(store, namespace);
   cityTravel.value = { current: city, waterTownReached };
   if (challengeId !== null) {
     const url = challengeUrl(window.location.href, stage?.id ?? null, challenge === null ? city : requested);
     history.replaceState(history.state, '', url);
-  } else if (requested !== city) history.replaceState(history.state, '', cityUrl(window.location.href, city));
+  } else if (requested !== city || fromCheckpoint) {
+    const url = cityUrl(window.location.href, city);
+    url.searchParams.delete('fromCheckpoint');
+    history.replaceState(history.state, '', url);
+  }
   const initial = challenge?.state ?? booted?.state;
   if (initial === undefined) return;
   const game: SimState = initial;
@@ -345,16 +354,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
   refreshRanks();
   mapView.recordStep(game);
   let lastSaveOk: boolean | null = null;
+  let lastAutoSave: SavePanelView['auto'] = booted?.savedStep == null || booted.savedAt === undefined ? null : {
+    step: booted.savedStep, savedAt: booted.savedAt, recovered: booted.status === 'restored',
+  };
   let saveFailureShown = false;
 
   function onSaved(report: SaveReport): void {
     lastSaveOk = report.outcome.ok;
     if (report.outcome.ok) {
       saveFailureShown = false;
+      lastAutoSave = { step: report.step, savedAt: report.writtenAt };
     } else if (!saveFailureShown) {
       saveFailureShown = true;
       showToast(STR.system.saveFailed);
     }
+    saveFlow.onSaved();
   }
 
   // 推进状态和执行命令都经过 play：高峰里它另外持有一份按开局的卡运行的副本，小结里写与开局策略的对照
@@ -423,7 +437,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // 读档时结算过离开期间的进账、删掉过效果跟踪，状态和存档里的不一样了，让会话记一次改变，过一小会儿就存
   if (booted !== undefined && (booted.away !== null || booted.effectsDropped > 0)) session.noteChange();
 
-  // 浏览器事件和帧循环的接线，导入存档时要摘掉，见 actions.importSave
+  // 换城或读档前摘掉浏览器事件，防止退出时把旧进度写回。
   let attached: Attached | null = null;
   let mini: MiniWindow | null = null;
   let openingMini = false;
@@ -970,27 +984,25 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
   let menuSaveRequest = 0;
   function closeMenu(stayPaused = false): void {
+    if (changingCityOrSave || savePanel.peek()?.busy) return;
     menuSaveRequest++;
     mapPickerOpen.value = false;
     guideOpen.value = false;
+    saveFlow.close();
     menuOpen.value = false;
-    exportCode.value = null;
-    importOpen.value = false;
     release('menu', stayPaused);
   }
   actions.closeMenu = () => closeMenu();
   actions.openMapPicker = () => {
-    if (challenge !== null || !menuOpen.peek() || mapPickerOpen.peek() || guideOpen.peek()) return;
+    if (challenge !== null || !menuOpen.peek() || mapPickerOpen.peek() || guideOpen.peek() || savePanel.peek() !== null) return;
     const request = ++menuSaveRequest;
-    exportCode.value = null;
-    importOpen.value = false;
     mapPickerOpen.value = true;
     finishTutorial('maps');
     const other = city === 'original' ? 'waterTown' : 'original';
     void readCityArchive(store, other, namespace).then((archive) => {
       if (request !== menuSaveRequest || !mapPickerOpen.peek()) return;
-      const progress = { [city]: { day: dayNumber(game.step) } };
-      if (archive !== null) progress[other] = { day: dayNumber(archive.step) };
+      const progress = { [city]: { day: dayNumber(game.step), clock: clockText(game.step) } };
+      if (archive !== null) progress[other] = { day: dayNumber(archive.step), clock: clockText(archive.step) };
       cityTravel.value = { current: city, waterTownReached, progress };
     });
   };
@@ -999,44 +1011,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
     mapPickerOpen.value = false;
   };
   actions.openGuide = () => {
-    if (challenge !== null || mapPickerOpen.peek()) return;
+    if (challenge !== null || mapPickerOpen.peek() || savePanel.peek() !== null) return;
     if (!menuOpen.peek()) actions.openMenu();
     menuSaveRequest++;
-    exportCode.value = null;
-    importOpen.value = false;
     guideOpen.value = true;
   };
   actions.closeGuide = () => { guideOpen.value = false; };
-  actions.closeExport = () => {
-    menuSaveRequest++;
-    exportCode.value = null;
-  };
-  actions.exportSave = () => {
-    if (challenge !== null) return;
-    importOpen.value = false;
-    const request = ++menuSaveRequest;
-    void (async () => {
-      const result = await encodeSaveCode(game, Date.now());
-      if (request !== menuSaveRequest) return;
-      if (!result.ok) {
-        showToast(STR.system.saveFailed);
-        return;
-      }
-      const copied = await copyText(result.code);
-      if (request !== menuSaveRequest) return;
-      if (copied) {
-        exportCode.value = null;
-        showToast(STR.system.exportCopied);
-      } else {
-        exportCode.value = result.code;
-      }
-    })();
-  };
-  actions.toggleImport = () => {
-    if (challenge !== null) return;
-    actions.closeExport();
-    importOpen.value = !importOpen.peek();
-  };
   let changingCityOrSave = false;
   async function prepareSaveChange(saveCurrent: boolean): Promise<boolean> {
     attached?.detach();
@@ -1047,6 +1027,37 @@ export async function startGame(els: GameElements, search: string): Promise<void
     attached = attachBrowser(frameEnv(), session);
     return false;
   }
+  const saveFlow = createSavePanelFlow({
+    city, game, store, namespace,
+    now: Date.now,
+    currentAuto: () => ({ auto: lastAutoSave, status: lastSaveOk === false ? 'failed' : lastAutoSave === null ? 'none' : 'saved' }),
+    saveNow: () => session.saveNow(Date.now()),
+    async prepareReplacement(saveCurrent) {
+      if (changingCityOrSave) return false;
+      changingCityOrSave = true;
+      if (await prepareSaveChange(saveCurrent)) return true;
+      changingCityOrSave = false;
+      return false;
+    },
+    resumeAfterFailure() {
+      attached = attachBrowser(frameEnv(), session);
+      changingCityOrSave = false;
+    },
+    enterCity(target) {
+      const url = cityUrl(window.location.href, target);
+      url.searchParams.set('fromCheckpoint', '1');
+      window.location.replace(url);
+    },
+    continueCity: (target) => actions.switchCity(target),
+    copyCode: copyText,
+  });
+  actions.openSavePanel = () => {
+    if (challenge === null && menuOpen.peek() && !guideOpen.peek() && !mapPickerOpen.peek() && !changingCityOrSave) saveFlow.open();
+  };
+  actions.closeSavePanel = saveFlow.close;
+  actions.runSavePanel = (command) => {
+    if (!changingCityOrSave) saveFlow.command(command);
+  };
   actions.openChallenge = (id) => {
     if (changingCityOrSave || !challengeAvailable.peek() || !challengeUnlocked(records, id)) return;
     changingCityOrSave = true;
@@ -1061,6 +1072,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.startChallenge = () => {
     if (challenge?.phase() !== 'setup' || holds.size > 0) return;
     cancelBuild();
+    if (stage?.id !== 'plaza-relay') actions.focusChallengeDistrict(null);
     challenge.start();
     prevX = game.drones.map((d) => d.x);
     prevY = game.drones.map((d) => d.y);
@@ -1084,6 +1096,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const focused = mapView.focusedDistrict() === office;
     if (office < 0 || (!focused && airspace.phase === 'cleared')) return;
     mapView.focusDistrict(focused ? null : office);
+    mapFocus.value = mapView.focusedDistrict();
+  };
+  actions.focusChallengeDistrict = (district) => {
+    if (challenge?.phase() !== 'setup' || stage?.id === 'plaza-relay' || !mapView.drawn) return;
+    mapView.focusDistrict(district);
     mapFocus.value = mapView.focusedDistrict();
   };
   actions.prioritizeChallengeMeal = (batchNumber) => {
@@ -1124,38 +1141,6 @@ export async function startGame(els: GameElements, search: string): Promise<void
       } else {
         changingCityOrSave = false;
       }
-    })();
-  };
-  /**
-   * 导入存档。导出码读得进来，才换掉现在的存档：读进来的状态成为主存档，原来的主存档挪进备份一，
-   * 页面随后重新载入，从导入的存档接着玩。读不出来或者没存上时，现在的游戏和存档都不受影响。
-   * 存档里的保存时间取现在，所以导入一份很早以前导出的存档不会得到离开期间的进账。
-   */
-  actions.importSave = (code) => {
-    if (challenge !== null || changingCityOrSave) return;
-    changingCityOrSave = true;
-    void (async () => {
-      const parsed = await readImport(code);
-      if (!parsed.ok) {
-        // 导入的文字不是导出码，或者里面是别的模式的状态
-        showToast(STR.system.importBad);
-        changingCityOrSave = false;
-        return;
-      }
-      const target = parsed.state.config.city ?? 'original';
-      if (!(await prepareSaveChange(target !== city))) {
-        changingCityOrSave = false;
-        return;
-      }
-      const saved = await saveGame(store, parsed.state, Date.now(), citySlotOptions(target, namespace));
-      if (!saved.ok) {
-        attached = attachBrowser(frameEnv(), session);
-        showToast(STR.system.saveFailed);
-        changingCityOrSave = false;
-        return;
-      }
-      if (target === city) window.location.reload();
-      else window.location.assign(cityUrl(window.location.href, target));
     })();
   };
   actions.quit = () => {
@@ -1539,7 +1524,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
           : null,
       };
     }
-    challengeAvailable.value = challenge === null && (city === 'original' ? game.campaign?.ending != null : challengeReachedFromWater);
+    challengeAvailable.value = challenge === null && (city === 'original' ? game.campaign?.ending != null || challengeReachedBeforeRestore : challengeReachedFromWater);
     refreshTutorial(data);
     if (officeRoofPreview.peek() && officeRoofs(data).length === 0) officeRoofPreview.value = false;
     const id = selected.peek();
@@ -1660,6 +1645,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     pointer = null;
   });
   canvas.addEventListener('click', (event) => {
+    if (savePanel.peek() !== null || changingCityOrSave) return;
     // 点白板外面：先把展开的调度台收起，这一下点击不再做别的
     if (boardOpen.peek()) {
       boardOpen.value = false;
@@ -1704,8 +1690,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   /** 右键和 Esc：一层一层取消，菜单，日结和小结（等于点「继续」），推演单，选片区，选屋顶，改装面板，调度台，选中的站。 */
   function cancelOne(): void {
-    if (importOpen.peek()) actions.toggleImport();
-    else if (exportCode.peek() !== null) actions.closeExport();
+    const panel = savePanel.peek();
+    if (panel?.preview != null) actions.runSavePanel({ type: 'cancelImport' });
+    else if (panel?.code != null) actions.runSavePanel({ type: 'closeExport' });
+    else if (panel !== null) actions.closeSavePanel();
     else if (mapPickerOpen.peek()) actions.closeMapPicker();
     else if (guideOpen.peek()) actions.closeGuide();
     else if (menuOpen.peek()) actions.closeMenu();

@@ -12,6 +12,8 @@ export {
   unpackSaveText,
 } from './code.ts';
 export type { CodeOptions, DecodeTextResult, EncodeResult } from './code.ts';
+export { CHECKPOINT_NAME_LIMIT, CHECKPOINT_SLOTS, CheckpointError, listCheckpoints, readCheckpoint, renameCheckpoint, rollbackCheckpoint, writeCheckpoint } from './checkpoints.ts';
+export type { CheckpointKey, CheckpointRead, CheckpointSlot, CheckpointSummary, ReadyCheckpoint, WriteCheckpointOptions } from './checkpoints.ts';
 export { crc32 } from './bytes.ts';
 export { CONTENT_VERSION, MAX_SAVE_CHARS, SAVE_FORMAT, SAVE_VERSION, parseSave, parseSaveData, serializeSave, validateSaveData } from './format.ts';
 export type { FailureCode, FailureReason, FormatOptions, LoadedSave, ParseResult, SaveFile, SerializeResult } from './format.ts';

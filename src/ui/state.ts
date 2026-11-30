@@ -8,6 +8,7 @@ import type { CityId } from '../content/cities_v1.ts';
 import type { RuleId } from '../content/strings.zh.ts';
 import type { BoardCard } from './board.ts';
 import type { ChallengeRecords } from './challenge-mode.ts';
+import type { SavePanelCommand, SavePanelView } from './save-panel-model.ts';
 import type { BusinessCommand } from './business.ts';
 import type { ProcurementCommand } from './procurement.ts';
 import type { ForecastPlan, ForecastSheetState } from './forecast.ts';
@@ -102,6 +103,7 @@ export const operatingWeekOpen = signal(false);
 export const activityDistrict = signal<number | null>(null);
 export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
+export const savePanel = signal<SavePanelView | null>(null);
 export const mapPickerOpen = signal(false);
 export const guideOpen = signal(false);
 export const forecastOptionsVisible = signal(false);
@@ -121,7 +123,7 @@ export const challengeRecords = signal<ChallengeRecords>({});
 export const cityTravel = signal<{
   readonly current: CityId;
   readonly waterTownReached: boolean;
-  readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number }>>>;
+  readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number; readonly clock: string }>>>;
 }>({ current: 'original', waterTownReached: false });
 export const toast = signal<ToastInfo | null>(null);
 export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_HEIGHT));
@@ -129,10 +131,6 @@ export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_
 export const blocked = signal(false);
 /** 地图画不出来（浏览器没有 WebGL）：页面上写一句话，界面其余部分照常显示。 */
 export const mapFailed = signal(false);
-/** 复制到剪贴板没成功时，把导出码放在菜单里，让玩家自己复制。 */
-export const exportCode = signal<string | null>(null);
-/** 菜单里的导入存档：展开了粘贴导出码的文本框。 */
-export const importOpen = signal(false);
 /** 声音开着没有，菜单里的开关按它写字。 */
 export const soundOn = signal(true);
 /** 调度台是展开的白板，不是收起的一小块。 */
@@ -201,6 +199,9 @@ export interface Actions {
   setSpeed(speed: Speed): void;
   openMenu(): void;
   closeMenu(): void;
+  openSavePanel(): void;
+  closeSavePanel(): void;
+  runSavePanel(command: SavePanelCommand): void;
   openMapPicker(): void;
   closeMapPicker(): void;
   openGuide(): void;
@@ -212,18 +213,13 @@ export interface Actions {
   startChallenge(): void;
   planChallenge(peak: PeakKey): void;
   focusAirspace(): void;
+  focusChallengeDistrict(district: number | null): void;
   prioritizeChallengeMeal(batchNumber: 1 | 2): void;
   retryChallenge(): void;
   nextChallenge(): void;
   returnFromChallenge(): void;
-  exportSave(): void;
-  closeExport(): void;
-  /** 点菜单里的导入存档：展开或收起粘贴导出码的文本框。 */
-  toggleImport(): void;
   /** 点菜单里的声音开关。 */
   toggleSound(): void;
-  /** 玩家把导出码粘贴进了文本框：读进来，成为现在的存档，页面重新载入。读不出来时提示，现在的存档不受影响。 */
-  importSave(code: string): void;
   switchCity(city: CityId): void;
   quit(): void;
   /** 点调度台的标题：收起和展开。 */
@@ -298,6 +294,9 @@ export const actions: Actions = {
   setSpeed: none,
   openMenu: none,
   closeMenu: none,
+  openSavePanel: none,
+  closeSavePanel: none,
+  runSavePanel: none,
   openMapPicker: none,
   closeMapPicker: none,
   openGuide: none,
@@ -309,15 +308,12 @@ export const actions: Actions = {
   startChallenge: none,
   planChallenge: none,
   focusAirspace: none,
+  focusChallengeDistrict: none,
   prioritizeChallengeMeal: none,
   retryChallenge: none,
   nextChallenge: none,
   returnFromChallenge: none,
-  exportSave: none,
-  closeExport: none,
-  toggleImport: none,
   toggleSound: none,
-  importSave: none,
   switchCity: none,
   quit: none,
   clickBoard: none,

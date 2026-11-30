@@ -171,6 +171,15 @@ describe('自动保存的时机（会话）', () => {
     expect(await r.store.keys()).toEqual([]);
   });
 
+  it('手动保存可重复写入同一步，写入时刻与离开时刻分开', async () => {
+    const r = rig({ savedStep: 0 });
+    r.session.hide(WALL);
+    await r.session.saveNow(WALL + 5000);
+    const loaded = await loadGame(r.store, WALL + 5000);
+    expect(r.reports).toMatchObject([{ reason: 'manual', step: 0, writtenAt: WALL + 5000 }]);
+    expect(loaded.save).toMatchObject({ savedAt: WALL, writtenAt: WALL + 5000 });
+  });
+
   it('新开的局从没存过：第一次不可见就存', async () => {
     const r = rig();
     r.session.hide(WALL);

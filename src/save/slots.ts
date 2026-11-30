@@ -39,6 +39,10 @@ export const DEFAULT_NAMESPACE = 'sky-delivery.';
 export interface SlotOptions extends CodeOptions {
   namespace?: string;
   expectedCity?: CityId;
+  /** 写入的墙上时刻，用于展示，独立于离开进账使用的时刻。 */
+  writtenAt?: number;
+  /** 读回手动档前已另存恢复点，换主档时保留原有轮换备份。 */
+  rotateBackups?: boolean;
   /** 写进存储之前先压缩，默认是。设为 false 写 JSON 原文，测试里要看存档原文时用。读档不受这个选项影响。 */
   compress?: boolean;
 }
@@ -205,7 +209,7 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
         }
       }
     }
-    if (rotate && previous !== null) {
+    if (rotate && previous !== null && options.rotateBackups !== false) {
       try {
         for (let i = SLOTS.length - 1; i >= 1; i--) {
           const from = i === 1 ? previous : await store.get(slotKey(SLOTS[i - 1] as SlotName, namespace));
@@ -216,7 +220,8 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
       }
     }
     await store.set(mainKey, text);
-    if ((await store.get(mainKey)) !== text) {
+    // 换主档时 set 已原子提交。之后若读取失败，不能据此撤掉读档前的恢复点。
+    if (options.rotateBackups !== false && (await store.get(mainKey)) !== text) {
       return { ok: false, error: 'store', message: 'the main save could not be read back after writing', quarantined, warnings };
     }
     if (usesDefaultChecks(options)) {
@@ -236,7 +241,7 @@ async function writeSlots(store: KeyValueStore, json: string, nowMs: number, opt
  * nowMs 是调用方传入的墙上时间，写进存档，也用于副本的键。
  */
 export function saveGame(store: KeyValueStore, state: SimState, nowMs: number, options: SlotOptions = {}): Promise<SaveOutcome> {
-  const serialized = cityMatches(state, options) ? serializeSave(state, nowMs, options) : failure('schema', 'the save belongs to a different city');
+  const serialized = cityMatches(state, options) ? serializeSave(state, nowMs, options, options.writtenAt) : failure('schema', 'the save belongs to a different city');
   if (!serialized.ok) {
     return Promise.resolve({
       ok: false,
@@ -264,6 +269,7 @@ export type LoadStatus =
 export interface LoadedMeta {
   /** 存档里记的保存时间（墙上时间，毫秒）。 */
   savedAt: number;
+  writtenAt?: number;
   /** 存档文件原来的版本号，没有迁移时等于当前版本。 */
   fileVersion: number;
   contentVersion: number;
@@ -314,6 +320,7 @@ async function readSlots(store: KeyValueStore, nowMs: number, options: SlotOptio
           state: parsed.state,
           save: {
             savedAt: parsed.savedAt,
+            ...(parsed.writtenAt === undefined ? {} : { writtenAt: parsed.writtenAt }),
             fileVersion: parsed.migratedFrom ?? parsed.version,
             contentVersion: parsed.contentVersion,
             contentChanged: parsed.contentChanged,

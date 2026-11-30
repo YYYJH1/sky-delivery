@@ -21,6 +21,7 @@ import { MapPicker } from './map-picker.tsx';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
+import { SavePanel } from './save-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
 import { TutorialGuide } from './tutorial-panel.tsx';
@@ -35,11 +36,9 @@ import {
   cardHeight,
   challengePanel,
   dispatcherOpen,
-  exportCode,
   forecastOptionsVisible,
   forecastReviewAvailable,
   guideOpen,
-  importOpen,
   mapFailed,
   mapFocus,
   mapPickerOpen,
@@ -50,6 +49,7 @@ import {
   roofForecast,
   roofLabels,
   run,
+  savePanel,
   serviceOpen,
   selected,
   soundOn,
@@ -849,10 +849,14 @@ export function Toast() {
 export function Menu({ d }: { d: UiData }) {
   const pickerOpen = mapPickerOpen.value;
   const guide = guideOpen.value;
+  const saves = savePanel.value;
+  const savesOpen = saves !== null;
   const mapsButton = useRef<HTMLButtonElement>(null);
   const guideButton = useRef<HTMLButtonElement>(null);
+  const savesButton = useRef<HTMLButtonElement>(null);
   const pickerWasOpen = useRef(false);
   const guideWasOpen = useRef(false);
+  const savesWasOpen = useRef(false);
   useLayoutEffect(() => {
     if (!pickerOpen && pickerWasOpen.current) mapsButton.current?.focus();
     pickerWasOpen.current = pickerOpen;
@@ -861,6 +865,10 @@ export function Menu({ d }: { d: UiData }) {
     if (!guide && guideWasOpen.current) guideButton.current?.focus();
     guideWasOpen.current = guide;
   }, [guide]);
+  useLayoutEffect(() => {
+    if (!savesOpen && savesWasOpen.current) savesButton.current?.focus();
+    savesWasOpen.current = savesOpen;
+  }, [savesOpen]);
   if (!menuOpen.value) return null;
   const challenge = challengePanel.value;
   if (challenge !== null) {
@@ -883,8 +891,7 @@ export function Menu({ d }: { d: UiData }) {
   }
   if (pickerOpen) return <MapPicker />;
   if (guide) return <TutorialGuide />;
-  const code = exportCode.value;
-  const importing = importOpen.value;
+  if (saves !== null) return <SavePanel view={saves} />;
   return (
     <div class="menu-corner">
       <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
@@ -901,29 +908,9 @@ export function Menu({ d }: { d: UiData }) {
         <button type="button" class="menu-item city-menu-item" data-part="menu-guide" ref={guideButton} onClick={actions.openGuide}>
           {STR.hud.menu.guide}
         </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-export" onClick={actions.exportSave} aria-expanded={code !== null}>
-          {STR.hud.menu.exportSave}
+        <button type="button" class="menu-item city-menu-item" data-part="menu-saves" ref={savesButton} onClick={actions.openSavePanel}>
+          {STR.savePanel.title}
         </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-import" onClick={actions.toggleImport} aria-expanded={importing}>
-          {STR.hud.menu.importSave}
-        </button>
-        {importing ? (
-          <textarea
-            class="export-code"
-            data-part="import-code"
-            placeholder={STR.hud.menu.importHint}
-            ref={(el) => el?.focus()}
-            onPaste={(e) => {
-              // 粘贴进来的整段文字直接读，不放进输入框
-              const pasted = e.clipboardData?.getData('text') ?? '';
-              if (pasted !== '') {
-                e.preventDefault();
-                actions.importSave(pasted);
-              }
-            }}
-          />
-        ) : null}
-        {importing ? <div class="save-close-row"><PanelClose part="import-close" onClose={actions.toggleImport} inline /></div> : null}
         <button type="button" class="menu-item city-menu-item" data-part="menu-sound" onClick={actions.toggleSound}>
           {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
         </button>
@@ -933,10 +920,6 @@ export function Menu({ d }: { d: UiData }) {
         <button type="button" class="menu-item city-menu-item" data-part="menu-quit" onClick={actions.quit}>
           {STR.hud.menu.quit}
         </button>
-        {code === null ? null : <>
-          <textarea class="export-code" data-part="export-code" readOnly value={code} onFocus={(e) => e.currentTarget.select()} />
-          <div class="save-close-row"><PanelClose part="export-close" onClose={actions.closeExport} inline /></div>
-        </>}
       </Sheet>
     </div>
   );
@@ -1046,6 +1029,7 @@ export function Hud() {
         onOpenDispatcher={challenge.id === 'rain-shift' ? actions.clickDispatcher : undefined}
         onOpenUpgrades={challenge.id === 'rain-shift' ? actions.clickUpgrades : undefined}
         onPrioritizeMealBatch={challenge.id === 'meal-rush' ? actions.prioritizeChallengeMeal : undefined}
+        focusedDistrict={mapFocus.value} onFocusDistrict={mapFailed.value ? undefined : actions.focusChallengeDistrict}
         airspaceFocused={mapFocus.value !== null} onFocusAirspace={mapFailed.value ? undefined : actions.focusAirspace}
         onOpenOfficeStation={challenge.id === 'plaza-relay' ? actions.clickOfficeStation : undefined}
         onNext={challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}

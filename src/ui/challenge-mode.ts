@@ -1,9 +1,9 @@
-import { CHALLENGES } from '../app/index.ts';
+import { CHALLENGES, MEAL_RUSH_SHOP_IDS } from '../app/index.ts';
 import type { ChallengeId, ChallengeView } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { DEFAULT_NAMESPACE } from '../save/index.ts';
 import type { KeyValueStore } from '../save/index.ts';
-import { readCityArchive } from './boot.ts';
+import { originalEndingRemembered, readCityArchive } from './boot.ts';
 import { cityFromSearch, cityUrl } from './cities.ts';
 
 export interface ChallengeRecord {
@@ -14,6 +14,9 @@ export interface ChallengeRecord {
 
 export type ChallengeRecords = Partial<Record<ChallengeId, ChallengeRecord>>;
 export const challengeIds = CHALLENGES.map(({ id }) => id);
+export const challengeMapCards = CHALLENGES.map((stage) => ({ id: stage.id, city: stage.city,
+  airspace: stage.id === 'plaza-relay' ? stage.airspace : undefined }));
+export const mealShopIds = MEAL_RUSH_SHOP_IDS;
 
 /** 网址的城市参数标记返回哪座经营城。挑战地图仍由关卡定义决定。 */
 export function challengeUrl(href: string, id: ChallengeId | null, origin: CityId = cityFromSearch(new URL(href).search)): URL {
@@ -23,9 +26,9 @@ export function challengeUrl(href: string, id: ChallengeId | null, origin: CityI
   return url;
 }
 
-/** 按经营读档的顺序找第一份可用的原城档，只核对是否已经结局。 */
+/** 核对是否已完成原城，读回早期存档后仍保留挑战入口。 */
 export async function canEnterChallenge(store: KeyValueStore, namespace?: string): Promise<boolean> {
-  return (await readCityArchive(store, 'original', namespace))?.campaign?.ending != null;
+  return await originalEndingRemembered(store, namespace) || (await readCityArchive(store, 'original', namespace))?.campaign?.ending != null;
 }
 
 export function challengeUnlocked(records: ChallengeRecords, id: ChallengeId): boolean {

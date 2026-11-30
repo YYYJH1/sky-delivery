@@ -181,13 +181,73 @@ export const STR = {
       original: '沿老街、写字楼和大学城逐区开站，分配午晚高峰的运力。',
       waterTown: '沿河选站，屋顶停机位较少。渡口集市的订单在午后集中。',
     },
-    scenarios: {
-      'double-peak': '在两场高峰间调配运力',
-      'water-market': '为午后的渡口集市选起降点',
-      'rain-shift': '设置晚班调度预案，消化雨中积压',
-      'meal-rush': '给两批团餐选一批安排专班',
-      'plaza-relay': '写字楼广场定时限飞，安排绕飞和解禁后的机队',
-    },
+  },
+  savePanel: {
+    title: '存档',
+    cities: '存档所在城市',
+    current: '当前经营',
+    auto: '自动档',
+    progress: '第 {day} 天 {clock}',
+    savedAt: '保存于 {time}',
+    writtenProgress: '上次保存的进度为{progress}',
+    recovered: '已从自动备份读档',
+    noAuto: '这座城还没有自动档',
+    notSaved: '当前进度尚未保存',
+    saving: '正在保存',
+    reading: '正在读取存档',
+    failed: '保存失败，可以重试',
+    unknownTime: '时间未知',
+    saveNow: '立即保存',
+    manual: '手动档',
+    slot: '手动档 {slot}',
+    empty: '空档',
+    damaged: '存档无法读取',
+    write: '另存当前',
+    overwrite: '覆盖存档',
+    rename: '改名',
+    restore: '读档',
+    more: '更多',
+    slotMore: '{slot}的更多操作',
+    storageHint: '进度保存在这个浏览器中。换设备前可导出存档码。',
+    undo: '撤销上次读档',
+    exportCurrent: '导出当前进度',
+    exportAuto: '导出自动档',
+    exportSlot: '导出',
+    exportTitle: '存档码',
+    exportHint: '选中下面的存档码，复制并保存。',
+    import: '导入存档',
+    importCode: '粘贴存档码',
+    importPreview: '预览',
+    importDetails: '导入预览',
+    importDate: '原档保存于 {time}',
+    importTarget: '保存到',
+    chooseSlot: '选择要替换的手动档',
+    importOption: '{slot} · {name}',
+    importAction: '存入手动档',
+    name: '存档名称',
+    cancel: '取消',
+    writeAction: '保存',
+    renameAction: '确认改名',
+    restoreAction: '确认读档',
+    undoAction: '确认撤销',
+    overwriteAction: '确认覆盖',
+    overwritePrompt: '将替换「{name}」中的进度（{progress}）。',
+    damagedPrompt: '将替换这份无法读取的存档。',
+    destination: '将继续{city}的「{name}」（{progress}）。',
+    here: '目前进度为{progress}。',
+    keepCurrent: '读档前会保留这座城的当前进度，可在「更多」里撤销。',
+    undoPrompt: '将回到{city}上次读取手动档前的进度（{progress}）。',
+    undoCurrent: '这次读档后新玩的进度会被替换。',
+    importOverwrite: '将把导入的进度存入{city}的{slot}。',
+    readFailed: '暂时读不到存档。重新打开存档页可以再试一次。',
+    writeFailed: '未能保存，请重试。',
+    conflict: '这份存档刚刚发生了变化。请重新选择。',
+    importBad: '存档码无效。请核对是否完整复制。',
+    imported: '已存入手动档。可在对应城市的存档列表中读取。',
+    checkpointSaved: '手动档已保存。',
+    renamed: '存档已改名。',
+    exportFailed: '未能导出存档，请重试。',
+    copied: '存档码已复制。',
   },
   southMarket: {
     brief: '南边还有一片街市。开通后午后订单会变多，晚饭前后最忙。',
@@ -372,23 +432,33 @@ export const STR = {
     stages: {
       'double-peak': {
         title: '午晚双高峰',
-        help: '开班前可扩充机队、升级起降口或招调度员。开班后仍可换策略。',
+        area: '原城 · 写字楼区、大学城',
+        brief: '午高峰重点是写字楼，晚高峰重点是大学城。两场可以用不同的派单策略。',
+        help: '先为两场高峰分别设置派单。可在开班前补机、升级起降口或招调度员。值班时仍可换策略。',
       },
       'water-market': {
         title: '渡口下午场',
-        help: '比较造价、到店时间和可配机数。起降点建好后再配无人机。老街也计入开班前的自动配送。',
+        area: '水乡 · 渡口集市、老街',
+        brief: '给渡口集市选一座起降点，留预算配机。老街也要按时送餐。',
+        help: '开班前可在集市建一个起降点。比较造价、到店时间和停机位，建成再配机。老街早单会自动派送。',
       },
       'rain-shift': {
         title: '雨中晚班',
-        help: '调度员已到岗。设好晚高峰预案并保存，再开始值班。改装可选起降口或就近降落。',
+        area: '原城 · 大学城及周边',
+        brief: '雨中先顾大学城。雨停后，全城的订单还要准时。',
+        help: '调度员已到岗。先设置晚高峰的积压预案。开班前可升级起降口或开启就近降落。',
       },
       'meal-rush': {
         title: '团餐交接',
-        help: '值班时可在下单前为其中一批团餐安排专班，优先派送该批订单。',
+        area: '原城 · 写字楼区两家团餐店',
+        brief: '写字楼有两批团餐。选一批优先派送，同时顾及普通单。',
+        help: '两批团餐共用机队。值班时可在下单前为一批安排专班，每班只能安排一次。',
       },
       'plaza-relay': {
         title: '广场接驳',
-        help: '限飞时，经过广场的航线会自动绕行。解禁后订单集中，可先调整派单或给写字楼站增配。',
+        area: '原城 · 写字楼广场',
+        brief: '飞经广场的无人机会在限飞时自动绕行。解禁后还有一批集中订单。',
+        help: '无人机在限飞时会自动绕开广场。可在开班前给写字楼站增配，值班时按订单情况调整派单。',
       },
     },
     goals: {
@@ -409,6 +479,8 @@ export const STR = {
     goal: '{label}准时率至少 {target}%',
     arrivalWindow: '下单时段 {start} 至 {end}',
     arrivalTime: '{time} 下单',
+    mapView: '地图视角',
+    mapOverview: '全图',
     start: '开始值班',
     retry: '同题重试',
     return: '返回经营',
@@ -566,7 +638,7 @@ export const STR = {
     // 订单悬停
     orderHover: '{building}　{dish}　已等待 {seconds} 秒',
     // 菜单
-    menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', exportSave: '导出存档', importSave: '导入存档', importHint: '在此粘贴导出码', soundOn: '声音：开', soundOff: '声音：关', quit: '保存并暂停' },
+    menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', soundOn: '声音：开', soundOff: '声音：关', quit: '保存并暂停' },
     // 候选屋顶，选择建站时
     roof: {
       size: { small: '小', medium: '中', large: '大' },
@@ -927,20 +999,23 @@ export const STR = {
     otherPaused: '{line}连续两天准时率低于 60%，已暂停。',
   },
 
-  /** 高峰小结。一张长小票，数字各占一行，这里只放文字，对齐由界面排。 */
+  /** 高峰小结。 */
   summary: {
     title: '{peak}小结',
     period: '第 {day} 天  {start}-{end}',
-    rows: { orders: '订单', onTime: '准时', late: '超时', lateOpen: '其中未送达', cancelled: '取消', revenue: '收入' },
+    rows: { orders: '接单', onTime: '准时送达', late: '已超时', lateOpen: '其中仍未送达', cancelled: '已取消', revenue: '收入' },
     districtHeader: '各片区准时率',
+    districtExplain: '准时送达单数 ÷ 该片区接单数',
     // 这个片区这一场没有订单，写在准时率那一列
     districtNoOrders: '无订单',
     deltaHeader: '较昨日（百分点）',
-    timeHeader: '送达订单耗时构成',
-    segments: { waitDrone: '等待无人机 {share}%', waitGate: '起降排队 {share}%', waitPrep: '等待出餐 {share}%', road: '在途 {share}%' },
+    timeHeader: '订单耗时',
+    timeExplain: '只统计已送达订单。用时包含下单后的等待和配送。',
+    segments: { waitDrone: '等待无人机 {share}%', waitGate: '起降排队 {share}%', waitPrep: '等待出餐 {share}%', road: '飞行与取送餐 {share}%' },
     // 机队时间构成：一场高峰里全部无人机的时间分在哪五段，五个数加起来是 100。作业包括等待出餐，排队包括等待起飞和等待降落。
     // 站点小卡里本站的同一项用同样的标题和文字
     fleetHeader: '机队时间构成',
+    fleetExplain: '合计高峰内全队用时。空载指飞去取餐或送完回站。',
     fleet: { loaded: '载货飞行 {share}%', empty: '空载飞行 {share}%', work: '作业 {share}%', queue: '排队 {share}%', parked: '停放 {share}%' },
     // 这一段先写当前策略卡的名称，再写下面两行。一场高峰里换过策略时只写 switched
     early: { count: '{count} 单', suffix: '较按下单顺序提前派出', switched: '本场中途调整过策略' },
@@ -951,7 +1026,7 @@ export const STR = {
       onTimeHigh: '本场准时率 {onTime}%。',
       waitDrone: '在已送达的订单中，等待无人机的平均用时最长。',
       waitGate: '在已送达的订单中，起降排队的平均用时最长。',
-      road: '在已送达的订单中，平均在途用时最长。',
+      road: '已送达的订单中，飞行与取送餐最耗时。',
       waitPrep: '在已送达的订单中，等待出餐的平均用时最长。',
     },
     // 说明的附加句，最多一句
@@ -963,7 +1038,7 @@ export const STR = {
       notNearest: '已派出的订单中，{percent}% 由非最近站点配送。',
       districtLow: '{district}准时率 {onTime}%。',
     },
-    actions: { openBoard: '打开调度台', next: '继续' },
+    actions: { openBoard: '调度设置', next: '继续' },
   },
 
   /** 日结 */
@@ -1036,7 +1111,7 @@ export const STR = {
       dispatchPlan: { title: '设置分时预案', body: '调度员到岗后，可以为不同时段保存派单策略。手动改策略会覆盖当前时段，之后按预案继续。', when: '调度设置中出现「分时预案」' },
       operatingWeek: { title: '开始经营周', body: '在经营周纸条上看每日重点片区。选择跨区支援的站点，有团餐时也可安排分批。', when: '原城完成首次经营目标后' },
       business: { title: '查看试单与签约', body: '点「业务」查看试单时间和结果。试单达标后用签约按钮确认，具体生效日期写在业务纸条上。', when: '有可接的试单或合同时' },
-      maps: { title: '地图、挑战与存档', body: '在菜单的「地图」切换城市或选择挑战。城市各用自己的存档，挑战结束可回到出发城市。菜单里也可保存、导出存档和切换声音。', when: '菜单随时可以打开' },
+      maps: { title: '地图、挑战与存档', body: '在菜单的「地图」切换城市或选择挑战。挑战结束可回到出发城市。在菜单的「存档」查看当前进度，每座城可另存三份手动档。', when: '菜单随时可以打开' },
       activities: { title: '预约片区活动', body: '从片区纸条打开活动，先看开始时刻、订单量和当前高峰，再决定是否预约。', when: '片区开放活动预约后' },
     },
   },
@@ -1090,10 +1165,6 @@ export const STR = {
     saveAllBad: '存档已损坏，已开始新游戏。',
     // 保存没有成功，例如浏览器的存储空间满了。导出存档是菜单里的一项
     saveFailed: '保存失败，可先导出存档。',
-    // 导出码已经复制到剪贴板
-    exportCopied: '导出码已复制。',
-    // 导入存档时粘贴的文字不是导出码，或者是沙盒模式的状态，不是经营模式的存档
-    importBad: '导出码无效，当前存档未改动。',
     // 浏览器没有 WebGL，地图画不出来。界面其余部分照常显示。词表里不写技术名词，浏览器里这一项通常叫「使用图形加速功能」
     noWebGl: '无法绘制地图，请在浏览器设置中开启图形加速。',
   },
@@ -1217,7 +1288,7 @@ export const STR = {
     },
     // 小结里与开局策略的对照
     compare: {
-      header: '开局策略',
+      header: '与开局策略对照',
       // 开局策略用的两张卡：调度策略一张，协同策略一张
       cards: '{select}，{zone}',
       row: '准时 {onTime}　取消 {cancelled}　收入 ¥{revenue}',

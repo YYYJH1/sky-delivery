@@ -239,6 +239,34 @@ body {
   font-size: 24px;
 }
 
+.challenge-location {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.challenge-instructions {
+  margin: 7px 0 0;
+}
+
+.challenge-focus-controls {
+  gap: 4px 6px;
+  margin: 7px 0 0;
+}
+
+.challenge-focus-controls .business-action {
+  margin: 0;
+  padding: 3px 7px;
+  border-color: var(--faint);
+  font-size: 16px;
+}
+
+.challenge-focus-controls [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--shade);
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .challenge-budget,
 .challenge-actions {
   display: flex;
@@ -1567,6 +1595,12 @@ button.link {
   flex: 1;
 }
 
+.map-challenge-area {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .map-album-day {
   font-variant-numeric: tabular-nums;
 }
@@ -1601,6 +1635,30 @@ button.link {
 .map-preview-river,
 .map-preview-roof {
   position: absolute;
+}
+
+.map-stage-preview .map-preview-block:not(.preview-focus) {
+  opacity: .45;
+}
+
+.map-stage-preview .preview-focus {
+  border-color: var(--faint);
+}
+
+.map-preview-meal-shop {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ticket);
+  background: var(--ink);
+  transform: translate(-50%, -50%);
+}
+
+.map-preview-airspace {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--urgent);
+  background: color-mix(in srgb, var(--urgent) 12%, transparent);
 }
 
 .map-preview-block {
@@ -1640,26 +1698,6 @@ button.link {
   border: 1px solid var(--ink);
   background: var(--paper);
   transform: translate(-50%, -50%);
-}
-
-.export-code {
-  display: block;
-  box-sizing: border-box;
-  width: 330px;
-  height: 110px;
-  margin: 8px 12px 8px;
-  padding: 4px;
-  border: 1px solid var(--ink);
-  background: var(--ticket);
-  color: var(--thermal);
-  font: 12px/1.3 monospace;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.save-close-row {
-  padding: 0 12px 6px;
-  text-align: right;
 }
 
 /* 同一个浏览器里已经有别的页面在运行 */
@@ -2113,6 +2151,8 @@ button.link {
   width: 402px;
   padding: 18px 21px 24px;
   line-height: 26px;
+  /* 纸纹理尚未就绪时，正文下方也有实底。末端留给小票锯齿。 */
+  background: linear-gradient(var(--ticket), var(--ticket)) 0 0 / 100% calc(100% - 5px) no-repeat;
 }
 
 /* 高峰小结比窗口高时（三个片区都开通，又有与开局策略的对照，再加上机队时间构成），内容在 ticket-scroll 里滚动，
@@ -2137,6 +2177,126 @@ button.link {
 .long-ticket.scrolls .actions {
   flex: none;
   margin-top: 10px;
+}
+
+.peak-review {
+  width: 476px;
+  padding: 18px 20px 22px;
+  color: var(--ink);
+  font: 20px/1.35 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-heading {
+  flex: none;
+  align-items: flex-start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--shade);
+  margin-bottom: 8px;
+}
+
+.review-heading h2 {
+  margin: 0 0 2px;
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.peak-review .ticket-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--frame) transparent;
+}
+
+.peak-review .trow.rec {
+  grid-template-columns: 1fr auto 78px;
+}
+
+.peak-review .tval {
+  font-weight: 700;
+}
+
+.peak-review .trow.indent {
+  padding-left: 15px;
+  font-size: 16px;
+}
+
+.peak-review .record {
+  font-size: 15px;
+}
+
+.review-section {
+  border-top: 1px solid var(--shade);
+  margin-top: 10px;
+  padding-top: 9px;
+}
+
+.review-section h3,
+.review-section summary {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.review-section summary {
+  cursor: pointer;
+}
+
+.review-hint {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.review-notes {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--frame);
+  background: var(--paper);
+  font-size: 17px;
+}
+
+.review-notes p { margin: 0; }
+.review-notes p + p { margin-top: 3px; }
+
+.review-shares {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin-top: 7px;
+}
+
+.review-share {
+  padding-bottom: 2px;
+  border-bottom: 1px dotted var(--shade);
+  font-size: 17px;
+}
+
+.review-share.longest { font-weight: 700; }
+
+.peak-review .actions {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--shade);
+}
+
+.peak-review .actions button {
+  padding: 5px 12px;
+  border: 1px solid var(--faint);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.peak-review .actions .primary,
+.peak-review .actions button:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ticket);
 }
 
 .ticket-title {
@@ -2200,19 +2360,12 @@ button.link {
   text-underline-offset: 3px;
 }
 
-.thead {
-  margin-bottom: 2px;
-}
-
-.thead.plain {
-  display: block;
-}
-
 .drow {
   display: grid;
-  grid-template-columns: 96px 48px auto 1fr;
-  align-items: baseline;
-  column-gap: 6px;
+  grid-template-columns: minmax(120px, 1fr) 56px 84px 84px;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
 }
 
 .dname {
@@ -2222,6 +2375,7 @@ button.link {
 .dpct {
   text-align: right;
   white-space: nowrap;
+  font-weight: 700;
 }
 
 /* 这一场这个片区没有订单：「无订单」从准时率那一列起占满一行的其余部分，靠左 */
@@ -2230,42 +2384,31 @@ button.link {
   text-align: left;
 }
 
-.dbar {
-  font-size: 12px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
-/* 这一场有没有达到目标：达标就写字，没达标的圈出来 */
 .dmark {
-  position: relative;
   justify-self: end;
   white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
 }
 
-/* 数下面的一行小字：这一场的目标，开局策略用的卡，连续达标 */
+.dmark.missed {
+  text-decoration: underline var(--urgent) 2px;
+  text-underline-offset: 3px;
+}
+
 .dgoal {
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 16px;
 }
 
-.dblock .dgoal {
-  padding-left: 0;
+.review-cleared {
+  margin: 4px 0;
+  font-size: 17px;
+  font-weight: 700;
 }
 
-/* 整张小结的标记：判过的片区全部达标，并且没有退单。字用手画的圈圈起来，不套框 */
-.stamp {
-  margin: 8px 0 4px;
-}
-
-.stamp-text {
-  position: relative;
-  display: inline-block;
-  padding: 0 6px;
-}
-
-.stamp .mark {
-  stroke: var(--thermal);
+.review-compare {
+  padding-top: 4px;
+  font-size: 17px;
 }
 
 .gain-row {
@@ -2331,15 +2474,6 @@ button.link {
   fill: none;
   stroke: var(--thermal);
   stroke-width: 1;
-}
-
-.early-name {
-  font-weight: 700;
-}
-
-/* 机队时间构成：接在单均耗时构成下面，隔开一点 */
-.fleet-block {
-  margin-top: 10px;
 }
 
 .actions {
@@ -2531,4 +2665,225 @@ button.link {
 
 .forecast-apply {
   margin-top: 10px;
+}
+
+/* 存档页：标题在滚动区外，手动档和确认表单共用同一张纸。 */
+.save-panel-corner {
+  padding-top: 100px;
+}
+
+.save-manager {
+  width: 630px;
+  background: var(--paper);
+  font-size: 19px;
+  line-height: 1.4;
+}
+
+.save-panel-scroll {
+  box-sizing: border-box;
+  max-height: calc(max(100vh, 720px) / var(--s) - 180px);
+  padding: 15px 22px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--frame) transparent;
+  scrollbar-width: thin;
+}
+
+.save-manager h3,
+.save-manager p {
+  margin: 0;
+}
+
+.save-manager h3,
+.save-slot-title {
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.save-city-tabs,
+.save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.save-city-tabs {
+  margin-bottom: 12px;
+}
+
+.save-city-tabs .save-button {
+  min-width: 96px;
+}
+
+.save-button {
+  box-sizing: border-box;
+  min-height: 37px;
+  padding: 4px 12px;
+  border: 1px solid var(--faint);
+  border-radius: 2px;
+  background: var(--ticket);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.save-button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.save-button:focus-visible,
+.save-field :is(input, textarea, select):focus-visible,
+.save-code:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.save-city-tabs [aria-pressed="true"],
+.save-primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ticket);
+}
+
+.save-quiet {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.save-manager button:disabled {
+  opacity: .56;
+  cursor: default;
+}
+
+.save-auto,
+.save-slot-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.save-auto {
+  padding: 12px 14px;
+  border: 1px solid var(--faint);
+  background: var(--ticket);
+}
+
+.save-progress,
+.save-info {
+  font-variant-numeric: tabular-nums;
+}
+
+.save-info {
+  font-size: 16px;
+}
+
+.save-stored-progress {
+  min-height: 1.4em;
+}
+
+.save-failure {
+  font-weight: 700;
+}
+
+.save-manager .save-manual-title {
+  margin: 16px 0 3px;
+}
+
+.save-slot-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--shade);
+  list-style: none;
+}
+
+.save-slot {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--shade);
+}
+
+.save-slot-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.save-slot .save-actions {
+  flex: none;
+  justify-content: flex-end;
+}
+
+.save-slot-more {
+  margin-top: 5px;
+}
+
+.save-options {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0 0;
+}
+
+.save-options > .save-quiet {
+  margin-left: -12px;
+}
+
+.save-manager .save-message {
+  margin-top: 9px;
+  padding: 6px 11px;
+  border-left: 3px solid var(--frame);
+  background: var(--ticket);
+}
+
+.save-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.save-form .save-message {
+  margin-top: 0;
+}
+
+.save-form .save-actions {
+  justify-content: flex-end;
+  margin-top: 5px;
+}
+
+.save-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.save-field :is(input, select),
+.save-code {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--faint);
+  border-radius: 2px;
+  background: var(--ticket);
+  color: var(--ink);
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.save-code {
+  min-height: 110px;
+  resize: vertical;
+  font: 15px/1.4 monospace;
+}
+
+.save-import-summary {
+  padding: 8px 12px;
+  border: 1px solid var(--shade);
+  background: var(--ticket);
 }

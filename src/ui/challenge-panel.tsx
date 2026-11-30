@@ -1,12 +1,19 @@
 // 挑战用现有的调度台和价签操作。纸条显示题目、目标与结算。
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import { clockText } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
 import type { ChallengeAirspace } from './state.ts';
 
 const TEXT = STR.challenge;
 const PEAKS = ['noon', 'evening'] as const;
+const FOCUS_DISTRICTS = {
+  'double-peak': [1, 2],
+  'water-market': [1],
+  'rain-shift': [2],
+  'meal-rush': [1],
+  'plaza-relay': [],
+} as const;
 const RAIN_EFFECT = fmt(TEXT.rainEffect, {
   orders: Math.round(100 * (BUSINESS_EXPANSION_V1.rainOrders - 1)),
   speed: Math.round(100 * (1 - BUSINESS_EXPANSION_V1.rainSpeed)),
@@ -66,6 +73,8 @@ export interface ChallengePanelProps {
   readonly onOpenDispatcher?: () => void;
   readonly onOpenUpgrades?: () => void;
   readonly onPrioritizeMealBatch?: (batchNumber: MealBatchNumber) => void;
+  readonly focusedDistrict?: number | null;
+  readonly onFocusDistrict?: (district: number | null) => void;
   readonly airspaceFocused?: boolean;
   readonly onFocusAirspace?: () => void;
   readonly onOpenOfficeStation?: () => void;
@@ -177,12 +186,30 @@ function MealBatches({ view, onPrioritize }: {
   );
 }
 
-function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace, onOpenOfficeStation }: ChallengePanelProps) {
+function ChallengeMapFocus({ view, focusedDistrict, onFocusDistrict }: Pick<ChallengePanelProps, 'view' | 'focusedDistrict' | 'onFocusDistrict'>) {
+  const districts = FOCUS_DISTRICTS[view.id];
+  if (onFocusDistrict === undefined || districts.length === 0) return null;
+  const city = view.id === 'water-market' ? 'waterTown' : 'original';
+  return (
+    <div class="challenge-focus-controls business-tabs" role="group" aria-label={TEXT.mapView} data-part="challenge-focus-controls">
+      <button type="button" class="business-action" data-part="challenge-district-overview" aria-pressed={focusedDistrict == null}
+        onClick={() => onFocusDistrict(null)}>{TEXT.mapOverview}</button>
+      {districts.map((district) => (
+        <button type="button" key={district} class="business-action" data-part={`challenge-district-${district}`}
+          aria-pressed={focusedDistrict === district} onClick={() => onFocusDistrict(district)}>{districtName(district, city)}</button>
+      ))}
+    </div>
+  );
+}
+
+function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace,
+  onOpenOfficeStation, focusedDistrict, onFocusDistrict }: ChallengePanelProps) {
   const stage = TEXT.stages[view.id];
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper" part="challenge-prep" attrs={{ role: 'region', 'aria-labelledby': 'challenge-title' }}>
         <h2 class="challenge-title" id="challenge-title">{stage.title}</h2>
+        <p class="challenge-location" data-part="challenge-location">{stage.area}</p>
         <div>{fmt(TEXT.fleet, { stations: view.stations, drones: view.drones })}</div>
         {view.budget === 0 ? null : (
           <div class="challenge-budget" data-part="challenge-budget">
@@ -190,7 +217,8 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
             {view.remainingBudget === view.budget ? null : <span>{fmt(TEXT.remaining, { amount: view.remainingBudget })}</span>}
           </div>
         )}
-        <div class="challenge-help">{stage.help}</div>
+        <p class="challenge-help challenge-instructions" data-part="challenge-instructions">{stage.help}</p>
+        <ChallengeMapFocus view={view} focusedDistrict={focusedDistrict} onFocusDistrict={onFocusDistrict} />
         <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         {view.id === 'rain-shift' ? <div class="challenge-help" data-part="challenge-rain-notice">{RAIN_EFFECT}</div> : null}
         <MealBatches view={view} />

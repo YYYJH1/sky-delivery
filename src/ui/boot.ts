@@ -11,7 +11,7 @@ import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { FLEET_UPGRADES_V1, createState, dropEffectWatches, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
-import { SLOTS, citySlotOptions, decodeSaveCode, loadGame, parseStoredSave, slotKey } from '../save/index.ts';
+import { DEFAULT_NAMESPACE, SLOTS, citySlotOptions, decodeSaveCode, loadGame, parseStoredSave, slotKey } from '../save/index.ts';
 import type { KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
 
 export type BootNotice =
@@ -24,6 +24,7 @@ export interface BootResult {
   readonly state: SimState;
   /** 读到的存档所在的步。新开局为 null，表示还没有存过。 */
   readonly savedStep: number | null;
+  readonly savedAt?: number;
   readonly notice: BootNotice | null;
   /** 读档的结果，方便界面和测试看是怎么开的局。 */
   readonly status: LoadStatus;
@@ -39,6 +40,8 @@ export interface BootOptions {
   /** 新开局的订单种子。 */
   readonly seed: number;
   readonly city?: CityId;
+  /** 读档后的页面切换属于当前会话。 */
+  readonly fromCheckpoint?: boolean;
   /** 存档的键前缀等，原样传给存档模块。 */
   readonly save?: SlotOptions;
 }
@@ -63,9 +66,9 @@ export async function boot(store: KeyValueStore, wallMs: number, options: BootOp
     const savedAt = loaded.save?.savedAt ?? wallMs;
     const notice: BootNotice | null = loaded.status === 'restored' ? { kind: 'restored', savedAt } : null;
     // 读到的是备份时，离开的时间从备份的保存时间算起，比实际离开的时间长一点，上限照样管用
-    const away = settleAway(state, awaySecondsSince(savedAt, wallMs));
+    const away = options.fromCheckpoint ? null : settleAway(state, awaySecondsSince(savedAt, wallMs));
     const effectsDropped = dropEffectWatches(state);
-    return { state, savedStep: state.step, notice, status: loaded.status, contentChanged: loaded.save?.contentChanged ?? false, away, effectsDropped };
+    return { state, savedStep: state.step, savedAt: loaded.save?.writtenAt ?? savedAt, notice, status: loaded.status, contentChanged: loaded.save?.contentChanged ?? false, away, effectsDropped };
   }
   // 存档里是别的模式的状态，当作读不出来
   const bad = loaded.status === 'corrupt' || loaded.status === 'ok' || loaded.status === 'restored';
@@ -87,34 +90,66 @@ export interface CityBoot {
   readonly save: SlotOptions;
 }
 
-/** 只查看可继续的经营档。地图预览不结算离开进账，也不改主档或备份。 */
-export async function readCityArchive(store: KeyValueStore, city: CityId, namespace?: string): Promise<SimState | null> {
+export interface CityArchive {
+  readonly state: SimState;
+  readonly savedAt: number;
+  readonly recovered: boolean;
+}
+
+/** 查看可继续的经营档。预览不结算进账，也不改主档或备份。 */
+export async function readCityProgress(store: KeyValueStore, city: CityId, namespace?: string): Promise<CityArchive | null> {
   const save = citySlotOptions(city, namespace);
-  try {
-    for (const slot of SLOTS) {
-      const text = await store.get(slotKey(slot, save.namespace));
-      if (text === null) continue;
-      const parsed = await parseStoredSave(text);
-      if (parsed.ok && parsed.state.campaign !== null && (parsed.state.config.city ?? 'original') === city) return parsed.state;
+  for (const slot of SLOTS) {
+    const text = await store.get(slotKey(slot, save.namespace));
+    if (text === null) continue;
+    const parsed = await parseStoredSave(text);
+    if (parsed.ok && parsed.state.campaign !== null && (parsed.state.config.city ?? 'original') === city) {
+      return { state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt, recovered: slot !== 'main' };
     }
-  } catch {
-    return null;
   }
   return null;
 }
 
-export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string): Promise<CityBoot> {
+export async function readCityArchive(store: KeyValueStore, city: CityId, namespace?: string): Promise<SimState | null> {
+  try {
+    return (await readCityProgress(store, city, namespace))?.state ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function endingKey(namespace = DEFAULT_NAMESPACE): string {
+  return `${namespace}original-ending`;
+}
+
+/** 回退到早期进度以前，记住玩家已获得的地图与挑战入口。 */
+export async function rememberOriginalEnding(store: KeyValueStore, namespace?: string): Promise<void> {
+  await store.set(endingKey(namespace), '1');
+}
+
+export async function originalEndingRemembered(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  try {
+    return (await store.get(endingKey(namespace))) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string, fromCheckpoint = false): Promise<CityBoot> {
   const originalSave = citySlotOptions('original', namespace);
   const waterSave = citySlotOptions('waterTown', namespace);
   if (requested === 'waterTown') {
-    const water = await boot(store, wallMs, { seed, city: requested, save: waterSave });
+    const water = await boot(store, wallMs, { seed, city: requested, save: waterSave, fromCheckpoint });
     if (water.savedStep !== null) return { city: requested, booted: water, waterTownReached: true, save: waterSave };
     const original = await boot(store, wallMs, { seed, save: originalSave });
-    if (original.state.campaign?.ending) return { city: requested, booted: water, waterTownReached: true, save: waterSave };
+    if (original.state.campaign?.ending || await originalEndingRemembered(store, namespace)) {
+      return { city: requested, booted: water, waterTownReached: true, save: waterSave };
+    }
     return { city: 'original', booted: original, waterTownReached: false, save: originalSave };
   }
-  const original = await boot(store, wallMs, { seed, save: originalSave });
-  const waterTownReached = original.state.campaign?.ending != null || await readCityArchive(store, 'waterTown', namespace) !== null;
+  const original = await boot(store, wallMs, { seed, save: originalSave, fromCheckpoint });
+  const waterTownReached = original.state.campaign?.ending != null || await originalEndingRemembered(store, namespace)
+    || await readCityArchive(store, 'waterTown', namespace) !== null;
   return { city: 'original', booted: original, waterTownReached, save: originalSave };
 }
 
@@ -135,24 +170,25 @@ export function bootNotes(result: BootResult): string[] {
 }
 
 export type ImportResult =
-  | { readonly ok: true; readonly state: SimState }
+  | { readonly ok: true; readonly state: SimState; readonly savedAt: number }
   /** code 是导出码读不出来（写法不对、被改过、复制不全），mode 是读出来了，但里面不是经营模式的状态。 */
   | { readonly ok: false; readonly reason: 'code' | 'mode' };
 
 /**
  * 菜单里粘贴的导出码读成游戏状态。旧版本导出的码照样能读：先迁移再校验，和读存档用同一套。
- * 只读不写，调用方读得进来才去换掉现在的存档。状态原样读出，效果跟踪也在里面：存进存档、页面重新载入之后，经 boot 读档时才删掉。
+ * 只读不写。状态原样用于预览，读取并重新载入之后才清除当前会话的效果跟踪。
  */
 export async function readImport(code: string): Promise<ImportResult> {
   const parsed = await decodeSaveCode(code);
   if (!parsed.ok) return { ok: false, reason: 'code' };
   if (parsed.state.campaign === null) return { ok: false, reason: 'mode' };
-  return { ok: true, state: parsed.state };
+  return { ok: true, state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt };
 }
 
 /** 备份的保存时间，写成本地时间 2027-03-05 09:07。词表里「已换成 {时间} 的备份」的 {时间} 填这个。 */
 export function formatSavedAt(ms: number): string {
   const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return STR.savePanel.unknownTime;
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }

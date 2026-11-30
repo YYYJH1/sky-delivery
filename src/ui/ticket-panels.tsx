@@ -1,11 +1,8 @@
-// 高峰小结和日结的长小票。右侧，宽约 400，点阵字，全部黑白，下沿锯齿，分隔用一行短横线，底部的操作是带下划线的文字。
-// 布局：标题居中，各片区一行是片区名、准时率、十格的条、达标，目标写在下面一行的小字里，数后面可以有纪录的小字，
-// 四段时间下面有一条四种密度拼成的横杠，说明点名的那一段用手画的红圈圈起来，再下面是机队时间构成（五段，样式相同，最长的一段圈起来），
-// 再下面是与开局策略的对照。
-// 调度台开放之后，小票停在白板的左边，不盖住它。
+// 高峰小结用固定标题和操作区，依次显示本场结果、片区目标和两个口径的用时。日结沿用点阵字长小票。
 // 高峰小结生成时从右侧送出，只露出标题和时段，不打断游戏。点一下展开并暂停，「继续」恢复，十几秒不点就收起，
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
+import { STR } from '../content/strings.zh.ts';
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
 import { actions, boardOpen, dayEndOpen, dispatcherOpen, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
@@ -45,29 +42,24 @@ function Sep() {
 function DistrictLines({ lines, part }: { lines: readonly SummaryDistrictLine[]; part: string }) {
   return (
     <>
-      {lines.map((line, i) => (
+      {lines.map((line) => (
         <div key={line.name} class="dblock" data-part={`${part}-${line.name}`}>
           <div class="drow">
             <span class="dname">{line.name}</span>
             {line.noOrders ? (
-              // 这一场没有订单：只写「无订单」，没有十格的条，也没有目标
               <span class="dpct none">{line.pct}</span>
             ) : (
               <>
                 <span class="dpct">{line.pct}</span>
-                <span class="dbar">{line.bar}</span>
-                {line.mark === null ? (
-                  <span class="dmark" />
-                ) : (
+                <span class="dgoal">{line.goal}</span>
+                {line.mark === null ? null : (
                   <span class={line.mark.met ? 'dmark met' : 'dmark missed'}>
                     {line.mark.text}
-                    {line.mark.met ? null : <MarkCircle red seed={100 + i} />}
                   </span>
                 )}
               </>
             )}
           </div>
-          {line.goal === null ? null : <div class="dgoal">{line.goal}</div>}
         </div>
       ))}
     </>
@@ -77,8 +69,7 @@ function DistrictLines({ lines, part }: { lines: readonly SummaryDistrictLine[];
 /** 与开局策略的对照：开局策略下的结果，比它多准时或少准时几单，各片区一行。 */
 function Compare({ block }: { block: CompareBlock }) {
   return (
-    <div data-part="summary-compare">
-      <div class="early-name">{block.header}</div>
+    <div class="review-compare" data-part="summary-compare">
       <div class="dgoal">{block.cards}</div>
       <div>{block.row}</div>
       <div class="gain-row">
@@ -188,6 +179,20 @@ export function FleetSegments({ block, marks, prefix, part }: { block: FleetBloc
   return <Segments items={block.items} prefix={prefix} part={part} marks={marks} />;
 }
 
+/** 两组用时各自注明范围。最长的项目加粗。 */
+function ReviewShares({ items, part, explain }: { items: readonly BarItem[]; part: string; explain: string }) {
+  return (
+    <>
+      <p class="review-hint">{explain}</p>
+      <div class="review-shares">
+        {items.map((item) => (
+          <div key={item.id} class={item.longest ? 'review-share longest' : 'review-share'} data-part={`${part}-${item.id}`}>{item.text}</div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function ticketCorner(): string {
   if (dispatcherOpen.value) return 'corner rt beside-dispatcher';
   return boardOpen.value ? 'corner rt beside' : 'corner rt';
@@ -202,6 +207,7 @@ export function SummaryTicket({ d }: { d: UiData }) {
     return (
       <div class={corner}>
         <Sheet
+          key="summary-tab"
           kind="slip"
           seed={63}
           depth={4}
@@ -218,80 +224,61 @@ export function SummaryTicket({ d }: { d: UiData }) {
   if (phase === 'peek') {
     return (
       <div class={corner}>
-        <Sheet kind="slip" seed={62} depth={4} class="block slip ticket-peek" part="summary-peek" button onClick={actions.clickSummary}>
+        <Sheet key="summary-peek" kind="slip" seed={62} depth={4} class="block slip ticket-peek" part="summary-peek" button onClick={actions.clickSummary}>
           <span class="ticket-title">{s.title}</span>
           <span class="ticket-sub">{s.period}</span>
         </Sheet>
       </div>
     );
   }
-  // 内容比窗口高时（三个片区都开通，又有与开局策略的对照），ticket-scroll 里的内容可以滚动，底部的操作固定在小票下沿
   return (
     <div class={corner}>
-      <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="summary">
-        <PanelClose part="summary-close" onClose={actions.clickSummaryContinue} />
-        <div class="ticket-scroll" data-part="summary-scroll">
-          <div class="ticket-title" data-part="summary-title">
-            {s.title}
+      <Sheet key="summary-full" kind="slip" seed={61} depth={5} class="block long-ticket scrolls peak-review" part="summary" attrs={{ role: 'region', 'aria-labelledby': 'summary-heading' }}>
+        <div class="panel-heading review-heading">
+          <div>
+            <h2 id="summary-heading" data-part="summary-title">{s.title}</h2>
+            <div class="review-hint">{s.period}</div>
           </div>
-          <div class="ticket-sub">{s.period}</div>
-          <Sep />
+          <PanelClose inline part="summary-close" onClose={actions.clickSummaryContinue} />
+        </div>
+        <div class="ticket-scroll" data-part="summary-scroll" tabIndex={0} aria-label={s.title}>
           <Rows rows={s.rows} />
-          <Sep />
-          <div class="thead plain">{s.districtHeader}</div>
-          <DistrictLines lines={s.districts} part="summary-district" />
-          {s.cleared === null ? null : (
-            <div class="stamp" data-part="summary-cleared">
-              <span class="stamp-text">
-                {s.cleared}
-                <MarkCircle seed={120} />
-              </span>
-            </div>
-          )}
-          {s.streak === null ? null : (
-            <div class="dgoal" data-part="summary-streak">
-              {s.streak}
-            </div>
-          )}
+          <section class="review-section">
+            <h3>{s.districtHeader}</h3>
+            <p class="review-hint">{STR.summary.districtExplain}</p>
+            <DistrictLines lines={s.districts} part="summary-district" />
+            {s.cleared === null ? null : <div class="review-cleared" data-part="summary-cleared">{s.cleared}</div>}
+            {s.streak === null ? null : <div class="review-hint" data-part="summary-streak">{s.streak}</div>}
+          </section>
+          <div class="review-notes" data-part="summary-sentences">
+            {s.sentences.map((line) => <p key={line}>{line}</p>)}
+          </div>
           {s.segments === null ? null : (
-            <>
-              <Sep />
-              <div class="thead plain">{s.timeHeader}</div>
-              <Segments items={s.segments} prefix="seg" part="segment" />
-            </>
+            <section class="review-section" data-part="summary-order-time">
+              <h3>{s.timeHeader}</h3>
+              <ReviewShares items={s.segments} part="segment" explain={STR.summary.timeExplain} />
+            </section>
           )}
           {s.fleet === null ? null : (
-            <>
-              {/* 四段时间没有（没有送达的订单）时，这一块自己前面补一行分隔线 */}
-              {s.segments === null ? <Sep /> : null}
-              <div class="fleet-block" data-part="summary-fleet">
-                <div class="thead plain" data-part="summary-fleet-header">
-                  {s.fleet.header}
-                </div>
-                <FleetSegments block={s.fleet} marks prefix="fleet" part="fleet" />
-              </div>
-            </>
+            <section class="review-section" data-part="summary-fleet">
+              <h3 data-part="summary-fleet-header">{s.fleet.header}</h3>
+              <ReviewShares items={s.fleet.items} part="fleet" explain={STR.summary.fleetExplain} />
+            </section>
           )}
           {s.compare === null ? null : (
-            <>
-              <Sep />
+            <details class="review-section" data-part="summary-compare-toggle">
+              <summary>{s.compare.header}</summary>
               <Compare block={s.compare} />
-            </>
+            </details>
           )}
-          <Sep />
-          <div class="sentences" data-part="summary-sentences">
-            {s.sentences.map((line) => (
-              <div key={line}>{line}</div>
-            ))}
-          </div>
         </div>
         <div class="actions">
           {s.openBoard === null ? null : (
-            <button type="button" class="link" data-part="summary-board" onClick={actions.clickSummaryBoard}>
+            <button type="button" data-part="summary-board" onClick={actions.clickSummaryBoard}>
               {s.openBoard}
             </button>
           )}
-          <button type="button" class="link" data-part="summary-continue" onClick={actions.clickSummaryContinue}>
+          <button type="button" class="primary" data-part="summary-continue" onClick={actions.clickSummaryContinue}>
             {s.next}
           </button>
         </div>

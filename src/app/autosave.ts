@@ -22,7 +22,7 @@ export const AUTOSAVE_INTERVAL_STEPS = 300;
 /** 玩家的操作改变了状态，过了这么久（墙上时间，毫秒）还没存，就存一次。一连串操作合并成一次保存。 */
 export const CHANGE_SAVE_DELAY_MS = 1000;
 
-export type AutosaveReason = 'closing' | 'hidden' | 'day' | 'summary' | 'change' | 'interval';
+export type AutosaveReason = 'closing' | 'hidden' | 'day' | 'summary' | 'change' | 'interval' | 'manual';
 
 const PEAKS: readonly PeakName[] = ['noon', 'evening'];
 

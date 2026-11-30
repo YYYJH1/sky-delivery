@@ -186,6 +186,9 @@ describe('部件不碰游戏状态', () => {
     'refreshShops',
     'saveGame',
     'loadGame',
+    'writeCheckpoint',
+    'renameCheckpoint',
+    'rollbackCheckpoint',
     // 开放、便签、日结、小结、两套策略、离开结算、读档时删效果跟踪，改的也是游戏状态
     'unlock',
     'refreshUnlocks',
@@ -200,8 +203,8 @@ describe('部件不碰游戏状态', () => {
     'dropEffectWatches',
   ];
 
-  it('改状态的函数只有 game.ts、boot.ts 和 debug-params.ts 引用：部件、地图场景、界面数据都只读', () => {
-    const allowed = ['game.ts', 'boot.ts', 'debug-params.ts'];
+  it('游戏运行、开局、调试和存档控制器负责写入，界面部件与地图保持只读', () => {
+    const allowed = ['game.ts', 'boot.ts', 'debug-params.ts', 'save-panel-flow.ts'];
     const bad: string[] = [];
     for (const file of UI_FILES) {
       if (allowed.includes(base(file))) continue;
@@ -214,7 +217,7 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'tutorial-panel.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'tutorial-panel.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
@@ -235,7 +238,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
+  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];

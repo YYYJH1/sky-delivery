@@ -70,13 +70,13 @@ describe('高峰小结：标题和各行', () => {
     expect(summaryTicket(peak({ day: 6, peak: 'evening' }), 3, true)).toMatchObject({ title: '晚高峰小结', period: '第 7 天  16:40-19:50' });
   });
 
-  it('五个数：来单、准时、超时、其中还没送到（缩进）、退单、进账（取整）', () => {
+  it('接单、准时送达、已超时、其中仍未送达（缩进）、已取消、收入（取整）', () => {
     expect(summaryTicket(peak(), 0, true).rows).toEqual([
-      { label: '订单', value: '148', indent: false, record: null },
-      { label: '准时', value: '121', indent: false, record: null },
-      { label: '超时', value: '24', indent: false, record: null },
-      { label: '其中未送达', value: '3', indent: true, record: null },
-      { label: '取消', value: '3', indent: false, record: null },
+      { label: '接单', value: '148', indent: false, record: null },
+      { label: '准时送达', value: '121', indent: false, record: null },
+      { label: '已超时', value: '24', indent: false, record: null },
+      { label: '其中仍未送达', value: '3', indent: true, record: null },
+      { label: '已取消', value: '3', indent: false, record: null },
       { label: '收入', value: '¥1036', indent: false, record: null },
     ]);
   });
@@ -84,11 +84,11 @@ describe('高峰小结：标题和各行', () => {
   it('准时、超时、退单三项相加等于来单', () => {
     const rows = summaryTicket(peak(), 0, true).rows;
     const value = (label: string): number => Number(rows.find((r) => r.label === label)!.value);
-    expect(value('准时') + value('超时') + value('取消')).toBe(value('订单'));
+    expect(value('准时送达') + value('已超时') + value('已取消')).toBe(value('接单'));
   });
 
-  it('两个按钮：调度台开放时有「打开调度台」，还没开放时没有；「继续」一直有', () => {
-    expect(summaryTicket(peak(), 0, true)).toMatchObject({ openBoard: '打开调度台', next: '继续' });
+  it('调度开放后可从小结打开「调度设置」，「继续」一直有', () => {
+    expect(summaryTicket(peak(), 0, true)).toMatchObject({ openBoard: '调度设置', next: '继续' });
     expect(summaryTicket(peak(), 0, false)).toMatchObject({ openBoard: null, next: '继续' });
   });
 });
@@ -217,7 +217,7 @@ describe('高峰小结：与开局策略的对照', () => {
   it('有对照：开局策略的卡，准时、取消、收入，比它多准时几单，各片区一行', () => {
     const view = summaryTicket(peak({ onTime: 130, baseline: baseline() }), 0, true);
     expect(view.compare).toEqual({
-      header: '开局策略',
+      header: '与开局策略对照',
       cards: '先到先送，全站协同',
       row: '准时 115　取消 5　收入 ¥987',
       gain: '准时订单较开局策略多 15 单',
@@ -400,24 +400,24 @@ describe('高峰小结：对照写「差别不明显」的门槛', () => {
 });
 
 describe('高峰小结：一张单的时间四段', () => {
-  it('四项：等飞机、等起降、等出餐、路上，按 2 乘 2 的顺序，带百分数', () => {
+  it('用时分为等待无人机、起降排队、等待出餐、飞行与取送餐四项', () => {
     const view = summaryTicket(peak(), 0, true);
-    expect(view.timeHeader).toBe('送达订单耗时构成');
+    expect(view.timeHeader).toBe('订单耗时');
     expect(view.segments?.map((s) => [s.id, s.text, s.share])).toEqual([
       ['waitDrone', '等待无人机 38%', 38],
       ['waitGate', '起降排队 12%', 12],
       ['waitPrep', '等待出餐 17%', 17],
-      ['road', '在途 33%', 33],
+      ['road', '飞行与取送餐 33%', 33],
     ]);
   });
 
-  it('四项加起来是 100，说明点名的那一段画圈', () => {
+  it('四项加起来是 100，突出说明点名的那一段', () => {
     const view = summaryTicket(peak({ main: { id: 'road' } }), 0, true);
     expect(view.segments?.reduce((sum, s) => sum + s.share, 0)).toBe(100);
     expect(view.segments?.filter((s) => s.longest).map((s) => s.id)).toEqual(['road']);
   });
 
-  it('主句不是在说哪一段最长（准时率高，没有订单）：不画圈', () => {
+  it('主句报告准时率时，不突出任何耗时段', () => {
     const view = summaryTicket(peak({ main: { id: 'onTimeHigh', onTime: 93 } }), 0, true);
     expect(view.segments?.some((s) => s.longest)).toBe(false);
   });
@@ -464,7 +464,7 @@ describe('高峰小结：机队时间构成', () => {
   it('分别显示送达订单耗时和机队时间构成', () => {
     const view = summaryTicket(peak({ fleet: fleet() }), 0, true);
     expect(view.segments?.map((s) => s.id)).toEqual(['waitDrone', 'waitGate', 'waitPrep', 'road']);
-    expect(view.timeHeader).toBe('送达订单耗时构成');
+    expect(view.timeHeader).toBe('订单耗时');
     // 没有送达的订单时没有四段时间，机队时间构成仍然有
     const none = summaryTicket(peak({ segments: null, main: { id: 'noDelivered' }, fleet: fleet() }), 0, true);
     expect(none.segments).toBeNull();
@@ -493,7 +493,7 @@ describe('高峰小结：说明句', () => {
       [{ id: 'onTimeHigh', onTime: 93 }, '本场准时率 93%。'],
       [{ id: 'waitDrone' }, '在已送达的订单中，等待无人机的平均用时最长。'],
       [{ id: 'waitGate' }, '在已送达的订单中，起降排队的平均用时最长。'],
-      [{ id: 'road' }, '在已送达的订单中，平均在途用时最长。'],
+      [{ id: 'road' }, '已送达的订单中，飞行与取送餐最耗时。'],
       [{ id: 'waitPrep' }, '在已送达的订单中，等待出餐的平均用时最长。'],
     ];
     for (const [main, text] of cases) expect(mainSentence(main)).toBe(text);
@@ -542,7 +542,7 @@ describe('最近的小结从小票的位置再次点开', () => {
     expect(campaignOf(state).peaks).toHaveLength(1);
     const view = latestSummary(state, false);
     expect(view).toMatchObject({ title: '午高峰小结', period: '第 1 天  11:30-14:30', compare: null, cleared: null });
-    expect(view?.rows.map((r) => r.label)).toEqual(['订单', '准时', '超时', '其中未送达', '取消', '收入']);
+    expect(view?.rows.map((r) => r.label)).toEqual(['接单', '准时送达', '已超时', '其中仍未送达', '已取消', '收入']);
     expect(view?.sentences.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -553,7 +553,7 @@ describe('最近的小结从小票的位置再次点开', () => {
     const view = latestSummary(state, false);
     expect(view?.title).toBe('午高峰小结');
     const onTime = view?.rows[1];
-    expect(onTime?.label).toBe('准时');
+    expect(onTime?.label).toBe('准时送达');
     expect(onTime?.record?.text).toMatch(/^(新纪录|纪录 \d+)$/);
     expect(view?.rows.filter((r) => r.record !== null)).toHaveLength(1);
     expect(view?.districts[0]?.goal ?? '').toMatch(/^(目标 \d+%)?$/);

@@ -637,6 +637,23 @@ describe('LocalStorageStore 的出错处理', () => {
     expect(await store.keys()).toEqual([]);
   });
 
+  it('恢复点另存后只更换主档，写入失败保留之前的轮换备份', async () => {
+    const faulty = new FaultyStore(new MemoryStore());
+    const state = runState(BUSY, 0);
+    await saveSeries(faulty, state, 4);
+    const previous = faulty.inner.snapshot();
+    advance(state, 360);
+    faulty.failAt = faulty.mutations;
+    const outcome = await saveGame(faulty, state, WALL + 99_000, { rotateBackups: false });
+    expect(outcome.ok).toBe(false);
+    expect(faulty.inner.snapshot()).toEqual(previous);
+    faulty.failAt = null;
+    expect((await saveGame(faulty, state, WALL + 99_000, { rotateBackups: false })).ok).toBe(true);
+    for (const slot of ['backup1', 'backup2', 'backup3'] as const) {
+      expect(await faulty.get(slotKey(slot))).toBe(previous[slotKey(slot)]);
+    }
+  });
+
   it('空间只够放两份：挪备份放不下，警告 rotation-failed，新的主存档照样写进去', async () => {
     const state = runState(BUSY, 600);
     const serialized = serializeSave(state, WALL);

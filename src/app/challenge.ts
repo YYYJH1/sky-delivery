@@ -68,6 +68,11 @@ export const MEAL_RUSH_CHALLENGE = {
   ],
 } as const;
 
+/** 地图预览沿用这两批团餐的出餐店。 */
+export const MEAL_RUSH_SHOP_IDS: readonly number[] = [...new Set(MEAL_RUSH_TRAFFIC
+  .filter((arrival) => arrival[5] === GROUP_MEAL_LINE)
+  .map((arrival) => arrival[1]))];
+
 const PLAZA_RESTRICTION = { x0: 1880, y0: 390, x1: 2160, y1: 600, start: 1750, end: 2050 } as const;
 const PLAZA_RESTRICTED_SCORE = PLAZA_RESTRICTION.end + PROMISE_STEPS;
 const PLAZA_RECOVERY_ARRIVALS_END = 2100;

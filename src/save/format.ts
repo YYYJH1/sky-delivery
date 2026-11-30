@@ -53,6 +53,8 @@ export interface SaveFile {
   contentVersion: number;
   /** 保存时的墙上时间，毫秒，由调用方传入。 */
   savedAt: number;
+  /** 浏览器写档时刻。会话从离开的时刻计算收益，两个时刻可能不同。 */
+  writtenAt?: number;
   state: SimState;
 }
 
@@ -107,7 +109,7 @@ function summarize(issues: Issue[]): string {
 /** 整份存档的检查：外层字段加上里面的状态，再对全部内容做深度扫描。 */
 export function validateSaveData(data: SaveData, options: FormatOptions = {}): Issue[] {
   const ctx = newCtx();
-  obj({ format: str, version: int, contentVersion: int, savedAt: num, state: options.stateCheck ?? STATE_CHECK })(data, ctx);
+  obj({ format: str, version: int, contentVersion: int, savedAt: num, state: options.stateCheck ?? STATE_CHECK }, { writtenAt: num })(data, ctx);
   scanValues(data, ctx, compileAllowList(options.allowNonFinite ?? NON_FINITE_ALLOWED));
   return ctx.issues;
 }
@@ -118,12 +120,13 @@ export type SerializeResult = { ok: true; text: string } | { ok: false; reason: 
  * 把状态写成存档文本。写之前先做同样的校验，状态里有 NaN、无穷或 JSON 存不下的东西时拒绝，
  * 免得把一份读不回来的存档写进去，顶掉好的备份。
  */
-export function serializeSave(state: SimState, savedAtMs: number, options: FormatOptions = {}): SerializeResult {
+export function serializeSave(state: SimState, savedAtMs: number, options: FormatOptions = {}, writtenAtMs?: number): SerializeResult {
   const file: SaveFile = {
     format: SAVE_FORMAT,
     version: options.currentVersion ?? SAVE_VERSION,
     contentVersion: options.contentVersion ?? CONTENT_VERSION,
     savedAt: savedAtMs,
+    ...(writtenAtMs === undefined ? {} : { writtenAt: writtenAtMs }),
     state,
   };
   const issues = validateSaveData(file as unknown as SaveData, options);
@@ -143,6 +146,7 @@ export interface LoadedSave {
   state: SimState;
   /** 存档里记的保存时间（墙上时间，毫秒）。 */
   savedAt: number;
+  writtenAt?: number;
   /** 迁移之后的版本，等于当前版本。 */
   version: number;
   contentVersion: number;
@@ -198,6 +202,7 @@ export function parseSaveData(data: unknown, options: FormatOptions = {}): Parse
     ok: true,
     state,
     savedAt: work.savedAt as number,
+    ...(typeof work.writtenAt === 'number' ? { writtenAt: work.writtenAt } : {}),
     version: current,
     contentVersion,
     contentChanged: contentVersion !== (options.contentVersion ?? CONTENT_VERSION),

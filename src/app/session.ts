@@ -14,6 +14,8 @@ export interface SaveReport {
   reason: AutosaveReason;
   /** 保存时状态所在的步。 */
   step: number;
+  /** 发起写入时的墙上时间。 */
+  writtenAt: number;
   outcome: SaveOutcome;
 }
 
@@ -55,6 +57,8 @@ export interface Session {
   show(wallMs: number): ResumeOutcome;
   /** 页面正在关闭：保存。 */
   close(wallMs: number): void;
+  /** 玩家明确要求保存，即使游戏状态没有变化也写入。 */
+  saveNow(wallMs: number): Promise<void>;
   /** 玩家做了改变状态但没有走步数的操作（买东西、换策略卡）之后调用。过一小会儿会保存，不可见或关闭时也会保存。 */
   noteChange(): void;
   /** 换了一份状态（读档、导入）之后调用：清掉循环的累加器，把当前步当作已经存过。 */
@@ -103,7 +107,7 @@ export function createSession(options: SessionOptions): Session {
     // 自动保存出任何意外都不能让渲染帧出错，所以都按保存失败处理
     let call: Promise<SaveOutcome>;
     try {
-      call = saveGame(store, host.state(), loop.lastActiveWallMs(wallMs), options.save);
+      call = saveGame(store, host.state(), loop.lastActiveWallMs(wallMs), { ...options.save, writtenAt: wallMs });
     } catch (error) {
       call = Promise.resolve(unexpectedFailure(error));
     }
@@ -111,7 +115,7 @@ export function createSession(options: SessionOptions): Session {
       .catch((error: unknown) => unexpectedFailure(error))
       .then((outcome) => {
         if (!outcome.ok) dirty = true; // 没存成：状态仍然算变过，下一次触发时再试
-        host.saved?.({ reason, step, outcome });
+        host.saved?.({ reason, step, writtenAt: wallMs, outcome });
       })
       .finally(() => {
         pending.delete(task);
@@ -133,6 +137,10 @@ export function createSession(options: SessionOptions): Session {
     const reason = autosaveReason({ prevStep, step, lastAttemptStep, changed, intervalSteps, sinceChangeMs, changeDelayMs, ...events });
     prevStep = step;
     if (reason !== null) startSave(reason, step, wallMs);
+  }
+
+  async function flush(): Promise<void> {
+    while (pending.size > 0) await Promise.all([...pending]);
   }
 
   return {
@@ -163,6 +171,11 @@ export function createSession(options: SessionOptions): Session {
       check(wallMs, { closing: true });
     },
 
+    saveNow(wallMs: number): Promise<void> {
+      if (options.autosave !== false) startSave('manual', host.state().step, wallMs);
+      return flush();
+    },
+
     noteChange(): void {
       markChanged();
     },
@@ -177,8 +190,6 @@ export function createSession(options: SessionOptions): Session {
       changeAt = null;
     },
 
-    async flush(): Promise<void> {
-      while (pending.size > 0) await Promise.all([...pending]);
-    },
+    flush,
   };
 }

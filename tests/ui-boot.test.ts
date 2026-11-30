@@ -46,6 +46,20 @@ describe('新开局', () => {
 });
 
 describe('打开页面时读档', () => {
+  it('手动读档后的页面切换不结算离开进账，普通打开仍照常结算', async () => {
+    const store = new MemoryStore();
+    const state = newCampaign(1);
+    state.step = DAY_STEPS;
+    campaignOf(state).income[0] = 7200;
+    expect((await saveGame(store, state, WALL)).ok).toBe(true);
+
+    const restored = await boot(store, WALL + 500, { seed: 1, fromCheckpoint: true });
+    const reopened = await boot(store, WALL + 500, { seed: 1 });
+    expect(restored.away).toBeNull();
+    expect(campaignOf(restored.state).money).toBe(campaignOf(state).money);
+    expect(reopened.away?.amount).toBe(3);
+  });
+
   it('没有存档：开新的经营模式，没有提示，没存过', async () => {
     const result = await boot(new MemoryStore(), WALL, { seed: 5 });
     expect(result.status).toBe('empty');
