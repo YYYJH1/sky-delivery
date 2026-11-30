@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CHALLENGES, DOUBLE_PEAK_CHALLENGE, MEAL_RUSH_CHALLENGE, createChallenge, createDoublePeakChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
+import { CHALLENGES, DOUBLE_PEAK_CHALLENGE, MEAL_RUSH_CHALLENGE, challengeDeliveryHotspots, createChallenge, createDoublePeakChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
 import type { Challenge, DoublePeakChallenge } from '../src/app/challenge.ts';
 import { DAY_STEPS, GROUP_MEAL_LINE, activeBusinessEvent, fleetOf, hashState, quoteCommand, summaryStep } from '../src/core/index.ts';
 import type { Command, DispatchPlan } from '../src/core/index.ts';
@@ -39,6 +39,20 @@ function expandCampus(challenge: DoublePeakChallenge): void {
   for (const type of ['buyBay', 'buyDrone', 'upgradeGate'] as const) command(challenge, { type, station: 2 });
 }
 
+describe('挑战地图', () => {
+  it.each([
+    ['double-peak', [0, 6, 11], [23, 25, 34, 38]],
+    ['water-market', [0, 4, 7], [3, 10, 26, 24]],
+    ['rain-shift', [0, 6, 15], [33, 35]],
+    ['meal-rush', [0, 8, 11], [24, 20, 25, 22]],
+    ['plaza-relay', [0, 9, 11], [21, 26]],
+  ] as const)('%s 使用各自的站点和收货热点', (id, roofs, hotspots) => {
+    const { definition, state } = createChallenge(id);
+    expect(state.campaign?.stations.map(({ roof }) => roof)).toEqual(roofs);
+    expect(challengeDeliveryHotspots(definition)).toEqual(hotspots);
+  });
+});
+
 describe('午晚双高峰', () => {
   it('开班前固定机队和预算，开班后允许继续换卡，结算后冻结', () => {
     const challenge = createDoublePeakChallenge();
@@ -74,6 +88,10 @@ describe('午晚双高峰', () => {
     expect(challenge.view().goals.map(({ result }) => result)).toEqual([null, null]);
     challenge.step();
     expect(challenge.view().goals[0]?.result).toMatchObject({ n: 72, required: 51 });
+    const lunch = challenge.view().goals[0];
+    expect(lunch?.missedCluster).toEqual({
+      district: 1, orderSpan: { start: start + 900, end: start + 1200 }, missed: 13,
+    });
     expect(challenge.view().goals[1]?.result).toBeNull();
     expect(challenge.view()).toMatchObject({ phase: 'running', remainingBudget: 675, oldStreet: null, passed: null });
     expect(challenge.view().earned).toBeGreaterThan(0);
@@ -86,6 +104,7 @@ describe('午晚双高峰', () => {
     expect(state.campaign?.business.lines).toEqual([]);
     expect(state.campaign?.business.expansion).toBeUndefined();
     const finished = challenge.view();
+    expect(finished.goals[0]).toEqual(lunch);
     const finishedHash = hashState(state);
     challenge.start();
     challenge.step();
@@ -95,10 +114,10 @@ describe('午晚双高峰', () => {
   });
 
   it.each([
-    { label: '默认策略', prepare: () => undefined, score: [48, 77, 25], cost: 0, passed: false },
-    { label: '免费分开换卡', prepare: chooseDistricts, score: [55, 87, 22], cost: 0, passed: true },
-    { label: '招聘调度员并安排预案', prepare: hireDispatcher, score: [52, 93, 22], cost: 1400, passed: true },
-    { label: '补大学城机队并升起降口', prepare: expandCampus, score: [53, 92, 26], cost: 1327, passed: true },
+    { label: '默认策略', prepare: () => undefined, score: [48, 76, 25], cost: 0, passed: false },
+    { label: '免费分开换卡', prepare: chooseDistricts, score: [55, 90, 23], cost: 0, passed: true },
+    { label: '招聘调度员并安排预案', prepare: hireDispatcher, score: [52, 90, 23], cost: 1400, passed: true },
+    { label: '补大学城机队并升起降口', prepare: expandCampus, score: [53, 100, 26], cost: 1327, passed: true },
   ])('$label 使用种子 524 的固定订单并复现校准结果', ({ prepare, score, cost, passed }) => {
     const challenge = createDoublePeakChallenge();
     prepare(challenge);
@@ -115,7 +134,7 @@ describe('午晚双高峰', () => {
     expect(orders).toHaveLength(354);
     const traffic = orders.map((order) => [order.tOrder, order.merchant, order.building, order.prepDone, order.portion]);
     expect(createHash('sha256').update(JSON.stringify(traffic)).digest('hex')).toBe(
-      '662e159c8ae516b7a18c6664237c474c9f8ca8e94a8301ea3175e825aca3fa3b',
+      'b8dfaa2d8e4b924f3257266e1ed5d586f670dc466cd078d3f090113a7cdad03e',
     );
   });
 
@@ -133,7 +152,7 @@ describe('午晚双高峰', () => {
     advanceTo(challenge, DOUBLE_PEAK_CHALLENGE.endStep);
     const view = challenge.view();
     expect(view).toMatchObject({ passed: true, stretch: false });
-    expect(view.goals[1]?.result).toMatchObject({ onTime: 78, n: 113, pending: 2, late: 33, cancelled: 0 });
+    expect(view.goals[1]?.result).toMatchObject({ onTime: 79, n: 113, pending: 2, late: 32, cancelled: 0 });
   });
 });
 
@@ -147,14 +166,14 @@ function trafficFingerprint(challenge: Challenge): string {
 
 describe('渡口下午场', () => {
   it.each([
-    { label: '不增购', roof: null, cost: 0, scores: [[10, 11, 0], [22, 4, 2]], passed: false },
-    { label: '近屋顶和老街各补运力', roof: 3, cost: 1429, scores: [[15, 6, 0], [20, 6, 2]], passed: true },
-    { label: '远屋顶配三架', roof: 5, cost: 1410, scores: [[12, 9, 0], [24, 3, 1]], passed: true },
-  ])('$label 保留两扇计分窗口和原始结果', ({ roof, cost, scores, passed }) => {
+    { label: '不增购', roof: null, cost: 0, scores: [[11, 9, 1], [18, 6, 4]], passed: false },
+    { label: '近屋顶和老街各补运力', roof: 3, cost: 1429, scores: [[12, 9, 0], [23, 5, 0]], passed: true },
+    { label: '低价屋顶配三架', roof: 5, cost: 1410, scores: [[13, 8, 0], [20, 6, 2]], passed: true },
+  ])('$label 使用两段集市订单和同一计分窗口', ({ roof, cost, scores, passed }) => {
     const challenge = createChallenge('water-market');
     const { definition, state } = challenge;
     expect(state.config.city).toBe('waterTown');
-    expect(state.campaign?.stations.map(({ roof }) => roof)).toEqual([0, 4, 6]);
+    expect(state.campaign?.stations.map(({ roof }) => roof)).toEqual([0, 4, 7]);
     expect(state.stations.map((station) => [station.bays, fleetOf(state, station.id)])).toEqual([[5, 4], [4, 4], [6, 6]]);
     expect(challenge.commandAllowed({ type: 'buildLandingPad', roof: 1 })).toBe(false);
     expect(challenge.commandAllowed({ type: 'setRules', rules: { select: 'fifo' } })).toBe(false);
@@ -181,19 +200,23 @@ describe('渡口下午场', () => {
     expect(view).toMatchObject({ phase: 'complete', passed, stretch: null, remainingBudget: 1430 - cost });
     expect(view.goals.map(({ result }) => [result?.n, result?.required, result?.pending])).toEqual([[21, 12, 0], [28, 20, 0]]);
     expect(view.goals.map(({ result }) => [result?.onTime, result?.late, result?.cancelled])).toEqual(scores);
-    expect(trafficFingerprint(challenge)).toBe('e363a08e73f80eddf19199bbcff1ddac74ef3db3b242cd323854975fd777bd72');
+    expect(view.goals.map(({ missedCluster }) => missedCluster)).toEqual(passed ? [null, null] : [
+      { district: 1, orderSpan: { start: 1900, end: 2000 }, side: 'west', missed: 4 },
+      { district: 0, orderSpan: { start: 600, end: 900 }, missed: 6 },
+    ]);
+    expect(trafficFingerprint(challenge)).toBe('9dc3e8af6fe5843858d9fcc423678782f6d68d93a573a72e680a8b90a5ca585e');
   });
 });
 
 describe('雨中晚班', () => {
   it.each([
-    { label: '默认安排', upgrade: null, automatic: false, cost: 0, trigger: null, scores: [[71, 34, 0], [21, 21, 0]], passed: false },
-    { label: '短程优先预案', upgrade: null, automatic: true, cost: 0, trigger: 2670, scores: [[73, 32, 0], [28, 14, 0]], passed: true },
-    { label: '起降口和预案', upgrade: { type: 'upgradeGate', station: 2 } as const, automatic: true, cost: 240, trigger: 2670,
-      scores: [[67, 38, 0], [32, 9, 1]], passed: true },
-    { label: '就近降落和预案', upgrade: { type: 'buyNearestLanding' } as const, automatic: true, cost: 300, trigger: 2770,
-      scores: [[65, 39, 1], [26, 14, 2]], passed: true },
-  ])('$label 保持真实雨况、预案与结算分母', ({ upgrade, automatic, cost, trigger, scores, passed }) => {
+    { label: '默认安排', upgrade: null, backlog: null, cost: 0, trigger: null, scores: [[64, 40, 1, 0], [19, 22, 0, 1]], passed: false },
+    { label: '短程优先预案', upgrade: null, backlog: 18, cost: 0, trigger: 2540, scores: [[64, 40, 0, 1], [26, 15, 0, 1]], passed: true },
+    { label: '起降口和预案', upgrade: { type: 'upgradeGate', station: 2 } as const, backlog: 16, cost: 240, trigger: 2440,
+      scores: [[67, 38, 0, 0], [28, 12, 0, 2]], passed: true },
+    { label: '就近降落和预案', upgrade: { type: 'buyNearestLanding' } as const, backlog: 16, cost: 300, trigger: 2770,
+      scores: [[78, 25, 1, 1], [33, 8, 0, 1]], passed: true },
+  ])('$label 保持真实雨况、预案与结算分母', ({ upgrade, backlog, cost, trigger, scores, passed }) => {
     const challenge = createChallenge('rain-shift');
     const { state } = challenge;
     expect(CHALLENGES.map(({ id }) => id)).toEqual(['double-peak', 'water-market', 'rain-shift', 'meal-rush', 'plaza-relay']);
@@ -201,8 +224,8 @@ describe('雨中晚班', () => {
     expect(challenge.commandAllowed({ type: 'hireDispatcher' })).toBe(false);
     expect(challenge.commandAllowed({ type: 'buyDrone', station: 0 })).toBe(false);
     if (upgrade !== null) command(challenge, upgrade);
-    if (automatic) {
-      command(challenge, { type: 'setDispatchPlan', period: 3, plan: { rules: campusRules, fallback } });
+    if (backlog !== null) {
+      command(challenge, { type: 'setDispatchPlan', period: 3, plan: { rules: campusRules, fallback: { ...fallback, backlog } } });
     }
     challenge.start();
     expect(state.step).toBe(1900);
@@ -223,19 +246,22 @@ describe('雨中晚班', () => {
     advanceTo(challenge, challenge.definition.endStep);
     const view = challenge.view();
     expect(view).toMatchObject({ phase: 'complete', passed, stretch: null, triggeredAt: trigger, remainingBudget: 300 - cost });
-    expect(view.goals.map(({ result }) => [result?.n, result?.required, result?.cancelled])).toEqual([[105, 53, 0], [42, 26, 0]]);
-    expect(view.goals[1]?.result).toMatchObject({ shortfall: passed ? 0 : 5, passed });
-    expect(view.goals.map(({ result }) => [result?.onTime, result?.late, result?.pending])).toEqual(scores);
+    expect(view.goals.map(({ result }) => [result?.n, result?.required])).toEqual([[105, 53], [42, 26]]);
+    expect(view.goals[1]?.result).toMatchObject({ shortfall: passed ? 0 : 7, passed });
+    expect(view.goals[1]?.missedCluster).toEqual(passed ? null : {
+      district: 2, orderSpan: { start: 2800, end: 3100 }, missed: 18,
+    });
+    expect(view.goals.map(({ result }) => [result?.onTime, result?.late, result?.cancelled, result?.pending])).toEqual(scores);
     expect(state.campaign?.days).toEqual([]);
-    expect(trafficFingerprint(challenge)).toBe('dee4ff4a1820cd45f95cfc31180f52c033b28d1597cf0b484cd9bb7bdb09d85f');
+    expect(trafficFingerprint(challenge)).toBe('694b0c280db9bc5b8ffebefb38ef38e028fbbf084e3d2b1f370b92ef52abdf75');
   });
 });
 
 describe('团餐交接', () => {
   it.each([
-    { label: '未使用专班', batchNumber: null, contract: 19, ordinary: 69, pending: 4, passed: false },
-    { label: '第一批使用专班', batchNumber: 1 as const, contract: 20, ordinary: 84, pending: 1, passed: true },
-    { label: '第二批使用专班', batchNumber: 2 as const, contract: 21, ordinary: 69, pending: 3, passed: true },
+    { label: '未使用专班', batchNumber: null, contract: 20, ordinary: 61, pending: 3, passed: false },
+    { label: '第一批使用专班', batchNumber: 1 as const, contract: 21, ordinary: 71, pending: 4, passed: true },
+    { label: '第二批使用专班', batchNumber: 2 as const, contract: 22, ordinary: 66, pending: 3, passed: true },
   ])('$label 的两项成绩使用同一份固定订单', ({ batchNumber, contract, ordinary, pending, passed }) => {
     const challenge = createChallenge('meal-rush');
     expect(challenge.state.stations.map((station) => fleetOf(challenge.state, station.id))).toEqual([8, 8, 8]);
@@ -268,8 +294,11 @@ describe('团餐交接', () => {
 
     const view = challenge.view();
     expect(view).toMatchObject({ phase: 'complete', passed, stretch: null, spent: 0, remainingBudget: 0 });
-    expect(view.goals[0]?.result).toMatchObject({ n: 24, onTime: contract, required: 20, shortfall: passed ? 0 : 1 });
-    expect(view.goals[1]?.result).toMatchObject({ n: 108, onTime: ordinary, required: 65, pending });
+    expect(view.goals[0]?.result).toMatchObject({ n: 24, onTime: contract, required: 20, shortfall: 0 });
+    expect(view.goals[1]?.result).toMatchObject({ n: 108, onTime: ordinary, required: 65, shortfall: passed ? 0 : 4, pending });
+    expect(view.goals[1]?.missedCluster).toEqual(passed ? null : {
+      district: 1, orderSpan: { start: 900, end: 1200 }, missed: 13,
+    });
     expect(view.mealBatches?.map(({ prioritized }) => prioritized)).toEqual([batchNumber === 1, batchNumber === 2]);
     expect(challenge.prioritizeMealBatch(1)).toBe(false);
 
@@ -284,7 +313,7 @@ describe('团餐交接', () => {
       prepSteps: order.prepDone - order.tOrder, portion: order.portion, line: order.line,
     }));
     expect(createHash('sha256').update(JSON.stringify(traffic)).digest('hex')).toBe(
-      'ee96e579d4c2cce4460536bba530a830f15d0b7bbd7ec92d86227585f449399d',
+      'd8eadd32127b9d61408894206bfadf9de819f006ef27511bc580e84fcfbe5fa9',
     );
   });
 });

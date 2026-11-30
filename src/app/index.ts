@@ -3,7 +3,7 @@ export { AUTOSAVE_INTERVAL_STEPS, CHANGE_SAVE_DELAY_MS, autosaveReason, mileston
 export type { AutosaveInput, AutosaveReason, Milestones } from './autosave.ts';
 export { attachBrowser, browserEnv } from './browser.ts';
 export type { Attached, BrowserEnv } from './browser.ts';
-export { CHALLENGES, DOUBLE_PEAK_CHALLENGE, MEAL_RUSH_CHALLENGE, MEAL_RUSH_SHOP_IDS, PLAZA_RELAY_CHALLENGE, RAIN_SHIFT_CHALLENGE, WATER_MARKET_CHALLENGE, createChallenge, createDoublePeakChallenge } from './challenge.ts';
+export { CHALLENGES, DOUBLE_PEAK_CHALLENGE, MEAL_RUSH_CHALLENGE, MEAL_RUSH_SHOP_IDS, PLAZA_RELAY_CHALLENGE, RAIN_SHIFT_CHALLENGE, WATER_MARKET_CHALLENGE, challengeDeliveryHotspots, createChallenge, createDoublePeakChallenge } from './challenge.ts';
 export type { Challenge, ChallengeAirspaceView, ChallengeDefinition, ChallengeGoalKey, ChallengeGoalView, ChallengeId, ChallengePhase, ChallengeView, DoublePeakView, MealBatchNumber, MealBatchView } from './challenge.ts';
 export { AWAY_AFTER_MS, CATCH_UP_STEPS_PER_FRAME, MAX_STEPS_PER_FRAME, SPEEDS, awaySecondsSince, createLoop } from './loop.ts';
 export type { FrameResult, Loop, LoopOptions, ResumeOutcome, Speed } from './loop.ts';

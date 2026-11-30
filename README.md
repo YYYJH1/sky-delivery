@@ -18,7 +18,7 @@ Build a rooftop drone fleet and keep food deliveries moving through the city's l
 
 ## Cities and challenges
 
-Expand the original city from Old Street to East Station, where you can book deliveries for arriving trains. After the original city's ending, open 菜单 → 地图 to switch to Water Town or start the dispatch challenges. The five challenges unlock in order and end with a timed flight restriction in Plaza Relay (广场接驳). Each city has its own save. Returning from a challenge takes you back to your starting city.
+Expand the original city from Old Street to East Station, where you can book deliveries for arriving trains. After the original city's ending, open 菜单 → 地图 to switch to Water Town or start the dispatch challenges. The five challenges unlock in order. Their previews show starting stations and busy delivery destinations. When you miss a target, the results show where and when the most orders missed their deadline, with an adjustment to try. Exiting a challenge returns you to the career you came from.
 
 **New games and saves.** Choose 菜单 → 新开一局 to start from day one in another career. Each city has two career slots. Use 菜单 → 存档 to switch careers, keep up to three named checkpoints per career, undo a restore, or preview a save code before importing it.
 

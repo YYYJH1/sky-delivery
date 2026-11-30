@@ -20,7 +20,7 @@ describe('广场接驳', () => {
     expect(challenge.definition.city).toBe('original');
     expect(state.config.flightRestriction).toEqual(definition.airspace);
     expect(state.campaign?.ruleSets).toBeNull();
-    expect(state.campaign?.stations.map(({ roof }) => roof)).toEqual([0, 6, 11]);
+    expect(state.campaign?.stations.map(({ roof }) => roof)).toEqual([0, 9, 11]);
     expect(state.stations.map(({ id, bays }) => [bays, fleetOf(state, id)])).toEqual([[4, 4], [6, 5], [4, 4]]);
     expect(challenge.view()).toMatchObject({ phase: 'setup', remainingBudget: 300, airspace: { area: { x0, y0, x1, y1 }, start, end, phase: 'upcoming' } });
     expect(activeBusinessEvent(state)).toBeNull();
@@ -76,6 +76,9 @@ describe('广场接驳', () => {
     baseline.start();
     advanceTo(baseline, endStep);
     expect(baseline.view().passed).toBe(false);
+    expect(baseline.view().goals.map(({ missedCluster }) => missedCluster)).toEqual([
+      null, { district: 1, orderSpan: { start: end, end: 2100 }, missed: 4 },
+    ]);
 
     const challenge = createChallenge('plaza-relay');
     expect(challenge.command({ type: 'buyDrone', station: 1 }).ok).toBe(true);
@@ -95,5 +98,15 @@ describe('广场接驳', () => {
     advanceTo(challenge, endStep);
     expect(challenge.view().passed).toBe(true);
     expect(challenge.view().goals[1]?.result?.onTime).toBeGreaterThan(baseline.view().goals[1]!.result!.onTime);
+  });
+
+  it('只在解禁时改短程优先也能消化写字楼尾单', () => {
+    const challenge = createChallenge('plaza-relay');
+    challenge.start();
+    advanceTo(challenge, end);
+    expect(challenge.command({ type: 'setRules', rules: { select: 'roundtrip' } })).toMatchObject({ ok: true });
+    advanceTo(challenge, endStep);
+    expect(challenge.view()).toMatchObject({ passed: true, spent: 0 });
+    expect(challenge.view().goals.map(({ result }) => result?.onTime)).toEqual([24, 12]);
   });
 });

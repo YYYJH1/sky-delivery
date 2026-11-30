@@ -14,19 +14,10 @@ const CITY_IDS = ['original', 'waterTown'] as const;
 const PREVIEW_ASPECT = 2.2;
 const STAGE_MAP_MARGIN = 130;
 type MapArea = Pick<MapDistrictV1, 'x0' | 'x1' | 'y0' | 'y1'>;
-type DistrictId = MapDistrictV1['id'];
-type ChallengeId = (typeof challengeMapCards)[number]['id'];
-const STAGE_DISTRICTS: Record<ChallengeId, readonly DistrictId[]> = {
-  'double-peak': ['office', 'campus'],
-  'water-market': ['oldStreet', 'waterMarket'],
-  'rain-shift': ['campus'],
-  'meal-rush': ['office'],
-  'plaza-relay': ['office'],
-};
 const mealShops = Array.from(mealShopIds, (id) => EAST_STATION_MAP.shops[id]!);
 
-function previewArea(map: MapV1, focus: readonly DistrictId[]): MapArea {
-  const included = map.districts.filter(({ id }) => focus.includes(id));
+function previewArea(map: MapV1, focus: readonly number[]): MapArea {
+  const included = map.districts.filter((_, index) => focus.includes(index));
   if (included.length === 0) return { x0: 0, y0: 0, x1: map.width, y1: map.height };
   return {
     x0: Math.max(0, Math.min(...included.map(({ x0 }) => x0)) - STAGE_MAP_MARGIN),
@@ -36,9 +27,11 @@ function previewArea(map: MapV1, focus: readonly DistrictId[]): MapArea {
   };
 }
 
-function MapPreview({ city, focus = [], airspace, shops = [], part }: {
+function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = [], airspace, shops = [], part }: {
   city: CityId;
-  focus?: readonly DistrictId[];
+  focus?: readonly number[];
+  stationRoofs?: readonly number[];
+  deliveryHotspots?: readonly number[];
   airspace?: MapArea;
   shops?: readonly MapPointV1[];
   part?: string;
@@ -53,8 +46,8 @@ function MapPreview({ city, focus = [], airspace, shops = [], part }: {
   return (
     <div class={`map-album-preview${city === 'waterTown' ? ' compact-river' : ''}${focus.length === 0 ? '' : ' map-stage-preview'}`}
       aria-hidden="true" data-part={part}>
-      {map.districts.map((district) => (
-        <span key={district.id} class={`map-preview-block ${district.id}${focus.includes(district.id) ? ' preview-focus' : ''}`} style={rectangle(district)} />
+      {map.districts.map((district, index) => (
+        <span key={district.id} class={`map-preview-block ${district.id}${focus.includes(index) ? ' preview-focus' : ''}`} style={rectangle(district)} />
       ))}
       {map.river.slice(0, -1).map(({ x, y }, index) => {
         const next = map.river[index + 1]!;
@@ -65,7 +58,15 @@ function MapPreview({ city, focus = [], airspace, shops = [], part }: {
           width: `calc(${Math.hypot(dx, dy) * 100}% + 2px)`, transform: `translateY(-50%) rotate(${Math.atan2(dy, dx)}rad)`,
         }} />;
       })}
-      {map.roofs.map(({ x, y }, index) => <span key={index} class="map-preview-roof" style={position(x, y)} />)}
+      {map.roofs.map(({ x, y, opening }, index) => {
+        const isStation = focus.length > 0 && (opening || stationRoofs.includes(index));
+        return <span key={index} class={isStation ? 'map-preview-roof map-preview-station' : 'map-preview-roof'}
+          data-roof={isStation ? index : undefined} style={position(x, y)} />;
+      })}
+      {deliveryHotspots.map((building) => {
+        const { x, y } = map.buildings[building]!;
+        return <span key={building} class="map-preview-delivery" data-building={building} style={position(x, y)} />;
+      })}
       {shops.map(({ x, y }) => <span key={`${x}-${y}`} class="map-preview-meal-shop" style={position(x, y)} />)}
       {airspace === undefined ? null : <span class="map-preview-airspace" style={rectangle(airspace)} />}
     </div>
@@ -116,15 +117,21 @@ function ChallengeCards() {
   return (
     <div data-part="map-challenges">
       {available ? null : <p class="map-album-unlock map-album-tab-note">{COPY.unlock}</p>}
+      <p class="map-album-legend map-album-tab-note" data-part="map-challenge-legend">
+        <span><i class="map-legend-station" aria-hidden="true" />{COPY.stationLegend}</span>
+        <span><i class="map-legend-delivery" aria-hidden="true" />{COPY.deliveryLegend}</span>
+        <span><i class="map-legend-meal-shop" aria-hidden="true" />{COPY.mealShopLegend}</span>
+      </p>
       <div class="map-album-grid">
-        {challengeMapCards.map(({ id, city, airspace }, index) => {
+        {challengeMapCards.map(({ id, city, airspace, focusDistricts, stationRoofs, deliveryHotspots }, index) => {
           const text = STR.challenge.stages[id];
           const unlocked = available && challengeUnlocked(records, id);
           const record = records[id];
           const part = index === 0 ? 'menu-challenge' : `menu-challenge-${id}`;
           return (
             <article key={id} class="map-album-card" data-part={`map-stage-${id}`}>
-              <MapPreview city={city} focus={STAGE_DISTRICTS[id]} part={`map-stage-preview-${id}`}
+              <MapPreview city={city} focus={focusDistricts} stationRoofs={stationRoofs} deliveryHotspots={deliveryHotspots}
+                part={`map-stage-preview-${id}`}
                 airspace={airspace} shops={id === 'meal-rush' ? mealShops : undefined} />
               <div class="map-album-card-body">
                 <div class="map-album-card-heading">
@@ -133,7 +140,8 @@ function ChallengeCards() {
                 <p class="map-challenge-area">{text.area}</p>
                 <p class="map-album-brief">{text.brief}</p>
                 {record === undefined ? null : <p class="map-album-day" data-part={`${part}-best`}>
-                  {id === 'double-peak' ? fmt(STR.challenge.best, { noon: record.rates[0], evening: record.rates[1] })
+                  {record.previousVersion ? fmt(STR.challenge.previousBest, { first: record.rates[0], second: record.rates[1] })
+                    : id === 'double-peak' ? fmt(STR.challenge.best, { noon: record.rates[0], evening: record.rates[1] })
                     : fmt(STR.challenge.bestRates, { first: record.rates[0], second: record.rates[1] })}
                 </p>}
                 <button type="button" class="business-action map-album-action" data-part={part} disabled={!unlocked} onClick={() => actions.openChallenge(id)}>

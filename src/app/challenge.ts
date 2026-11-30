@@ -13,11 +13,13 @@ const EVENING_END = summaryStep(DOUBLE_PEAK_DAY, 'evening');
 const FIRST_ORDER_ID = 5;
 const DEFAULT_RULES = { select: 'deadline', zone: 'global', pool: 'any' } as const;
 const MARKET_WINDOW = { start: 1900, end: 2150 } as const;
+const MARKET_LATE_ORDERS_START = 2000;
 const MARKET_END = 2851;
 const RAIN = { kind: 'rain', day: 0, start: 2150, end: 2800 } as const;
 
 export const DOUBLE_PEAK_CHALLENGE = {
-  id: 'double-peak', version: 1, city: 'original', seed: 524,
+  id: 'double-peak', version: 2, city: 'original', seed: 524,
+  stationRoofs: [6, 11], focusDistricts: [1, 2],
   budget: 1400, startStep: DOUBLE_PEAK_DAY * DAY_STEPS, previewStep: DOUBLE_PEAK_DAY * DAY_STEPS,
   endStep: EVENING_END + 1, stretchTarget: 70,
   goals: [
@@ -29,7 +31,8 @@ export const DOUBLE_PEAK_CHALLENGE = {
 } as const;
 
 export const WATER_MARKET_CHALLENGE = {
-  id: 'water-market', version: 1, city: 'waterTown', seed: 505,
+  id: 'water-market', version: 2, city: 'waterTown', seed: 505,
+  stationRoofs: [4, 7], focusDistricts: [0, 1],
   budget: 1430, startStep: 0, previewStep: 1500, endStep: MARKET_END, stretchTarget: null,
   goals: [
     { key: 'market-peak', district: 1, target: 55, orderSpan: MARKET_WINDOW, scoreStep: MARKET_END, cutoff: MARKET_END },
@@ -39,7 +42,8 @@ export const WATER_MARKET_CHALLENGE = {
 } as const;
 
 export const RAIN_SHIFT_CHALLENGE = {
-  id: 'rain-shift', version: 1, city: 'original', seed: 546,
+  id: 'rain-shift', version: 2, city: 'original', seed: 546,
+  stationRoofs: [6, 15], focusDistricts: [2],
   budget: 300, startStep: 0, previewStep: 1900, endStep: DAY_STEPS, stretchTarget: null,
   rain: RAIN,
   goals: [
@@ -57,7 +61,8 @@ const MEAL_BATCHES = [
 ] as const;
 
 export const MEAL_RUSH_CHALLENGE = {
-  id: 'meal-rush', version: 1, city: 'original', seed: 585,
+  id: 'meal-rush', version: 2, city: 'original', seed: 585,
+  stationRoofs: [8, 11], focusDistricts: [1],
   budget: 0, startStep: 0, previewStep: MEAL_BATCHES[0].opensAt, endStep: MEAL_END, stretchTarget: null,
   mealBatches: MEAL_BATCHES,
   goals: [
@@ -79,7 +84,8 @@ const PLAZA_RECOVERY_ARRIVALS_END = 2100;
 const PLAZA_END = PLAZA_RECOVERY_ARRIVALS_END + PROMISE_STEPS + 1;
 
 export const PLAZA_RELAY_CHALLENGE = {
-  id: 'plaza-relay', version: 1, city: 'original', seed: 572,
+  id: 'plaza-relay', version: 2, city: 'original', seed: 572,
+  stationRoofs: [9, 11], focusDistricts: [1],
   budget: 300, startStep: 1550, previewStep: 1550, endStep: PLAZA_END, stretchTarget: null,
   airspace: PLAZA_RESTRICTION,
   goals: [
@@ -128,8 +134,19 @@ export interface DoublePeakGoalResult extends DoublePeakScore {
   readonly passed: boolean;
 }
 
+/** The busiest group of orders that missed this goal, using its own cutoff. */
+export interface ChallengeMissedCluster {
+  readonly district: number;
+  readonly orderSpan: { readonly start: number; readonly end: number };
+  readonly missed: number;
+  readonly side?: 'east' | 'west';
+}
+
 export type ChallengeGoalView<Definition extends ChallengeDefinition = ChallengeDefinition> =
-  Definition['goals'][number] & { readonly result: DoublePeakGoalResult | null };
+  Definition['goals'][number] & {
+    readonly result: DoublePeakGoalResult | null;
+    readonly missedCluster: ChallengeMissedCluster | null;
+  };
 export type DoublePeakGoalView = ChallengeGoalView<typeof DOUBLE_PEAK_CHALLENGE>;
 
 export interface ChallengeView<Definition extends ChallengeDefinition = ChallengeDefinition> {
@@ -173,6 +190,38 @@ const TRAFFIC: Readonly<Record<ChallengeId, readonly ChallengeArrival[]>> = {
   'plaza-relay': PLAZA_RELAY_TRAFFIC,
 };
 
+function busiestDestinations(arrivals: readonly ChallengeArrival[], limit: number): number[] {
+  const counts = new Map<number, number>();
+  for (const [, , building] of arrivals) counts.set(building, (counts.get(building) ?? 0) + 1);
+  return [...counts].sort(([a, aCount], [b, bCount]) => bCount - aCount || a - b)
+    .slice(0, limit).map(([building]) => building);
+}
+
+/** Show early and late market stops, meal drop-offs, and the busiest scored stops elsewhere. */
+export function challengeDeliveryHotspots(definition: ChallengeDefinition): number[] {
+  const { buildings } = mapForCity(definition.city);
+  const traffic = TRAFFIC[definition.id];
+  if (definition.id === 'meal-rush') {
+    return [...new Set(traffic.filter((arrival) => arrival[5] === GROUP_MEAL_LINE).map((arrival) => arrival[2]))];
+  }
+  const scored = traffic.filter(([tick, , building]) => {
+    const step = tick + definition.startStep;
+    const district = buildings[building]!.district;
+    return definition.goals.some((goal) =>
+      step >= goal.orderSpan.start && step < goal.orderSpan.end &&
+      (goal.district === null || goal.district === district));
+  });
+  return definition.focusDistricts.flatMap((district) => {
+    const local = scored.filter(([, , building]) => buildings[building]!.district === district);
+    if (definition.id === 'water-market' && district === 1) {
+      const first = busiestDestinations(local.filter(([tick]) => tick < MARKET_LATE_ORDERS_START), 1);
+      const second = busiestDestinations(local.filter(([tick]) => tick >= MARKET_LATE_ORDERS_START), 1);
+      return [...new Set([...first, ...second])];
+    }
+    return busiestDestinations(local, 2);
+  });
+}
+
 function prepareState(definition: ChallengeDefinition): SimState {
   const plaza = definition.id === 'plaza-relay';
   const flightRestriction = plaza ? definition.airspace : undefined;
@@ -197,7 +246,7 @@ function prepareState(definition: ChallengeDefinition): SimState {
   prepare({ type: 'openDistrict', district: 2 });
   for (const district of campaign.districts) district.star = stars;
   campaign.business.lines = [];
-  for (const roof of market ? [4, 6] : [6, 11]) prepare({ type: 'buildStation', roof });
+  for (const roof of definition.stationRoofs) prepare({ type: 'buildStation', roof });
   const startingFleet = market ? [4, 4, 6] : plaza ? [4, 5, 4] : [8, 8, 8];
   for (const station of state.stations) {
     const target = startingFleet[station.id]!;
@@ -265,6 +314,41 @@ function scoreLine(state: SimState, orderSpan: { readonly start: number; readonl
   return scores;
 }
 
+function retryWindow(goal: ChallengeDefinition['goals'][number], tick: number): ChallengeMissedCluster['orderSpan'] {
+  const { start, end } = goal.orderSpan;
+  if (goal.key === 'meal-contract') return { start: tick, end: tick };
+  if (goal.key === 'market-peak') return tick < MARKET_LATE_ORDERS_START
+    ? { start, end: MARKET_LATE_ORDERS_START }
+    : { start: MARKET_LATE_ORDERS_START, end };
+  const hour = DAY_STEPS / 12;
+  const first = start + Math.floor((tick - start) / hour) * hour;
+  return { start: first, end: Math.min(first + hour, end) };
+}
+
+function missedOrderCluster(state: SimState, goal: ChallengeDefinition['goals'][number]): ChallengeMissedCluster | null {
+  const groups = new Map<string, ChallengeMissedCluster>();
+  const { start, end } = goal.orderSpan;
+  const market = goal.key === 'market-peak' ? mapForCity(state.config.city).districts[1]! : null;
+  for (const order of state.orders) {
+    if (order.tOrder < start || order.tOrder >= end) continue;
+    if (goal.district !== null && goal.district !== order.district) continue;
+    if ('line' in goal && goal.line !== order.line) continue;
+    if (order.tDeliver >= 0 && order.tDeliver < goal.cutoff && order.tDeliver - order.tOrder <= orderPromiseSteps(order)) continue;
+
+    const orderSpan = retryWindow(goal, order.tOrder);
+    const side = market === null ? undefined
+      : state.world.buildings[order.building]!.x >= (market.x0 + market.x1) / 2 ? 'east' : 'west';
+    const key = `${order.district}:${orderSpan.start}:${side ?? ''}`;
+    const missed = (groups.get(key)?.missed ?? 0) + 1;
+    groups.set(key, { district: order.district, orderSpan, missed, ...(side === undefined ? {} : { side }) });
+  }
+  let best: ChallengeMissedCluster | null = null;
+  for (const group of groups.values()) {
+    if (best === null || group.missed > best.missed) best = group;
+  }
+  return best;
+}
+
 function sumScores(first: DoublePeakScore, second: DoublePeakScore): DoublePeakScore {
   return { n: first.n + second.n, onTime: first.onTime + second.onTime, late: first.late + second.late,
     cancelled: first.cancelled + second.cancelled, pending: first.pending + second.pending };
@@ -278,7 +362,7 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
   const state = prepareState(definition);
   const campaign = state.campaign!;
   const traffic = TRAFFIC[definition.id];
-  const scores = new Map<ChallengeGoalKey, DoublePeakGoalResult>();
+  const scores = new Map<ChallengeGoalKey, { result: DoublePeakGoalResult; missedCluster: ChallengeMissedCluster | null }>();
   let phase: ChallengePhase = 'setup';
   let nextOrder = 0;
   let triggeredAt: number | null = null;
@@ -344,7 +428,8 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       const score = 'line' in goal
         ? scoreLine(state, goal.orderSpan, goal.cutoff, goal.line)
         : scoreWindow(state, goal.orderSpan, goal.cutoff, goal.district);
-      scores.set(goal.key, gradeDoublePeakTarget(score, goal.target));
+      const result = gradeDoublePeakTarget(score, goal.target);
+      scores.set(goal.key, { result, missedCluster: result.passed ? null : missedOrderCluster(state, goal) });
     }
     if (state.step !== definition.endStep) return;
     if (definition.id === 'double-peak') {
@@ -381,7 +466,10 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       return true;
     },
     view() {
-      const goals = definition.goals.map((goal: Definition['goals'][number]) => ({ ...goal, result: scores.get(goal.key) ?? null }));
+      const goals = definition.goals.map((goal: Definition['goals'][number]) => {
+        const scored = scores.get(goal.key);
+        return { ...goal, result: scored?.result ?? null, missedCluster: scored?.missedCluster ?? null };
+      });
       const complete = phase === 'complete';
       const stretchTarget = definition.stretchTarget;
       const mealBatches = definition.id === 'meal-rush' ? definition.mealBatches.map((batch) => ({

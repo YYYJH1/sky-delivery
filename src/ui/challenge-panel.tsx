@@ -1,6 +1,7 @@
 // 挑战用现有的调度台和价签操作。纸条显示题目、目标与结算。
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
+import type { DistrictIndex } from '../content/strings.zh.ts';
 import { clockText } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
 import type { ChallengeAirspace } from './state.ts';
@@ -23,6 +24,12 @@ interface ChallengeGoalView {
   readonly key: keyof typeof TEXT.goals;
   readonly target: number;
   readonly orderSpan: { readonly start: number; readonly end: number };
+  readonly missedCluster: {
+    readonly district: number;
+    readonly orderSpan: { readonly start: number; readonly end: number };
+    readonly missed: number;
+    readonly side?: 'east' | 'west';
+  } | null;
   readonly result: {
     readonly n: number;
     readonly onTime: number;
@@ -278,6 +285,41 @@ function ChallengeRunning({ view, onPrioritizeMealBatch, airspaceFocused, onFocu
   );
 }
 
+function retryAction(view: ChallengePanelView, goal: ChallengeGoalView): string {
+  const { retryHint } = TEXT;
+  const cluster = goal.missedCluster;
+  if (goal.key === 'market-peak' && cluster?.side !== undefined &&
+      view.goals.some(({ key, result }) => key === 'old-street-shift' && result?.passed)) {
+    return retryHint.marketRoof[cluster.side];
+  }
+  if (goal.key === 'meal-contract' && view.mealBatches !== null) {
+    const remaining = view.mealBatches.filter(({ prioritized }) => !prioritized);
+    const batch = remaining.find(({ step }) => step === cluster?.orderSpan.start) ?? (remaining.length === 1 ? remaining[0] : undefined);
+    if (batch !== undefined) return fmt(retryHint.mealBatch, { time: clockText(batch.step), batch: batch.batchNumber });
+  }
+  return retryHint.goals[goal.key];
+}
+
+function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePanelView; readonly goal: ChallengeGoalView; readonly index: number }) {
+  const { retryHint } = TEXT;
+  const cluster = goal.missedCluster;
+  let summary: string | null = null;
+  if (cluster !== null) {
+    const name = districtName(cluster.district as DistrictIndex, view.id === 'water-market' ? 'waterTown' : 'original');
+    const district = cluster.side === undefined ? name : fmt(retryHint.side[cluster.side], { district: name });
+    const start = clockText(cluster.orderSpan.start);
+    const end = clockText(cluster.orderSpan.end);
+    summary = start === end ? fmt(retryHint.atTime, { district, time: start, count: cluster.missed })
+      : fmt(retryHint.inWindow, { district, start, end, count: cluster.missed });
+  }
+  return (
+    <div class="challenge-retry-hint" data-part={`challenge-retry-hint-${index}`}>
+      {summary === null ? null : <div data-part={`challenge-retry-cluster-${index}`}>{summary}</div>}
+      <div><strong>{retryHint.title}</strong>{retryAction(view, goal)}</div>
+    </div>
+  );
+}
+
 function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProps) {
   const canAdvance = view.passed === true && onNext !== undefined;
   const mealChoice = view.mealBatches?.find((batch) => batch.prioritized);
@@ -304,6 +346,7 @@ function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProp
                 <span>{resultLine(result)}</span>
               </div>
               <div class="challenge-score-detail">{fmt(TEXT.otherOrders, { late: result.late, cancelled: result.cancelled, pending: result.pending })}</div>
+              {result.passed ? null : <ChallengeRetryHint view={view} goal={goal} index={index} />}
             </div>
           );
         })}

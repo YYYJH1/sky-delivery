@@ -369,6 +369,19 @@ body {
   font-size: 18px;
 }
 
+.challenge-retry-hint {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-left: 2px solid var(--frame);
+  background: var(--shade);
+  color: var(--ink);
+  font: 18px/1.35 var(--font);
+}
+
+.challenge-retry-hint strong {
+  margin-inline-end: 0.5em;
+}
+
 .challenge-result .challenge-actions {
   margin-top: 8px;
 }
@@ -1528,6 +1541,8 @@ button.link {
 }
 
 .map-album-content {
+  --map-preview-water: #2f6eb5;
+  --map-preview-market: #de8a00;
   max-height: calc(max(100vh, 720px) / var(--s) - 192px);
   padding: 14px 24px 20px;
   overflow-y: auto;
@@ -1621,9 +1636,7 @@ button.link {
 }
 
 .map-album-preview {
-  --map-preview-water: #2f6eb5;
   --map-preview-park: #2f8f5f;
-  --map-preview-market: #de8a00;
   position: relative;
   aspect-ratio: 2.2;
   overflow: hidden;
@@ -1645,13 +1658,21 @@ button.link {
   border-color: var(--faint);
 }
 
+.map-preview-meal-shop,
+.map-legend-meal-shop {
+  border: 1px solid var(--paper);
+  background: var(--map-preview-market);
+}
+
 .map-preview-meal-shop {
   position: absolute;
   width: 8px;
   height: 8px;
-  border: 2px solid var(--ticket);
-  background: var(--ink);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.map-legend-meal-shop {
+  transform: rotate(45deg);
 }
 
 .map-preview-airspace {
@@ -1698,6 +1719,50 @@ button.link {
   border: 1px solid var(--ink);
   background: var(--paper);
   transform: translate(-50%, -50%);
+}
+
+.map-preview-station,
+.map-legend-station {
+  border: 1px solid var(--paper);
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.map-preview-station {
+  width: 8px;
+  height: 8px;
+}
+
+.map-preview-delivery,
+.map-legend-delivery {
+  border: 1px solid var(--paper);
+  border-radius: 50%;
+  background: var(--map-preview-water);
+}
+
+.map-preview-delivery {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+}
+
+.map-album-legend {
+  display: flex;
+  gap: 1em;
+  color: var(--ink);
+}
+
+.map-album-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+}
+
+.map-album-legend i {
+  display: inline-block;
+  width: .48em;
+  height: .48em;
 }
 
 /* 同一个浏览器里已经有别的页面在运行 */

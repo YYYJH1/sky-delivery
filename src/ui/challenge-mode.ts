@@ -1,4 +1,4 @@
-import { CHALLENGES, MEAL_RUSH_SHOP_IDS } from '../app/index.ts';
+import { CHALLENGES, MEAL_RUSH_SHOP_IDS, challengeDeliveryHotspots } from '../app/index.ts';
 import type { ChallengeId, ChallengeView } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { DEFAULT_NAMESPACE } from '../save/index.ts';
@@ -10,12 +10,16 @@ export interface ChallengeRecord {
   readonly stretch: boolean;
   readonly rates: readonly [number, number];
   readonly onTime: number;
+  readonly previousVersion?: true;
 }
 
 export type ChallengeRecords = Partial<Record<ChallengeId, ChallengeRecord>>;
 export const challengeIds = CHALLENGES.map(({ id }) => id);
-export const challengeMapCards = CHALLENGES.map((stage) => ({ id: stage.id, city: stage.city,
-  airspace: stage.id === 'plaza-relay' ? stage.airspace : undefined }));
+export const challengeMapCards = CHALLENGES.map((stage) => ({
+  id: stage.id, city: stage.city, stationRoofs: stage.stationRoofs, focusDistricts: stage.focusDistricts,
+  deliveryHotspots: challengeDeliveryHotspots(stage),
+  airspace: stage.id === 'plaza-relay' ? stage.airspace : undefined,
+}));
 export const mealShopIds = MEAL_RUSH_SHOP_IDS;
 
 /** 网址保留原来的城市与经营档。挑战地图仍由关卡定义决定。 */
@@ -41,18 +45,17 @@ export function challengeUnlocked(records: ChallengeRecords, id: ChallengeId): b
   return index >= 0 && challengeIds.slice(0, index).every((earlier) => records[earlier] !== undefined);
 }
 
-function recordKey(id: ChallengeId, namespace = DEFAULT_NAMESPACE): string {
-  const stage = CHALLENGES.find((definition) => definition.id === id)!;
-  return `${namespace}challenge.${id}.v${stage.version}`;
+function recordKey(id: ChallengeId, version: number, namespace = DEFAULT_NAMESPACE): string {
+  return `${namespace}challenge.${id}.v${version}`;
 }
 
 function isRate(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100;
 }
 
-async function readChallengeRecord(store: KeyValueStore, id: ChallengeId, namespace?: string): Promise<ChallengeRecord | null> {
+async function readChallengeRecord(store: KeyValueStore, key: string, id: ChallengeId): Promise<ChallengeRecord | null> {
   try {
-    const raw = await store.get(recordKey(id, namespace));
+    const raw = await store.get(key);
     if (raw === null) return null;
     const record = JSON.parse(raw) as (Partial<ChallengeRecord> & { noon?: number; evening?: number }) | null;
     if (record === null || typeof record.stretch !== 'boolean' || typeof record.onTime !== 'number'
@@ -66,7 +69,13 @@ async function readChallengeRecord(store: KeyValueStore, id: ChallengeId, namesp
 }
 
 export async function readChallengeRecords(store: KeyValueStore, namespace?: string): Promise<ChallengeRecords> {
-  const records = await Promise.all(CHALLENGES.map(({ id }) => readChallengeRecord(store, id, namespace)));
+  const records = await Promise.all(CHALLENGES.map(async ({ id, version }) => {
+    for (let revision: number = version; revision >= 1; revision -= 1) {
+      const record = await readChallengeRecord(store, recordKey(id, revision, namespace), id);
+      if (record !== null) return revision === version ? record : { ...record, previousVersion: true as const };
+    }
+    return null;
+  }));
   const out: ChallengeRecords = {};
   CHALLENGES.forEach(({ id }, i) => {
     const record = records[i];
@@ -75,18 +84,20 @@ export async function readChallengeRecords(store: KeyValueStore, namespace?: str
   return out;
 }
 
-/** 先比是否完成进阶目标，同档再比两项目标合计的准时单量。 */
+/** 同一题面内，先比进阶目标，再比两项目标合计的准时单量。 */
 export async function saveChallengeRecord(store: KeyValueStore, view: ChallengeView, namespace?: string): Promise<void> {
   if (!view.passed) return;
   const first = view.goals[0]?.result;
   const second = view.goals[1]?.result;
   if (first == null || second == null) return;
-  const previous = await readChallengeRecord(store, view.id, namespace);
+  const { version } = CHALLENGES.find(({ id }) => id === view.id)!;
+  const key = recordKey(view.id, version, namespace);
+  const previous = await readChallengeRecord(store, key, view.id);
   const stretch = view.stretch === true;
   const onTime = first.onTime + second.onTime;
   if (previous !== null && (previous.stretch !== stretch ? previous.stretch : previous.onTime >= onTime)) return;
   const a = Math.floor(100 * first.onTime / first.n);
   const b = Math.floor(100 * second.onTime / second.n);
   const record = view.id === 'double-peak' ? { stretch, noon: a, evening: b, onTime } : { stretch, rates: [a, b], onTime };
-  await store.set(recordKey(view.id, namespace), JSON.stringify(record));
+  await store.set(key, JSON.stringify(record));
 }
