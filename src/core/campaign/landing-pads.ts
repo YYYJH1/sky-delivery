@@ -4,7 +4,7 @@ import { mapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { nearestStation } from '../systems/orders.ts';
 import type { SimState } from '../types.ts';
-import { DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { bayCap, bayPrice, dronePrice } from './prices.ts';
 import { extensionRoof } from './roof-extensions.ts';
 
@@ -20,22 +20,27 @@ export function regularStationCount(state: SimState): number {
   return state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id)).length;
 }
 
-/** 旧三区共四个常规站位。街市开通后另有一个站位，只能建在街市。 */
+/** 旧三区共四个常规站位。南岸与东站开通后各有一个只能建在本区的站位。 */
 export function regularStationSlots(state: SimState, district?: number): number {
   const campaign = state.campaign;
   const roofs = mapForCity(state.config.city).roofs;
   let old = 0;
   let market = 0;
+  let east = 0;
   for (const station of state.stations) {
     if (station.removed || isLandingPad(state, station.id)) continue;
     const site = campaign?.stations[station.id];
-    if (site !== undefined && roofs[site.roof]?.district === DISTRICT_SOUTH_MARKET) market++;
+    const location = site === undefined ? undefined : roofs[site.roof]?.district;
+    if (location === DISTRICT_EAST_STATION) east++;
+    else if (location === DISTRICT_SOUTH_MARKET) market++;
     else old++;
   }
   const marketSlots = Number(campaign?.districts[DISTRICT_SOUTH_MARKET]?.open === true && market === 0);
+  const eastSlots = Number(campaign?.districts[DISTRICT_EAST_STATION]?.open === true && east === 0);
   const oldSlots = Math.max(0, ECONOMY_V1.maxStations - old);
   if (district === DISTRICT_SOUTH_MARKET) return marketSlots;
-  return district === undefined ? oldSlots + marketSlots : oldSlots;
+  if (district === DISTRICT_EAST_STATION) return eastSlots;
+  return district === undefined ? oldSlots + marketSlots + eastSlots : oldSlots;
 }
 
 /** 建站后开放第一个名额，写字楼区到过三星后再开放一个。关闭站点或掉星不撤回名额。 */

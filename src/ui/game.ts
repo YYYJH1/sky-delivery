@@ -8,7 +8,7 @@ import { createBrowserAudio } from '../audio/index.ts';
 import type { Attached, BrowserEnv, RoofForecastHandle, SaveReport } from '../app/index.ts';
 import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, mapForCity, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
@@ -16,7 +16,7 @@ import { districtModes, ticketState } from '../render/scene.ts';
 import { citySlotOptions, encodeSaveCode, encodeSaveText, openGameStore, saveGame, unpackSaveText } from '../save/index.ts';
 import type { IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
 import { computeBoard, ruleCommand } from './board.ts';
-import { bootCity, bootNotes, randomSeed, readImport } from './boot.ts';
+import { bootCity, bootNotes, randomSeed, readCityArchive, readImport } from './boot.ts';
 import { endingBreakfastTrial } from './business.ts';
 import { canEnterChallenge, challengeUnlocked, challengeUrl, readChallengeRecords, saveChallengeRecord } from './challenge-mode.ts';
 import { cityFromSearch, cityUrl } from './cities.ts';
@@ -39,12 +39,15 @@ import { nextNoteDistrict, noteDistrictFor } from './note.ts';
 import { freshSince, seenOf } from './notices.ts';
 import { failureContext, failureText, hintText } from './reasons.ts';
 import { affordablePadFleet, roofLabelLines } from './roofs.ts';
-import { activePeak, clockText, dayFraction } from './schedule.ts';
+import { activePeak, clockText, dayFraction, dayNumber } from './schedule.ts';
 import { OFFICE_STARTER_FLEET_PRICE, buildTag } from './tags.ts';
 import { orderSpot, sameSpot, tipSpot, tipTarget } from './tip-anchor.ts';
 import type { TipSpot } from './tip-anchor.ts';
+import { TUTORIAL_BASICS, completeTutorialTopic, createTutorialView, parseTutorialProgress, seedTutorialProgress } from './tutorial.ts';
+import type { TutorialTopicId } from './tutorial.ts';
 import {
   actions,
+  airspaceMap,
   anchor,
   blocked,
   boardOpen,
@@ -65,10 +68,13 @@ import {
   endingOpen,
   exportCode,
   forecastReviewAvailable,
+  forecastOptionsVisible,
   forecastSheet,
+  guideOpen,
   importOpen,
   mapFailed,
   mapFocus,
+  mapPickerOpen,
   menuOpen,
   miniWindowAvailable,
   noteDistrict,
@@ -86,6 +92,7 @@ import {
   summaryPhase,
   toast,
   tooltip,
+  tutorialView,
   uiData,
   upgradesOpen,
   windowView,
@@ -269,10 +276,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const city = stage?.city ?? career?.city ?? 'original';
   const booted = career?.booted;
   const waterTownReached = career?.waterTownReached ?? false;
+  const challengeReachedFromWater = challenge === null && city === 'waterTown' && await canEnterChallenge(store, namespace);
   cityTravel.value = { current: city, waterTownReached };
   if (challengeId !== null) {
-    const url = challengeUrl(window.location.href, stage?.id ?? null);
-    if (challenge === null && city !== 'original') url.searchParams.set('city', city);
+    const url = challengeUrl(window.location.href, stage?.id ?? null, challenge === null ? city : requested);
     history.replaceState(history.state, '', url);
   } else if (requested !== city) history.replaceState(history.state, '', cityUrl(window.location.href, city));
   const initial = challenge?.state ?? booted?.state;
@@ -280,6 +287,40 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const game: SimState = initial;
   state = game;
   if (booted?.savedStep === null) applyDebug(game, params);
+  const preferences = pickStorage();
+  const prefPrefix = `${namespace ?? 'sky-delivery.'}ui.`;
+  const guideKey = `${prefPrefix}guide.${city}.${game.config.seed}`;
+  const basicsKey = `${prefPrefix}guide.basics`;
+  const automaticKey = `${prefPrefix}guide.automatic`;
+  const forecastKey = `${prefPrefix}forecast-options`;
+  function readPreference(key: string): unknown {
+    try {
+      return JSON.parse(preferences?.getItem(key) ?? 'null') as unknown;
+    } catch {
+      return null;
+    }
+  }
+  function writePreference(key: string, value: unknown): void {
+    try {
+      preferences?.setItem(key, JSON.stringify(value));
+    } catch {
+      // 没有本地偏好可用时，仍可以在当前页面设置。
+    }
+  }
+  const previousGuide = parseTutorialProgress(readPreference(guideKey));
+  const sharedGuide = readPreference(basicsKey);
+  let sharedBasics: readonly TutorialTopicId[] = TUTORIAL_BASICS.filter((id) => challengeReachedFromWater || (Array.isArray(sharedGuide) && sharedGuide.includes(id)));
+  let guideProgress = seedTutorialProgress(game, previousGuide, sharedBasics, booted?.savedStep != null || game.step >= DAY_STEPS);
+  const automatic = readPreference(automaticKey);
+  if (typeof automatic === 'boolean') guideProgress = { ...guideProgress, enabled: automatic };
+  let focusedTopic: TutorialTopicId | null = null;
+  forecastOptionsVisible.value = challenge === null && readPreference(forecastKey) === true;
+  actions.toggleForecastOptions = () => {
+    if (challenge !== null || uiData.peek()?.forecast == null) return;
+    forecastOptionsVisible.value = !forecastOptionsVisible.peek();
+    writePreference(forecastKey, forecastOptionsVisible.peek());
+    finishTutorial('dataClerk');
+  };
   if (stage !== undefined) boardTab.value = ruleSetAt(stage.previewStep % DAY_STEPS);
   challengeRecords.value = records;
   fit();
@@ -459,8 +500,72 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (buildMode.peek() && buildKind.peek() === 'buildLandingPad' && command.type !== 'readTip') clearRoofForecast();
     session.noteChange();
     refreshRanks();
+    switch (command.type) {
+      case 'prioritizeOrder': finishTutorial(game.campaign?.opening.done === false ? 'firstOrder' : 'firstRedOrder'); break;
+      case 'buildLandingPad': finishTutorial('buildPad'); break;
+      case 'openDistrict':
+        finishTutorial('openOffice');
+        if (city === 'waterTown' && command.district === 1) finishTutorial('waterTown');
+        break;
+      case 'hireProcurement':
+      case 'setProcurementTarget': finishTutorial('procurement'); break;
+      case 'setDispatchPlan': finishTutorial('dispatchPlan'); break;
+      case 'startOperatingWeek': finishTutorial('operatingWeek'); break;
+      case 'signBusiness': finishTutorial('business'); break;
+      case 'bookDistrictActivity':
+      case 'bookSouthMarketFair': finishTutorial('activities'); break;
+    }
     return result;
   }
+
+  function refreshTutorial(data: UiData | null): void {
+    if (challenge !== null || data === null) return;
+    const available: TutorialTopicId[] = [];
+    if (data.padBuild !== null) available.push('buildPad');
+    if (data.procurement !== null) available.push('procurement');
+    if (data.dispatcher !== null) available.push('dispatchPlan');
+    if (data.operatingWeek !== null) available.push('operatingWeek');
+    if (data.businessPanel !== null) available.push('business');
+    if (data.districtActivities !== null) available.push('activities');
+    switch (focusedTopic) {
+      case 'buildPad': if (!buildMode.peek() || buildKind.peek() !== 'buildLandingPad') focusedTopic = null; break;
+      case 'procurement': if (!procurementOpen.peek()) focusedTopic = null; break;
+      case 'dispatchPlan': if (!dispatcherOpen.peek()) focusedTopic = null; break;
+      case 'operatingWeek': if (!operatingWeekOpen.peek()) focusedTopic = null; break;
+      case 'business': if (!businessOpen.peek()) focusedTopic = null; break;
+      case 'activities': if (activityDistrict.peek() === null) focusedTopic = null; break;
+    }
+    tutorialView.value = createTutorialView(game, guideProgress, focusedTopic, available);
+  }
+
+  function focusTutorial(topic: TutorialTopicId | null): void {
+    if (challenge !== null || focusedTopic === topic) return;
+    focusedTopic = topic;
+    refreshTutorial(uiData.peek());
+  }
+
+  function finishTutorial(id: TutorialTopicId): void {
+    if (challenge !== null || !tutorialView.peek()?.topics.some((topic) => topic.id === id && topic.status === 'ready')) return;
+    guideProgress = completeTutorialTopic(guideProgress, id);
+    writePreference(guideKey, guideProgress);
+    if (TUTORIAL_BASICS.some((topic) => topic === id) && !sharedBasics.includes(id)) {
+      sharedBasics = [...sharedBasics, id];
+      writePreference(basicsKey, sharedBasics);
+    }
+    if (focusedTopic === id) focusedTopic = null;
+    refreshTutorial(uiData.peek());
+  }
+
+  actions.toggleTutorial = () => {
+    if (challenge !== null) return;
+    guideProgress = { ...guideProgress, enabled: !guideProgress.enabled };
+    writePreference(automaticKey, guideProgress.enabled);
+    refreshTutorial(uiData.peek());
+  };
+  actions.skipTutorial = () => {
+    const coach = tutorialView.peek()?.coach;
+    if (coach != null) finishTutorial(coach.id);
+  };
 
   let roofRequest: RoofForecastHandle | null = null;
 
@@ -474,6 +579,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function cancelBuild(): void {
     buildMode.value = false;
     buildDistrict.value = null;
+    if (focusedTopic === 'buildPad') focusTutorial(null);
     clearRoofForecast();
     updateRoofLabels();
   }
@@ -489,8 +595,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (district !== null) {
       const office = kind === 'buildStation' && district === 1 && d.officeSetup?.kind === 'roof';
       const market = kind === 'buildStation' && district === DISTRICT_SOUTH_MARKET && d.southMarketSetup !== null;
+      const east = kind === 'buildStation' && district === DISTRICT_EAST_STATION && d.eastStationSetup !== null;
       const campus = kind === 'buildLandingPad' && d.note.campusFleet?.action?.kind === 'roof';
-      if (d.note.district !== district || (!office && !market && !campus)) return;
+      if (d.note.district !== district || (!office && !market && !east && !campus)) return;
     }
     if (kind === 'extendStation') {
       if (!d.stations.find((station) => station.id === selected.peek())?.extensionCandidates?.length) return;
@@ -515,6 +622,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     dispatcherOpen.value = false;
     operatingWeekOpen.value = false;
     activityDistrict.value = null;
+    if (kind === 'buildLandingPad') focusTutorial('buildPad');
     if (d.southMarketShown && kind === 'buildStation') actions.focusMapDistrict(district);
     updateRoofLabels();
   };
@@ -553,6 +661,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     operatingWeekOpen.value = false;
     activityDistrict.value = null;
     cancelBuild();
+    focusTutorial('business');
   }
 
   actions.clickBusiness = () => {
@@ -570,6 +679,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       operatingWeekOpen.value = false;
       activityDistrict.value = null;
       cancelBuild();
+      focusTutorial('procurement');
     }
   };
 
@@ -600,6 +710,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickDispatcher = () => {
     dispatcherOpen.value = !dispatcherOpen.peek();
     if (dispatcherOpen.peek()) {
+      boardOpen.value = false;
+      pickingDistrict.value = false;
       serviceOpen.value = false;
       upgradesOpen.value = false;
       businessOpen.value = false;
@@ -607,6 +719,30 @@ export async function startGame(els: GameElements, search: string): Promise<void
       operatingWeekOpen.value = false;
       activityDistrict.value = null;
       cancelBuild();
+      focusTutorial('dispatchPlan');
+    }
+  };
+
+  actions.openDispatchSettings = (tab) => {
+    const data = uiData.peek();
+    if (challenge !== null || data?.board == null || (tab === 'plan' && data.dispatcher === null)) return;
+    if (menuOpen.peek()) actions.closeMenu();
+    if (tab === 'plan') {
+      if (!dispatcherOpen.peek()) actions.clickDispatcher();
+    } else {
+      if (!dispatcherOpen.peek()) boardTab.value = null;
+      dispatcherOpen.value = false;
+      boardOpen.value = true;
+      pickingDistrict.value = false;
+      serviceOpen.value = false;
+      upgradesOpen.value = false;
+      businessOpen.value = false;
+      procurementOpen.value = false;
+      operatingWeekOpen.value = false;
+      activityDistrict.value = null;
+      cancelBuild();
+      finishTutorial('boardReady');
+      refreshUi();
     }
   };
 
@@ -626,6 +762,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     dispatcherOpen.value = false;
     activityDistrict.value = null;
     cancelBuild();
+    focusTutorial('operatingWeek');
   };
 
   actions.openWeekMealBusiness = () => {
@@ -648,6 +785,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     dispatcherOpen.value = false;
     operatingWeekOpen.value = false;
     cancelBuild();
+    focusTutorial('activities');
   };
 
   actions.closeDistrictActivities = () => {
@@ -816,12 +954,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (holds.size > 0 || (challenge !== null && challenge.phase() !== 'running')) return;
     loop.togglePause();
     syncRun();
+    finishTutorial('clock');
   };
   actions.setSpeed = (speed: Speed) => {
     if (holds.size > 0 || (challenge !== null && challenge.phase() !== 'running')) return;
     loop.setSpeed(speed);
     loop.setPaused(false);
     syncRun();
+    finishTutorial('clock');
   };
 
   actions.openMenu = () => {
@@ -829,13 +969,44 @@ export async function startGame(els: GameElements, search: string): Promise<void
     menuOpen.value = true;
   };
   let menuSaveRequest = 0;
-  actions.closeMenu = () => {
+  function closeMenu(stayPaused = false): void {
     menuSaveRequest++;
+    mapPickerOpen.value = false;
+    guideOpen.value = false;
     menuOpen.value = false;
     exportCode.value = null;
     importOpen.value = false;
-    release('menu');
+    release('menu', stayPaused);
+  }
+  actions.closeMenu = () => closeMenu();
+  actions.openMapPicker = () => {
+    if (challenge !== null || !menuOpen.peek() || mapPickerOpen.peek() || guideOpen.peek()) return;
+    const request = ++menuSaveRequest;
+    exportCode.value = null;
+    importOpen.value = false;
+    mapPickerOpen.value = true;
+    finishTutorial('maps');
+    const other = city === 'original' ? 'waterTown' : 'original';
+    void readCityArchive(store, other, namespace).then((archive) => {
+      if (request !== menuSaveRequest || !mapPickerOpen.peek()) return;
+      const progress = { [city]: { day: dayNumber(game.step) } };
+      if (archive !== null) progress[other] = { day: dayNumber(archive.step) };
+      cityTravel.value = { current: city, waterTownReached, progress };
+    });
   };
+  actions.closeMapPicker = () => {
+    menuSaveRequest++;
+    mapPickerOpen.value = false;
+  };
+  actions.openGuide = () => {
+    if (challenge !== null || mapPickerOpen.peek()) return;
+    if (!menuOpen.peek()) actions.openMenu();
+    menuSaveRequest++;
+    exportCode.value = null;
+    importOpen.value = false;
+    guideOpen.value = true;
+  };
+  actions.closeGuide = () => { guideOpen.value = false; };
   actions.closeExport = () => {
     menuSaveRequest++;
     exportCode.value = null;
@@ -881,7 +1052,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     changingCityOrSave = true;
     void (async () => {
       if (await prepareSaveChange(true)) {
-        window.location.assign(challengeUrl(window.location.href, id));
+        window.location.assign(challengeUrl(window.location.href, id, city));
       } else {
         changingCityOrSave = false;
       }
@@ -901,10 +1072,19 @@ export async function startGame(els: GameElements, search: string): Promise<void
     refreshUi();
   };
   actions.planChallenge = (peak) => {
-    if (stage?.id !== 'double-peak' || challenge?.phase() === 'complete') return;
-    actions.clickBoardTab(peak);
+    if (challenge?.phase() === 'complete' || (stage?.id !== 'double-peak' && stage?.id !== 'plaza-relay')) return;
+    if (stage.id === 'double-peak') actions.clickBoardTab(peak);
     boardOpen.value = true;
     refreshUi();
+  };
+  actions.focusAirspace = () => {
+    const airspace = challengePanel.peek()?.airspace;
+    if (airspace == null || !mapView.drawn) return;
+    const office = game.world.districts.findIndex((district) => district.id === 'office');
+    const focused = mapView.focusedDistrict() === office;
+    if (office < 0 || (!focused && airspace.phase === 'cleared')) return;
+    mapView.focusDistrict(focused ? null : office);
+    mapFocus.value = mapView.focusedDistrict();
   };
   actions.prioritizeChallengeMeal = (batchNumber) => {
     if (challenge === null || !challenge.prioritizeMealBatch(batchNumber)) {
@@ -984,10 +1164,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       session.close(Date.now());
       await session.flush();
       // 保存失败时 onSaved 已经提示过，这里不再说「已存档」。退出之后游戏停着
-      menuOpen.value = false;
-      exportCode.value = null;
-      importOpen.value = false;
-      release('menu', true);
+      closeMenu(true);
       if (lastSaveOk !== false) showToast(STR.system.saved);
     })();
   };
@@ -1037,6 +1214,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function selectStation(id: number | null): void {
     selected.value = id;
     updateAnchor();
+    if (id !== null) {
+      finishTutorial('canAddBay');
+      const busy = game.campaign?.tips.find((tip) => tip.id === 'gateBusy');
+      if (busy?.station === id) finishTutorial('gateBusy');
+    }
   }
   actions.closeStation = () => {
     if (buildMode.peek() && buildKind.peek() === 'extendStation') cancelBuild();
@@ -1051,6 +1233,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
 
   actions.clickOfficeStation = () => {
+    if (stage?.id === 'plaza-relay' && challenge?.phase() === 'setup') {
+      const roofs = mapForCity(game.config.city).roofs;
+      const station = game.campaign?.stations.findIndex((site) => roofs[site.roof]?.district === 1) ?? -1;
+      if (station >= 0) selectStation(station);
+      return;
+    }
     const setup = uiData.peek()?.officeSetup;
     if (setup?.kind !== 'fleet') return;
     if (buildMode.peek()) cancelBuild();
@@ -1065,7 +1253,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickOpenDistrict = (district) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
-      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET)) noteDistrict.value = district;
+      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET || district === DISTRICT_EAST_STATION)) noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
     }
@@ -1085,6 +1273,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (challenge !== null || officeRoofs(uiData.peek()).length === 0) return;
     cancelBuild();
     officeRoofPreview.value = true;
+    finishTutorial('openOffice');
     updateRoofLabels();
   };
   actions.closeOfficeRoofPreview = () => {
@@ -1093,10 +1282,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
 
   actions.clickTip = () => {
-    const tip = uiData.peek()?.tip;
-    if (tip === null || tip === undefined) return;
-    const result = execute({ type: 'readTip', tip: tip.id, ...(tip.step === undefined ? {} : { step: tip.step }) });
-    if (result.ok) refreshUi();
+    const view = tutorialView.peek();
+    const notice = view?.notice;
+    if (notice != null) {
+      if (execute({ type: 'readTip', tip: notice.id, ...(notice.step === undefined ? {} : { step: notice.step }) }).ok) refreshUi();
+    } else if (view?.coach != null) finishTutorial(view.coach.id);
   };
 
   // ---- 高峰小结和日结小票 ----
@@ -1115,7 +1305,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickSummaryBoard = () => {
     if (summaryPhase.peek() !== 'open') return;
     summaryPhase.value = 'closed';
-    boardOpen.value = true;
+    actions.openDispatchSettings('manual');
     release('summary', true);
   };
   actions.openDayEnd = () => {
@@ -1204,10 +1394,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     return out;
   }
 
-  /** 现在贴着的便签说的是订单时，它要贴在哪张小票旁边：每帧按这一帧的镜头重新算，变了才更新。 */
+  /** 按这一帧的镜头定位订单和站点的教学便签。 */
   function syncTipSpot(nowSteps: number): void {
-    const tip = uiData.peek()?.tip ?? null;
-    const target = tip === null ? null : tipTarget(tip.id);
+    const guide = tutorialView.peek();
+    const id = guide?.notice?.id ?? guide?.coach?.id;
+    const target = id === undefined ? null : tipTarget(id);
     let next: TipSpot | null = null;
     if (target !== null && target.kind === 'order') {
       const board = mapView.board;
@@ -1218,6 +1409,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
         return o !== undefined && ticketState(Math.max(0, nowSteps - o.tOrder), orderPromiseSteps(o)) !== 'ok';
       };
       next = orderSpot(mapView.ticketPoints(), camera, target.urgent, isUrgent, stations, mapTextObstacles());
+    } else if (target?.kind === 'station') {
+      const station = id === 'gateBusy' ? game.campaign?.tips.find((tip) => tip.id === id)?.station : selected.peek();
+      const box = targets.stations.find(({ id }) => id === station) ?? (id === 'canAddBay' ? targets.stations[0] : undefined);
+      if (box !== undefined) {
+        const camera = mapView.camera();
+        const screen = ({ rect }: typeof box) => worldRectToScreen(mapView.board, camera, rect);
+        next = { anchor: screen(box), avoid: targets.stations.filter((item) => item !== box).map(screen), soft: mapTextObstacles() };
+      }
     }
     if (!sameSpot(tipSpot.peek(), next)) tipSpot.value = next;
   }
@@ -1262,7 +1461,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const candidates = preview ? officeRoofs(data) : activeBuildCandidates();
     const officeTag = preview ? data?.openTags.find((tag) => tag.office !== undefined) : undefined;
     const officeBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
-    const southBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === DISTRICT_SOUTH_MARKET;
+    const localBuild = !preview && buildKind.peek() === 'buildStation' && (buildDistrict.peek() === DISTRICT_SOUTH_MARKET || buildDistrict.peek() === DISTRICT_EAST_STATION);
     const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
@@ -1277,7 +1476,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
           lines.splice(1, 0, fmt(STR.hud.office.previewTotal, { price: officeTag.price + c.price + OFFICE_STARTER_FLEET_PRICE }));
         } else if (officeBuild) {
           lines.splice(1, 0, fmt(STR.hud.office.buildTotal, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
-        } else if (southBuild) {
+        } else if (localBuild) {
           lines.splice(1, 0, fmt(STR.southMarket.roofBudget, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
         }
         if (stage?.id === 'water-market') {
@@ -1340,7 +1539,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
           : null,
       };
     }
-    challengeAvailable.value = challenge === null && city === 'original' && game.campaign?.ending != null;
+    challengeAvailable.value = challenge === null && (city === 'original' ? game.campaign?.ending != null : challengeReachedFromWater);
+    refreshTutorial(data);
     if (officeRoofPreview.peek() && officeRoofs(data).length === 0) officeRoofPreview.value = false;
     const id = selected.peek();
     if (id !== null && data !== null && !data.stations.some((s) => s.id === id)) selected.value = null; // 选中的站退回了
@@ -1355,6 +1555,25 @@ export async function startGame(els: GameElements, search: string): Promise<void
   let cursor = 'default';
   /** 点击和悬停要看的东西，每帧换新：站、选屋顶时的候选屋顶、票杆上的小票。 */
   let targets: MapTargets = { stations: [], roofs: [], tickets: [] };
+  let airspaceCamera: ReturnType<MapView['camera']> | null = null;
+
+  function updateAirspaceMap(): void {
+    const airspace = challengePanel.peek()?.airspace;
+    const previous = airspaceMap.peek();
+    if (airspace == null || airspace.phase === 'cleared' || !mapView.drawn) {
+      if (previous !== null) airspaceMap.value = null;
+      return;
+    }
+    const camera = mapView.camera();
+    if (previous?.phase === airspace.phase && camera === airspaceCamera) return;
+    airspaceCamera = camera;
+    const { x0, y0, x1, y1 } = airspace.area;
+    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const;
+    airspaceMap.value = {
+      phase: airspace.phase,
+      outline: corners.map(([x, y]) => worldToScreen(mapView.board, camera, x, y)),
+    };
+  }
 
   function sameTooltip(a: TooltipInfo | null, b: TooltipInfo | null): boolean {
     if (a === null || b === null) return a === b;
@@ -1367,6 +1586,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (mapView.moveCamera(modes)) syncAnchors();
     const focused = mapView.focusedDistrict();
     if (mapFocus.peek() !== focused) mapFocus.value = focused;
+    if (challenge !== null) updateAirspaceMap();
     const alpha = loop.alpha();
     const nowSteps = challenge?.phase() === 'setup' ? challenge.definition.previewStep : Math.max(0, game.step - 1) + alpha;
     const building = buildMode.peek();
@@ -1486,6 +1706,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function cancelOne(): void {
     if (importOpen.peek()) actions.toggleImport();
     else if (exportCode.peek() !== null) actions.closeExport();
+    else if (mapPickerOpen.peek()) actions.closeMapPicker();
+    else if (guideOpen.peek()) actions.closeGuide();
     else if (menuOpen.peek()) actions.closeMenu();
     else if (endingOpen.peek()) actions.clickEnding();
     else if (dayEndOpen.peek()) actions.clickDayEndContinue();

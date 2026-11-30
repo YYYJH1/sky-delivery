@@ -30,6 +30,11 @@ export function createBusinessRng(seed: number): RngState {
   return createRng(seed + 200000);
 }
 
+/** 东站日常来单有独立随机源，维持旧片区的来单顺序。 */
+export function createEastStationRng(seed: number): RngState {
+  return createRng(seed + 300000);
+}
+
 /** 下一个 32 位无符号整数。 */
 export function nextU32(r: RngState): number {
   const t = (((r.a + r.b) | 0) + r.d) | 0;

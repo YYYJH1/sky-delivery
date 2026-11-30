@@ -5,7 +5,7 @@
 // 实际派单和比较名单都由 planRound 在一份试算上算出一串动作，选飞机和插入的办法是同一段代码。
 // 实际派单再执行这串动作，名单只取动作里的订单编号。
 // 只读结果的副本（推演、小结的对照、效果记录里不购买的副本）用轻量派单，不算比较名单，见 dispatchRound 的 light 参数。
-import { HOVER_MARGIN, RESERVE } from '../constants.ts';
+import { DT, HOVER_MARGIN, RESERVE } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { activeDistrictActivityCrew } from '../campaign/district-activities.ts';
 import { activeWeekSupport } from '../campaign/operating-week.ts';
@@ -14,12 +14,13 @@ import { assignToDockedDrone, insertIntoRoute, isAvailable } from '../systems/dr
 import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
 import type { Building, Drone, Merchant, Order, RouteStop, SimState } from '../types.ts';
-import { DISTRICT_CAMPUS, dist } from '../world.ts';
+import { dist } from '../world.ts';
 import { recordEarlyDispatches } from './early.ts';
 import { bestInsertion, draftAssign, draftInsert, makeDrafts, predictIdle } from './insert.ts';
 import type { DraftDrone } from './insert.ts';
 import { getPoolRule, getSelectRule, getZoneRule } from './registry.ts';
 import { fifoRule } from './select.ts';
+import { predictRestrictedRoute, stopsForOrder } from './restricted-route.ts';
 import type { DispatchContext, SelectRule, ZoneRule } from './types.ts';
 
 /** 一轮派单开始时的候选情况：哪些飞机可用，每张待派订单有哪些飞机能接。 */
@@ -28,6 +29,7 @@ export interface Round {
   free: Drone[]; // 停在停机位上的可用飞机
   orders: Order[]; // 与 ctx.pendingIds 一一对应
   fly: Float64Array; // [飞机 × 订单] 飞机到店的距离
+  timedDeliveries?: Float64Array;
   ok: Uint8Array; // [飞机 × 订单] 这架飞机能接这张单：电量够，并且「协同策略」允许
   eligible: number[]; // 至少有一架可用飞机能接的订单编号
   available: number; // 至少能接一张订单的飞机数
@@ -43,7 +45,7 @@ function roundZoneRule(state: SimState): ZoneRule {
     id: base.id,
     allows(s, now, drone, order) {
       if (drone.id !== undefined) {
-        if (crew?.drones.includes(drone.id)) return order.districtActivity === DISTRICT_CAMPUS;
+        if (crew?.drones.includes(drone.id)) return order.districtActivity === crew.district;
         if (support?.drones.includes(drone.id)) return order.district === support.district;
       }
       return base.allows(s, now, drone, order);
@@ -77,6 +79,10 @@ export function buildRound(state: SimState): Round {
   const ret = new Float64Array(nf * nw); // 楼回飞机归属站的距离
   const ok = new Uint8Array(nf * nw);
   const flyTime: number[] = new Array<number>(nw).fill(Infinity);
+  const timed = state.config.flightRestriction !== undefined;
+  const timedDeliveries = timed ? new Float64Array(nf * nw).fill(Infinity) : undefined;
+  const deliveryStep: number[] | undefined = timed ? new Array<number>(nw).fill(Infinity) : undefined;
+  const tripTime: number[] | undefined = timed ? new Array<number>(nw).fill(Infinity) : undefined;
   const eligible: number[] = [];
   const useful = new Uint8Array(nf);
 
@@ -85,9 +91,25 @@ export function buildRound(state: SimState): Round {
     const m = state.world.merchants[order.merchant] as Merchant;
     const b = state.world.buildings[order.building] as Building;
     const tail = order.dMB + HOVER_MARGIN + RESERVE; // 店到楼、悬停余量、保留电量
+    const path = timed ? stopsForOrder(order) : undefined;
     let any = false;
     for (let i = 0; i < nf; i++) {
       const d = free[i] as Drone;
+      if (path !== undefined) {
+        if (!zone.allows(state, now, d, order)) continue;
+        const route = predictRestrictedRoute(state, d, path, now);
+        if (route === null || route.energy > d.battery) continue;
+        const idx = i * nw + k;
+        ok[idx] = 1;
+        useful[i] = 1;
+        any = true;
+        const arrival = (route.firstArrival - now) * DT;
+        if (arrival < flyTime[k]!) flyTime[k] = arrival;
+        timedDeliveries![idx] = route.finish;
+        deliveryStep![k] = Math.min(deliveryStep![k]!, route.finish);
+        tripTime![k] = Math.min(tripTime![k]!, (route.backArrival - now) * DT);
+        continue;
+      }
       const toShop = dist(d.x, d.y, m.x, m.y);
       const toHome = backDistance(state, d, b.x, b.y);
       fly[i * nw + k] = toShop;
@@ -112,7 +134,9 @@ export function buildRound(state: SimState): Round {
     now,
     pendingIds: pend,
     flyTime,
+    ...(deliveryStep === undefined ? {} : { deliveryStep }),
     tripTime() {
+      if (tripTime !== undefined) return tripTime;
       if (trip) return trip;
       const result = new Array<number>(nw).fill(Infinity);
       for (let k = 0; k < nw; k++) {
@@ -127,7 +151,7 @@ export function buildRound(state: SimState): Round {
       return result;
     },
   };
-  return { ctx, free, orders, fly, ok, eligible, available };
+  return { ctx, free, orders, fly, ok, eligible, available, ...(timedDeliveries === undefined ? {} : { timedDeliveries }) };
 }
 
 /** 方案里的一项：订单 k（round.orders 的下标）交给可用飞机 drone（round.free 的下标）。 */
@@ -199,10 +223,10 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
       let bestTime = Infinity;
       for (let i = 0; i < nf; i++) {
         if (!ok[i * nw + k] || used[i]) continue;
-        const t = (fly[i * nw + k] as number) / speed;
+        const t = round.timedDeliveries?.[i * nw + k] ?? (fly[i * nw + k] as number) / speed;
         const drone = free[i]!;
         // 有空闲的专班机且能准时，就先交给专班。缺人或赶不上时照常选择。
-        const preferred = order.districtActivity === DISTRICT_CAMPUS && crew?.drones.includes(drone.id) === true &&
+        const preferred = crew !== null && order.districtActivity === crew.district && crew.drones.includes(drone.id) &&
           predictIdle(state, drone, order, now) <= order.tOrder + orderPromiseSteps(order);
         if ((preferred && !bestCrew) || (preferred === bestCrew && t < bestTime)) {
           bestTime = t;
@@ -295,7 +319,7 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
     const order = orderById(state, ctx.pendingIds[item.k] as number) as Order;
     const drone = 'route' in item ? state.drones[item.droneId] as Drone : free[item.drone] as Drone;
     if (support?.drones.includes(drone.id)) order.weekSupport = true;
-    if (crew?.drones.includes(drone.id) && order.districtActivity === DISTRICT_CAMPUS) order.districtActivityCrew = true;
+    if (crew?.drones.includes(drone.id) && order.districtActivity === crew.district) order.districtActivityCrew = true;
     if ('route' in item) insertIntoRoute(state, drone, order, item.route);
     else assignToDockedDrone(state, drone, order);
     result.dispatched.push(order.id);

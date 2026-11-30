@@ -4,7 +4,8 @@
 import { DISTRICT_RATES_V1, SOUTH_MARKET_RATE } from '../../content/districts_v1.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { SimState } from '../types.ts';
-import { DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { EAST_STATION_RATE } from './east-station.ts';
 
 /** 一个片区现在处在开业期的第几天，以及这一天的来单倍数。 */
 export interface OpeningPhase {
@@ -25,8 +26,12 @@ export function officePreparationUntilDay(state: SimState): number | null {
 
 /** 开业期第 day 天（从 1 数起）的来单倍数。没有开业期的片区和开业期之后的天数都是 1。 */
 export function openingMultiplier(district: number, day: number): number {
-  const table = district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_RATE.opening : DISTRICT_RATES_V1[district]?.opening ?? [];
-  return table[day - 1] ?? 1;
+  return openingTable(district)[day - 1] ?? 1;
+}
+
+function openingTable(district: number): readonly number[] {
+  if (district === DISTRICT_EAST_STATION) return EAST_STATION_RATE.opening;
+  return district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_RATE.opening : DISTRICT_RATES_V1[district]?.opening ?? [];
 }
 
 /**
@@ -55,7 +60,7 @@ export function districtOpenDay(state: SimState, district: number): number | nul
  * 开业期的天数按游戏日算：开通的那天是第 1 天，不管它是从几点开始的。
  */
 export function openingPhase(state: SimState, district: number): OpeningPhase | null {
-  const table = district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_RATE.opening : DISTRICT_RATES_V1[district]?.opening ?? [];
+  const table = openingTable(district);
   if (table.length === 0) return null;
   const openDay = districtOpenDay(state, district);
   if (openDay === null) return null;

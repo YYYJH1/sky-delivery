@@ -1,5 +1,5 @@
 import { FORECAST_V1 } from '../../content/forecast_v1.ts';
-import { MAP_V1, ORIGINAL_MAP } from '../../content/map_v1.ts';
+import { EAST_STATION_MAP, MAP_V1 } from '../../content/map_v1.ts';
 import { mapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import type { CampaignState, DayRecord, Milestone, MilestoneReward, ServiceProgress, SimState } from '../types.ts';
@@ -8,7 +8,7 @@ import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
 export const SERVICE_TARGETS = [300, 1000, 2500, 5000] as const;
 export const MILESTONE_IDS = [
   ...SERVICE_TARGETS.map((target) => `onTime-${target}`),
-  ...ORIGINAL_MAP.districts.flatMap((_, district) => [`district-${district}-3`, `district-${district}-4`]),
+  ...EAST_STATION_MAP.districts.flatMap((_, district) => [`district-${district}-3`, `district-${district}-4`]),
   'business-0', 'business-1', 'business-2', 'day-95',
 ];
 export const MILESTONE_REWARDS = ['businessSlot', 'padSlot', 'forecastSlot', 'tierGroup', 'tierTea', 'tierNight', 'halfPrice'] as const;

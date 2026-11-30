@@ -3,7 +3,6 @@
 // 编号在各片区内从 1 或 A 开始。订单悬停时写成「{片区} {楼名}」，例如「老街 7 号院」。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
-import { ORIGINAL_MAP } from '../content/map_v1.ts';
 import type { BuildingKind } from '../content/table_types.ts';
 import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
@@ -60,10 +59,11 @@ export function buildingNames(buildings: readonly BuildingSpec[]): string[] {
 }
 
 /** 地图 v1 里每栋楼的楼名，下标与 world.buildings 相同。 */
-export const MAP_BUILDING_NAMES: readonly string[] = buildingNames(ORIGINAL_MAP.buildings);
+const ORIGINAL_BUILDINGS = mapForCity('original').buildings;
+export const MAP_BUILDING_NAMES: readonly string[] = buildingNames(ORIGINAL_BUILDINGS);
 
 /** 地图 v1 里每栋楼带片区的写法，订单悬停用。 */
-export const MAP_BUILDING_PLACES: readonly string[] = ORIGINAL_MAP.buildings.map((b, i) =>
+export const MAP_BUILDING_PLACES: readonly string[] = ORIGINAL_BUILDINGS.map((b, i) =>
   placeName(b.district, MAP_BUILDING_NAMES[i] as string),
 );
 

@@ -5,7 +5,8 @@ import { generateCity } from '../src/render/city.ts';
 import { citySpecFromMap } from '../src/render/map-spec.ts';
 import { roofsByIndex } from '../src/render/scene.ts';
 import { MemoryStore, citySlotOptions, encodeSaveCode, saveGame, slotKey } from '../src/save/index.ts';
-import { bootCity, readImport } from '../src/ui/boot.ts';
+import { bootCity, readCityArchive, readImport } from '../src/ui/boot.ts';
+import { challengeUrl } from '../src/ui/challenge-mode.ts';
 import { cityFromSearch, cityUrl } from '../src/ui/cities.ts';
 import { MAP_PLAN } from '../src/ui/map-state.ts';
 import { openDistrictLabel } from '../src/ui/tags.ts';
@@ -47,6 +48,38 @@ describe('城市和经营规则', () => {
 });
 
 describe('城市存档槽', () => {
+  it('地图预览只读取与城市匹配的经营档，主档损坏时查看备份且不写隔离副本', async () => {
+    const store = new MemoryStore();
+    const scope = citySlotOptions('waterTown', 'map-test.');
+    const water = createState({ mode: 'campaign', city: 'waterTown', seed: 43 });
+    water.step = 7350;
+    campaignOf(water).money = 452;
+    expect((await saveGame(store, water, WALL, scope)).ok).toBe(true);
+    water.step += 1;
+    expect((await saveGame(store, water, WALL + 100, scope)).ok).toBe(true);
+    const key = slotKey('main', scope.namespace);
+    await store.set(key, 'unreadable main file');
+    const keys = await store.keys('map-test.');
+    const raw = await Promise.all(keys.map((slot) => store.get(slot)));
+
+    const preview = await readCityArchive(store, 'waterTown', 'map-test.');
+    expect(preview?.step).toBe(7350);
+    expect(preview?.campaign?.money).toBe(452);
+    expect(await readCityArchive(store, 'original', 'map-test.')).toBeNull();
+    expect(await store.keys('map-test.')).toEqual(keys);
+    expect(await Promise.all(keys.map((slot) => store.get(slot)))).toEqual(raw);
+  });
+
+  it('挑战允许在自己的地图运行，进入、下一关与返回的网址分别保留来源城市', () => {
+    const source = 'https://example.test/game?city=waterTown&look=night#roof';
+    const challenge = challengeUrl(source, 'double-peak');
+    expect(challenge.searchParams.get('challenge')).toBe('double-peak');
+    expect(cityFromSearch(challenge.search)).toBe('waterTown');
+    const next = challengeUrl(challenge.href, 'water-market');
+    expect(challengeUrl(next.href, null).href).toBe(source);
+    expect(challengeUrl('https://example.test/game?challenge=water-market', null).href).toBe('https://example.test/game');
+  });
+
   it('原城结局后可以另开水乡，两个城市的资金、奖励、主档和备份各自保留', async () => {
     const store = new MemoryStore();
     const original = createState({ mode: 'campaign', seed: 17 });

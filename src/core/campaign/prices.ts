@@ -6,7 +6,8 @@ import { WATER_TOWN_BAY_CAP } from '../../content/cities_v1.ts';
 import { mapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import type { RoofSize } from '../../content/table_types.ts';
-import { DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { EAST_STATION_STATION_BASE } from './east-station.ts';
 
 /** base 的 n 次方，n 是非负整数，连乘。 */
 function powInt(base: number, n: number): number {
@@ -40,7 +41,8 @@ export function stationBasePrice(count: number): number {
 /** 在一块屋顶上建站的价格：基准价乘屋顶的价格系数，取整。 */
 export function stationPrice(count: number, roof: number, city?: CityId): number {
   const site = mapForCity(city).roofs[roof]!;
-  const base = site.district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_STATION_BASE : stationBasePrice(count);
+  const base = site.district === DISTRICT_EAST_STATION ? EAST_STATION_STATION_BASE
+    : site.district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_STATION_BASE : stationBasePrice(count);
   return Math.round(base * site.priceCoef);
 }
 

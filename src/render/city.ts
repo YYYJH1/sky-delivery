@@ -597,6 +597,15 @@ function addBuilding(state: BuildState, rect: Rect, style: Style, role: Building
     shadow = range(rand, 2.5, 4.5);
     if (role.type === 'shop' || (role.type === 'plain' && !opts.nearStation && rand() < 0.24)) steel = true;
     else if (role.type !== 'roof') ridge = { horizontal: rect.w >= rect.h, side: rand() < 0.5 };
+  } else if (style === 'rail') {
+    shadow = range(rand, 4, 7);
+    if (role.type === 'plain' && rect.w >= 74 && rect.h >= 30 && rand() < 0.65) steel = true;
+    else if (role.type !== 'roof') {
+      tinted = true;
+      ridge = { horizontal: true, side: true };
+      const p = slot(24, 15, 6);
+      if (p !== null) props.push({ kind: 'skylight', x: p.x, y: p.y, a: 24, b: 15 });
+    }
   } else {
     shadow = range(rand, 5, 9);
     if (role.type !== 'roof' && rect.w > 60) {
@@ -668,7 +677,7 @@ export function generateCity(spec: CitySpec): City {
   // 候选屋顶旁边 90 个单位以内的店和楼，街也不能切到：它们和候选屋顶已经推开了，同在一个街区里放得下，
   // 要是街从中间切过去，两边的街区都放不下，只能叠在一起
   const fixedRects = reserved.filter((r) => r.fixed).map(rectOf);
-  const nearRoof = (r: Reserved): boolean => fixedRects.some((f) => overlaps(f, rectOf(r), 90));
+  const nearRoof = (r: Reserved): boolean => fixedRects.some((f) => overlaps(f, rectOf(r), r.style === 'rail' ? 24 : 90));
   const { streets, leaves } = subdivide(
     spec.region,
     [...fixedRects, ...reserved.filter((r) => !r.fixed && nearRoof(r)).map(rectOf)],
@@ -805,9 +814,9 @@ export function generateCity(spec: CitySpec): City {
           roofs.push(rect);
         }
       }
-    } else if (style === 'office') {
-      const nx = Math.max(1, Math.round(r.w / 118));
-      const ny = Math.max(1, Math.round(r.h / 104));
+    } else if (style === 'office' || style === 'rail') {
+      const nx = Math.max(1, Math.round(r.w / (style === 'rail' ? 146 : 118)));
+      const ny = Math.max(1, Math.round(r.h / (style === 'rail' ? 66 : 104)));
       const cw = r.w / nx;
       const ch = r.h / ny;
       for (let a = 0; a < nx; a++) {
@@ -815,7 +824,7 @@ export function generateCity(spec: CitySpec): City {
           const pad = range(rand, 5, 8);
           const rect: Rect = { x: r.x + a * cw + pad, y: r.y + b * ch + pad, w: cw - 2 * pad, h: ch - 2 * pad };
           if (rect.w < 40 || rect.h < 36 || blockedBy(rect) || unfit(rect)) continue;
-          made.push({ building: addBuilding(state, rect, 'office', { type: 'plain' }, rand, { nearStation: false }), rect });
+          made.push({ building: addBuilding(state, rect, style, { type: 'plain' }, rand, { nearStation: false }), rect });
           roofs.push(rect);
         }
       }

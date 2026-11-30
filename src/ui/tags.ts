@@ -1,7 +1,7 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, dronePrice, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, dronePrice, eastStationShown, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
@@ -249,6 +249,7 @@ export interface OpenDistrictTag {
   readonly command: Command;
   readonly startupBudget?: number;
   readonly southMarketBudget?: number;
+  readonly eastStationBudget?: number;
   readonly office?: OfficePreview;
 }
 
@@ -302,16 +303,18 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
   campaign.districts.forEach((d, district) => {
     const key = showKeyOf(district);
     const southMarket = district === DISTRICT_SOUTH_MARKET;
-    const shown = southMarket ? southMarketShown(state) : key !== null && isUnlocked(state, key);
+    const eastStation = district === DISTRICT_EAST_STATION;
+    const shown = southMarket ? southMarketShown(state) : eastStation ? eastStationShown(state) : key !== null && isUnlocked(state, key);
     if (d.open || !shown) return;
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
     const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
     const office = key === 'showOffice' && state.config.city !== 'waterTown' ? officePreview(state, district, quote.price) : undefined;
-    const southRoof = southMarket ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
+    const localRoof = southMarket || eastStation ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
+    const localBudget = quote.price + localRoof + OFFICE_STARTER_FLEET_PRICE;
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
       ...(startupBudget === undefined ? {} : { startupBudget }), ...(office === undefined ? {} : { office }),
-      ...(Number.isFinite(southRoof) ? { southMarketBudget: quote.price + southRoof + OFFICE_STARTER_FLEET_PRICE } : {}) });
+      ...(Number.isFinite(localBudget) ? eastStation ? { eastStationBudget: localBudget } : { southMarketBudget: localBudget } : {}) });
   });
   return out;
 }

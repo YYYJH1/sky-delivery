@@ -11,7 +11,7 @@ import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { FLEET_UPGRADES_V1, createState, dropEffectWatches, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
-import { SLOTS, citySlotOptions, decodeSaveCode, loadGame, slotKey } from '../save/index.ts';
+import { SLOTS, citySlotOptions, decodeSaveCode, loadGame, parseStoredSave, slotKey } from '../save/index.ts';
 import type { KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
 
 export type BootNotice =
@@ -87,6 +87,22 @@ export interface CityBoot {
   readonly save: SlotOptions;
 }
 
+/** 只查看可继续的经营档。地图预览不结算离开进账，也不改主档或备份。 */
+export async function readCityArchive(store: KeyValueStore, city: CityId, namespace?: string): Promise<SimState | null> {
+  const save = citySlotOptions(city, namespace);
+  try {
+    for (const slot of SLOTS) {
+      const text = await store.get(slotKey(slot, save.namespace));
+      if (text === null) continue;
+      const parsed = await parseStoredSave(text);
+      if (parsed.ok && parsed.state.campaign !== null && (parsed.state.config.city ?? 'original') === city) return parsed.state;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string): Promise<CityBoot> {
   const originalSave = citySlotOptions('original', namespace);
   const waterSave = citySlotOptions('waterTown', namespace);
@@ -98,18 +114,7 @@ export async function bootCity(store: KeyValueStore, wallMs: number, seed: numbe
     return { city: 'original', booted: original, waterTownReached: false, save: originalSave };
   }
   const original = await boot(store, wallMs, { seed, save: originalSave });
-  let waterTownReached = original.state.campaign?.ending != null;
-  if (!waterTownReached) {
-    try {
-      const keys = await store.keys(waterSave.namespace);
-      if (SLOTS.some((slot) => keys.includes(slotKey(slot, waterSave.namespace)))) {
-        const water = await loadGame(store, wallMs, waterSave);
-        waterTownReached = water.state?.campaign != null;
-      }
-    } catch {
-      // 存储不可用时，照常打开原城。
-    }
-  }
+  const waterTownReached = original.state.campaign?.ending != null || await readCityArchive(store, 'waterTown', namespace) !== null;
   return { city: 'original', booted: original, waterTownReached, save: originalSave };
 }
 

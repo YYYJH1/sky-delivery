@@ -7,22 +7,25 @@ import { actions } from './state.ts';
 const TEXT = STR.dispatchPlan;
 const COLUMNS = ['select', 'zone', 'pool'] as const;
 
-export function DispatcherPanel({ view, initialPeriod = 0 }: { view: DispatcherView; initialPeriod?: number }) {
+export function DispatcherPanel({ view, initialPeriod = 0, onShowManual }: { view: DispatcherView; initialPeriod?: number; onShowManual?: () => void }) {
   const [period, setPeriod] = useState(initialPeriod);
   const periods = view.periods;
   const plan = periods?.[period];
   return (
     <Sheet kind="strip" seed={35} class="block paper business dispatcher" part="dispatcher">
       <div class="business-head">
-        <strong class="business-title">{TEXT.title}</strong>
+        <strong class="business-title">{onShowManual === undefined ? TEXT.title : TEXT.planTab}</strong>
         {periods === null ? <button type="button" class={view.dim ? 'business-action dim' : 'business-action'} data-part="hire-dispatcher"
           onClick={() => actions.runDispatcher({ type: 'hireDispatcher' })}>{fmt(TEXT.hire, { price: view.price })}</button> : null}
+        {onShowManual === undefined ? null : <button type="button" class="business-action" data-part="dispatcher-manual"
+          onClick={onShowManual}>{TEXT.manualTab}</button>}
         <PanelClose inline part="dispatcher-close" onClose={actions.clickDispatcher} />
       </div>
       {plan === undefined ? <div>{TEXT.intro}</div> : (
         <>
           <div data-part="dispatcher-status">{view.active} {view.status}</div>
-          {view.manual ? <button type="button" class="business-action" onClick={() => actions.runDispatcher({ type: 'resumeDispatchPlan' })}>{TEXT.resume}</button> : null}
+          {view.manual ? <button type="button" class="business-action" data-part="dispatcher-resume"
+            onClick={() => actions.runDispatcher({ type: 'resumeDispatchPlan' })}>{TEXT.resume}</button> : null}
           <div class="business-tabs">
             {periods?.map((item, i) => <button key={item.name} type="button" class="business-action" data-part={`dispatch-period-${i}`}
               aria-pressed={period === i} onClick={() => setPeriod(i)}>{item.name} {item.clock}</button>)}

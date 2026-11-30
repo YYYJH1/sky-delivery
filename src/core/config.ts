@@ -71,4 +71,12 @@ export function validateConfig(config: SimConfig): void {
   if (!(config.gateInterval >= 0.1)) throw new RangeError('gateInterval must be at least 0.1 seconds');
   if (!(config.chargeTime > 0)) throw new RangeError('chargeTime must be positive');
   if (config.orderEndStep !== null) requireInt('orderEndStep', config.orderEndStep, 0);
+  const restriction = config.flightRestriction;
+  if (restriction !== undefined) {
+    const { x0, y0, x1, y1, start, end } = restriction;
+    if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0 ||
+      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+      throw new RangeError('invalid flight restriction');
+    }
+  }
 }

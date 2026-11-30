@@ -22,13 +22,14 @@ import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../syste
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
 import type { CampaignState, CampaignStation, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
-import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { watchPurchase } from './effects.ts';
-import { DISTRICT_ACTIVITIES, districtActivityDonors, districtActivityOffer } from './district-activities.ts';
+import { DISTRICT_ACTIVITIES, districtActivityDonors, districtActivityOffer, reservesDistrictActivityCrew } from './district-activities.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
+import { EAST_STATION_OPEN_PRICE } from './east-station.ts';
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
-import { refreshShops, southMarketShown } from './map.ts';
+import { eastStationShown, refreshShops, southMarketShown } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
 import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, OPERATING_WEEK_DAYS } from './operating-week.ts';
 import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
@@ -446,13 +447,15 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const district = Number.isInteger(k) ? campaign.districts[k] : undefined;
       if (district === undefined) return fail('unknownTarget', 'buy');
       const southMarket = k === DISTRICT_SOUTH_MARKET;
-      const price = southMarket ? SOUTH_MARKET_OPEN_PRICE : ECONOMY_V1.districtOpenPrice[k] as number;
+      const east = k === DISTRICT_EAST_STATION;
+      const price = east ? EAST_STATION_OPEN_PRICE : southMarket ? SOUTH_MARKET_OPEN_PRICE : ECONOMY_V1.districtOpenPrice[k] as number;
       if (district.open || k === 0) return fail('alreadyOpen', 'buy', price);
       if (southMarket && !southMarketShown(state)) return fail('postEndingLocked', 'buy', price);
+      if (east && !eastStationShown(state)) return fail('postEndingLocked', 'buy', price);
       const shown = showKeyOf(k);
       if (shown !== null && !isUnlocked(state, shown)) return fail('districtHidden', 'buy', price);
       const previous = campaign.districts[k - 1] as { open: boolean; star: number };
-      if (!southMarket && (!previous.open || previous.star < ECONOMY_V1.districtOpenStars)) return fail('needStars', 'buy', price);
+      if (!southMarket && !east && (!previous.open || previous.star < ECONOMY_V1.districtOpenStars)) return fail('needStars', 'buy', price);
       if (k === DISTRICT_OFFICE && officePreparationUntilDay(state) !== null) return fail('officePreparing', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
@@ -665,9 +668,9 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const modes: readonly DistrictActivityMode[] = DISTRICT_ACTIVITIES[district].modes;
       if (!modes.includes(mode)) return fail('districtActivityUnavailable');
       let crew: DistrictActivityCrew | null = null;
-      if (mode === 'dedicated') {
+      if (reservesDistrictActivityCrew(mode)) {
         if (donor == null || (donor.count !== 1 && donor.count !== 2)) return fail('districtActivityUnavailable');
-        const station = districtActivityDonors(state).find((option) => option.station === donor.station);
+        const station = districtActivityDonors(state, district).find((option) => option.station === donor.station);
         if (station === undefined || station.drones.length < donor.count) return fail('districtActivityUnavailable');
         crew = { station: station.station, drones: station.drones.slice(0, donor.count) };
       } else if (donor !== undefined) {

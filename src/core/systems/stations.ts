@@ -1,7 +1,10 @@
 // 站点：停机位和起降口。每座站一个起降口，起飞和降落共用一个先到先办的队列。
 import { recordSortie } from '../campaign/fleet.ts';
-import { DroneState, LAND_STEPS, LOW_BATTERY, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS } from '../constants.ts';
+import { DroneState, LAND_STEPS, LOW_BATTERY, OrderStatus, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS } from '../constants.ts';
+import { predictRestrictedRoute } from '../dispatch/restricted-route.ts';
 import { fleetActionSteps } from '../equipment.ts';
+import { planFlightLeg } from '../flight-path.ts';
+import type { FlightLeg, FlightPoint } from '../flight-path.ts';
 import type { Drone, Order, SimConfig, SimState, Station } from '../types.ts';
 import { dist } from '../world.ts';
 import type { StationPlan } from '../world.ts';
@@ -48,6 +51,28 @@ export function runGates(state: SimState): void {
     const at = pickFromQueue(state, s);
     if (at < 0) continue;
     const d = state.drones[s.queue.splice(at, 1)[0] as number] as Drone;
+    if (d.state === DroneState.TakeoffQueue && state.config.flightRestriction !== undefined) {
+      const route = predictRestrictedRoute(state, d, d.route, now, now);
+      if (route === null || route.energy > d.battery) {
+        for (const stop of d.route) {
+          const order = orderById(state, stop.order);
+          if (order?.status !== OrderStatus.Assigned) continue;
+          order.status = OrderStatus.Pending;
+          order.units = 0;
+          order.tAssign = -1;
+          order.drone = -1;
+          order.departed = -1;
+          delete order.weekSupport;
+          delete order.districtActivityCrew;
+          state.pending.push(order.id);
+        }
+        state.pending.sort((a, b) => a - b);
+        d.route = [];
+        d.state = DroneState.Dock;
+        d.departed = -1;
+        continue;
+      }
+    }
     s.gateFree = now + s.gateInterval;
     if (d.state === DroneState.TakeoffQueue) {
       d.state = DroneState.Takeoff;
@@ -133,6 +158,28 @@ export function backDistance(state: SimState, d: Pick<Drone, 'home'>, x: number,
 /** 这座站现在有没有空着的停机位给一架回来的飞机：占用数加预约数小于停机位数。 */
 export function hasFreeBay(state: SimState, s: Station): boolean {
   return s.occupied + inboundTo(state, s.id) < s.bays;
+}
+
+/** Use the same legal return path for battery prediction and for real landing. */
+export function restrictedReturn(
+  state: SimState, drone: Pick<Drone, 'home' | 'battery'>, from: FlightPoint, step: number, landing = false,
+): { station: Station; leg: FlightLeg } | null {
+  const home = state.stations[drone.home];
+  const routeTo = (station: Station) => {
+    if (station.removed) return null;
+    const leg = planFlightLeg(state, from, station, step);
+    return leg === null ? null : { station, leg };
+  };
+  const own = home === undefined ? null : routeTo(home);
+  if (state.returnRule === 'home' && own !== null && (!landing || (hasFreeBay(state, own.station) && own.leg.distance <= drone.battery))) return own;
+  let best: ReturnType<typeof routeTo> = null;
+  for (const station of state.stations) {
+    if ((landing || station.id !== drone.home) && !hasFreeBay(state, station)) continue;
+    const candidate = routeTo(station);
+    if (candidate === null || (landing && candidate.leg.distance > drone.battery)) continue;
+    if (best === null || candidate.leg.distance < best.leg.distance) best = candidate;
+  }
+  return best ?? own;
 }
 
 /**

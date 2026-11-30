@@ -7,7 +7,7 @@
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
-import { actions, boardOpen, dayEndOpen, summaryPhase } from './state.ts';
+import { actions, boardOpen, dayEndOpen, dispatcherOpen, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
 import type { CompareBlock, FleetBlock, RecordNote, SummaryDistrictLine, TicketRow } from './tickets.ts';
 import type { UiData } from './view-model.ts';
@@ -188,21 +188,24 @@ export function FleetSegments({ block, marks, prefix, part }: { block: FleetBloc
   return <Segments items={block.items} prefix={prefix} part={part} marks={marks} />;
 }
 
+function ticketCorner(): string {
+  if (dispatcherOpen.value) return 'corner rt beside-dispatcher';
+  return boardOpen.value ? 'corner rt beside' : 'corner rt';
+}
+
 export function SummaryTicket({ d }: { d: UiData }) {
   const s = d.summary;
   if (s === null) return null;
   const phase = summaryPhase.value;
-  // 调度台开放之后，展开的小票停在白板的左边
-  const beside = d.board !== null;
+  const corner = ticketCorner();
   if (phase === 'closed') {
-    // 白板展开时，小标签挪到白板的左边，免得压在白板的标题栏上
     return (
-      <div class="corner rt">
+      <div class={corner}>
         <Sheet
           kind="slip"
           seed={63}
           depth={4}
-          class={boardOpen.value ? 'block slip ticket-tab shifted' : 'block slip ticket-tab'}
+          class="block slip ticket-tab"
           part="summary-tab"
           button
           onClick={() => actions.clickSummary()}
@@ -214,17 +217,17 @@ export function SummaryTicket({ d }: { d: UiData }) {
   }
   if (phase === 'peek') {
     return (
-      <div class="corner rt">
-        <Sheet kind="slip" seed={62} depth={4} class="block slip ticket-peek" part="summary-peek" onClick={() => actions.clickSummary()}>
-          <div class="ticket-title">{s.title}</div>
-          <div class="ticket-sub">{s.period}</div>
+      <div class={corner}>
+        <Sheet kind="slip" seed={62} depth={4} class="block slip ticket-peek" part="summary-peek" button onClick={actions.clickSummary}>
+          <span class="ticket-title">{s.title}</span>
+          <span class="ticket-sub">{s.period}</span>
         </Sheet>
       </div>
     );
   }
   // 内容比窗口高时（三个片区都开通，又有与开局策略的对照），ticket-scroll 里的内容可以滚动，底部的操作固定在小票下沿
   return (
-    <div class={beside ? 'corner rt beside' : 'corner rt'}>
+    <div class={corner}>
       <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="summary">
         <PanelClose part="summary-close" onClose={actions.clickSummaryContinue} />
         <div class="ticket-scroll" data-part="summary-scroll">
@@ -301,7 +304,7 @@ export function DayEndTicket({ d }: { d: UiData }) {
   const e = d.dayEnd;
   if (!dayEndOpen.value || e === null) return null;
   return (
-    <div class={d.board !== null ? 'corner rt beside' : 'corner rt'}>
+    <div class={ticketCorner()}>
       <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="dayend">
         <PanelClose part="day-end-close" onClose={actions.clickDayEndContinue} />
         <div class="ticket-scroll" data-part="dayend-scroll">

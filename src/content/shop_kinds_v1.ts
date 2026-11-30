@@ -5,6 +5,7 @@ export const SHOP_DISH_KINDS_V1 = [
   'coffee', 'coffee', 'riceBowl', 'riceBowl', 'noodle', 'friedRice',
   'grill', 'pancake', 'malatang', 'grill', 'riceNoodle', 'dumpling', 'sweetSoup', 'friedRice',
   'pancake', 'sweetSoup', 'grill', 'riceBowl',
+  'riceBowl', 'sweetSoup', 'noodle', 'friedRice',
 ] as const;
 
 export type DishKind = (typeof SHOP_DISH_KINDS_V1)[number];

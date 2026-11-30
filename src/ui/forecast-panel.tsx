@@ -1,5 +1,5 @@
 // 数据员的推演在界面上的两样东西：入口处的「推演」按钮，和点了之后打开的推演单。
-// 按钮是文字本身（加下划线），在改装单的节点旁、站点小卡的「本站可购买」旁、调度台的磁贴上。数据员没到岗时没有按钮。
+// 在配送数据打开推演按钮后，可以从改装单、站点小卡和调度策略中比较方案。
 // 推演单是一张纸条：标题、结论、每套订单序列一个记号（更好是实心的向上三角，更差是空心的向下三角，持平是一小段横线，
 // 一行最多 MARKS_PER_ROW 个，套数多时排成几行，纸条的宽度不变），更好和更差的次数，准时订单一行，收入一行，
 // 最后一行小字写统计范围。
@@ -13,7 +13,7 @@ import type { Rect } from './map-layout.ts';
 import { hudRects } from './note-panels.tsx';
 import { usePaper } from './paper-use.ts';
 import { PanelClose } from './sheets.tsx';
-import { actions, cityTravel, forecastSheet, windowView } from './state.ts';
+import { actions, cityTravel, forecastOptionsVisible, forecastSheet, windowView } from './state.ts';
 import type { WindowView } from './state.ts';
 import { placeTip } from './tip-anchor.ts';
 import type { UiData } from './view-model.ts';
@@ -24,6 +24,7 @@ import type { UiData } from './view-model.ts';
  * 点击不再往外传，免得同时点中按钮所在的那一行（买东西、换卡）。host 是推演单要贴在哪个物件旁边。
  */
 export function ForecastButton({ info, option, host, part }: { info: ForecastInfo | null; option: ForecastPlan | null; host: string; part: string }) {
+  if (!forecastOptionsVisible.value) return null;
   const busy = forecastSheet.value?.view.phase === 'running';
   const view = forecastButton(info, option, busy);
   if (view === null || option === null) return null;

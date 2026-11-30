@@ -9,7 +9,7 @@ import { actions, activityDistrict } from './state.ts';
 const TEXT = STR.districtActivities;
 type Ready = NonNullable<DistrictActivityCard['ready']>;
 
-function DedicatedCrew({ ready }: { ready: Ready }) {
+function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: DistrictActivityCard['district']; mode: NonNullable<DistrictActivityCard['crewMode']> }) {
   const [station, setStation] = useState(-1);
   const [count, setCount] = useState<1 | 2>(1);
   const fleet = ready.stations.find((candidate) => candidate.station === station)?.count ?? 0;
@@ -18,9 +18,9 @@ function DedicatedCrew({ ready }: { ready: Ready }) {
     <form class="week-settings" onSubmit={(event) => {
       event.preventDefault();
       if (fleet === 0) return;
-      actions.bookDistrictActivity({ type: 'bookDistrictActivity', district: 2, day: ready.day, mode: 'dedicated', donor: { station, count: reserved } });
+      actions.bookDistrictActivity({ type: 'bookDistrictActivity', district, day: ready.day, mode, donor: { station, count: reserved } });
     }}>
-      <label>{TEXT.modes.dedicated}
+      <label>{TEXT.modes[mode]}
         <select data-part="district-activity-station" value={String(station)} onChange={(event) => setStation(Number(event.currentTarget.value))}>
           <option value="-1" disabled>{TEXT.chooseStation}</option>
           {ready.stations.map((candidate) => <option value={String(candidate.station)} key={candidate.station}>{candidate.label}</option>)}
@@ -32,7 +32,7 @@ function DedicatedCrew({ ready }: { ready: Ready }) {
           <option value="2" disabled={fleet < 2}>{fmt(TEXT.count, { count: 2 })}</option>
         </select>
       </label>
-      <button class="business-action" type="submit" data-part="district-activity-book" disabled={fleet === 0}>{TEXT.reserve}</button>
+      <button class="business-action" type="submit" data-part="district-activity-book" disabled={fleet === 0}>{mode === 'trainStaged' ? STR.eastStation.reserve : TEXT.reserve}</button>
     </form>
   );
 }
@@ -42,6 +42,7 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
   return (
     <>
       {card.plan === null ? null : <p data-part="district-activity-status">{card.plan}</p>}
+      {card.nextTrain === null ? null : <p data-part="east-station-next-train">{card.nextTrain}</p>}
       {card.crewPlan === null ? null : <p>{card.crewPlan}</p>}
       {card.progress === null ? null : <p>{card.progress}</p>}
       {card.result === null ? null : <p data-part="district-activity-result">{card.result}</p>}
@@ -49,9 +50,10 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
       {ready === null ? card.plan === null ? <p>{waiting ?? TEXT.closed}</p> : null : <>
         <p>{fmt(TEXT.date, { day: ready.day + 1 })}</p>
         <p>{card.help}</p>
+        {card.timetable === null ? null : <p data-part="east-station-timetable">{card.timetable}</p>}
         <p>{card.goal}</p>
         <div class="activity-options">
-          {ready.options.filter(({ mode }) => mode !== 'dedicated').map(({ mode, label, detail }) => (
+          {ready.options.filter(({ mode }) => mode !== card.crewMode).map(({ mode, label, detail }) => (
             <div class="activity-option" key={mode}>
               <button type="button" class="business-action" data-part={`district-activity-option-${mode}`}
                 onClick={() => actions.bookDistrictActivity({ type: 'bookDistrictActivity', district: card.district, day: ready.day, mode })}>{label}</button>
@@ -59,7 +61,9 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
             </div>
           ))}
         </div>
-        {card.district === 2 && ready.stations.length > 0 ? <DedicatedCrew key={ready.day} ready={ready} /> : null}
+        {card.crewMode !== null && ready.stations.length > 0 ? (
+          <DedicatedCrew key={`${card.district}-${ready.day}`} ready={ready} district={card.district} mode={card.crewMode} />
+        ) : card.crewMode === 'trainStaged' ? <p>{STR.eastStation.trainCrewNeeded}</p> : null}
       </>}
     </>
   );

@@ -15,6 +15,7 @@ import { CARD_HEIGHT } from './map-layout.ts';
 import type { PlacedRoofLabel } from './map-layout.ts';
 import type { BuildKind } from './roofs.ts';
 import type { PeakKey } from './schedule.ts';
+import type { TutorialView } from './tutorial.ts';
 import type { ServiceCommand } from './service.ts';
 import type { DispatchUiCommand } from './dispatcher.ts';
 import type { NeighborhoodCommand } from './neighborhood.ts';
@@ -101,14 +102,27 @@ export const operatingWeekOpen = signal(false);
 export const activityDistrict = signal<number | null>(null);
 export const miniWindowAvailable = signal(false);
 export const menuOpen = signal(false);
+export const mapPickerOpen = signal(false);
+export const guideOpen = signal(false);
+export const forecastOptionsVisible = signal(false);
+export const tutorialView = signal<TutorialView | null>(null);
+export type ChallengeAirspace = NonNullable<ChallengeView['airspace']>;
 export const challengePanel = signal<(ChallengeView & {
   readonly stations: number;
   readonly drones: number;
   readonly mealOrdinaryPending: number | null;
 }) | null>(null);
+export const airspaceMap = signal<{
+  readonly phase: 'upcoming' | 'active';
+  readonly outline: readonly { readonly x: number; readonly y: number }[];
+} | null>(null);
 export const challengeAvailable = signal(false);
 export const challengeRecords = signal<ChallengeRecords>({});
-export const cityTravel = signal<{ readonly current: CityId; readonly waterTownReached: boolean }>({ current: 'original', waterTownReached: false });
+export const cityTravel = signal<{
+  readonly current: CityId;
+  readonly waterTownReached: boolean;
+  readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number }>>>;
+}>({ current: 'original', waterTownReached: false });
 export const toast = signal<ToastInfo | null>(null);
 export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_HEIGHT));
 /** 同一个浏览器里已经有别的页面在运行，这个页面停止。 */
@@ -165,7 +179,9 @@ export interface Actions {
   clickBusiness(): void;
   clickProcurement(): void;
   clickService(): void;
+  toggleForecastOptions(): void;
   clickDispatcher(): void;
+  openDispatchSettings(tab: 'manual' | 'plan'): void;
   runDispatcher(command: DispatchUiCommand): void;
   clickOperatingWeek(): void;
   openWeekMealBusiness(): void;
@@ -185,10 +201,17 @@ export interface Actions {
   setSpeed(speed: Speed): void;
   openMenu(): void;
   closeMenu(): void;
+  openMapPicker(): void;
+  closeMapPicker(): void;
+  openGuide(): void;
+  closeGuide(): void;
+  toggleTutorial(): void;
+  skipTutorial(): void;
   closeStation(): void;
   openChallenge(id: ChallengeId): void;
   startChallenge(): void;
   planChallenge(peak: PeakKey): void;
+  focusAirspace(): void;
   prioritizeChallengeMeal(batchNumber: 1 | 2): void;
   retryChallenge(): void;
   nextChallenge(): void;
@@ -253,7 +276,9 @@ export const actions: Actions = {
   clickBusiness: none,
   clickProcurement: none,
   clickService: none,
+  toggleForecastOptions: none,
   clickDispatcher: none,
+  openDispatchSettings: none,
   runDispatcher: none,
   clickOperatingWeek: none,
   openWeekMealBusiness: none,
@@ -273,10 +298,17 @@ export const actions: Actions = {
   setSpeed: none,
   openMenu: none,
   closeMenu: none,
+  openMapPicker: none,
+  closeMapPicker: none,
+  openGuide: none,
+  closeGuide: none,
+  toggleTutorial: none,
+  skipTutorial: none,
   closeStation: none,
   openChallenge: none,
   startChallenge: none,
   planChallenge: none,
+  focusAirspace: none,
   prioritizeChallengeMeal: none,
   retryChallenge: none,
   nextChallenge: none,

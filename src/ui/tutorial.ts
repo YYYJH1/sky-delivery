@@ -1,0 +1,140 @@
+import { STR } from '../content/strings.zh.ts';
+import { DAY_STEPS, unreadTips } from '../core/index.ts';
+import type { SimState } from '../core/index.ts';
+import { tipText } from './tips.ts';
+import type { TipView } from './tips.ts';
+
+export const TUTORIAL_BASICS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder', 'clock'] as const;
+
+const CORE_TOPICS = [
+  'firstOrder', 'autoDispatchOn', 'firstRedOrder', 'canAddBay', 'gateBusy', 'openOffice', 'boardReady', 'dataClerk',
+] as const;
+const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps'] as const;
+const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown'] as const;
+
+export type TutorialTopicId = typeof TOPICS[number];
+
+const GUIDE_ORDER: readonly TutorialTopicId[] = [
+  'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'canAddBay', 'gateBusy', 'openOffice',
+  'buildPad', 'business', 'procurement', 'activities', 'operatingWeek', 'maps', 'boardReady', 'dispatchPlan', 'dataClerk',
+];
+
+export interface TutorialProgress {
+  readonly enabled: boolean;
+  readonly completed: readonly TutorialTopicId[];
+}
+
+export interface TutorialView {
+  readonly enabled: boolean;
+  readonly coach: { readonly id: TutorialTopicId; readonly text: string; readonly station?: number } | null;
+  readonly notice: TipView | null;
+  readonly topics: readonly { readonly id: TutorialTopicId; readonly status: 'ready' | 'done' | 'locked' }[];
+}
+
+export function isTutorialTopic(value: unknown): value is TutorialTopicId {
+  return typeof value === 'string' && (TOPICS as readonly string[]).includes(value);
+}
+
+export function parseTutorialProgress(value: unknown): TutorialProgress | null {
+  if (value === null || typeof value !== 'object') return null;
+  const candidate = value as Partial<TutorialProgress>;
+  if (typeof candidate.enabled !== 'boolean' || !Array.isArray(candidate.completed)) return null;
+  return { enabled: candidate.enabled, completed: [...new Set(candidate.completed.filter(isTutorialTopic))] };
+}
+
+export function completeTutorialTopic(progress: TutorialProgress, id: TutorialTopicId): TutorialProgress {
+  if (progress.completed.includes(id)) return progress;
+  return { ...progress, completed: [...progress.completed, id] };
+}
+
+/** A migrated old career resumes without replaying hints from completed days. */
+export function seedTutorialProgress(
+  state: SimState, saved: TutorialProgress | null, sharedBasics: readonly TutorialTopicId[], existingSave: boolean,
+): TutorialProgress {
+  const campaign = state.campaign;
+  let result = saved ?? { enabled: true, completed: [] };
+  for (const id of TUTORIAL_BASICS) {
+    if (sharedBasics.includes(id)) result = completeTutorialTopic(result, id);
+  }
+  if (campaign === null) return result;
+
+  const dayStart = state.step - state.step % DAY_STEPS;
+  for (const tip of campaign.tips) {
+    if (!isTutorialTopic(tip.id)) continue;
+    const historical = saved === null && existingSave && tip.step < dayStart && tip.id !== 'openOffice';
+    if (tip.read || historical) result = completeTutorialTopic(result, tip.id);
+  }
+  if (existingSave && saved === null && campaign.opening.done) {
+    result = completeTutorialTopic(completeTutorialTopic(result, 'firstOrder'), 'autoDispatchOn');
+    if (campaign.peaks.length > 0) result = completeTutorialTopic(result, 'clock');
+  }
+  if (campaign.districts[1]?.open === true) result = completeTutorialTopic(result, 'openOffice');
+  if (state.config.city === 'waterTown' && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
+    result = completeTutorialTopic(result, 'waterTown');
+  }
+  return result;
+}
+
+function clockReady(state: SimState): boolean {
+  const campaign = state.campaign;
+  if (campaign?.opening.done !== true) return false;
+  if (campaign.peaks.length > 0) return true;
+  const opening = campaign.opening.orders;
+  return state.orders.some((order) => order.tAssign >= 0 && !opening.includes(order.id));
+}
+
+export function createTutorialView(
+  state: SimState,
+  progress: TutorialProgress,
+  focusedTopic: TutorialTopicId | null = null,
+  available: readonly TutorialTopicId[] = [],
+): TutorialView {
+  const city = state.config.city;
+  const completed = new Set(progress.completed);
+  const tagged = new Set<TutorialTopicId>(available);
+  tagged.add('maps');
+  if (city === 'waterTown') tagged.add('waterTown');
+  if (clockReady(state)) tagged.add('clock');
+  for (const tip of state.campaign?.tips ?? []) {
+    if (isTutorialTopic(tip.id)) tagged.add(tip.id);
+  }
+
+  const notes = unreadTips(state);
+  const businessNotes = notes.filter((tip) => tip.business !== undefined || !isTutorialTopic(tip.id));
+  const firstNotice = businessNotes[0];
+  // 打开其他功能时先说明当前面板。业务通知留在队列里，回到地图或业务面板再继续显示。
+  const panelLesson = progress.enabled && focusedTopic !== null && tagged.has(focusedTopic) && !completed.has(focusedTopic) &&
+    (focusedTopic !== 'business' || firstNotice === undefined) ? focusedTopic : null;
+  const notice = firstNotice === undefined || panelLesson !== null ? null : {
+    id: firstNotice.id,
+    text: tipText(firstNotice, city),
+    step: firstNotice.step,
+    queued: businessNotes.length - 1,
+  };
+
+  let coach: TutorialView['coach'] = null;
+  if (progress.enabled && notice === null) {
+    const firstTip = notes.find((tip) => {
+      if (!isTutorialTopic(tip.id) || completed.has(tip.id)) return false;
+      if (tip.id === 'firstOrder') return state.campaign?.opening.done === false;
+      if (tip.id === 'openOffice') return state.campaign?.districts[1]?.open === false;
+      return state.step - tip.step < DAY_STEPS;
+    });
+    if (panelLesson !== null) {
+      coach = { id: panelLesson, text: STR.tutorial.topics[panelLesson].body };
+    } else if (firstTip !== undefined && isTutorialTopic(firstTip.id)) {
+      coach = { id: firstTip.id, text: tipText(firstTip, city), ...(firstTip.station === null ? {} : { station: firstTip.station }) };
+    } else if (tagged.has('waterTown') && !completed.has('waterTown')) {
+      coach = { id: 'waterTown', text: STR.tutorial.topics.waterTown.body };
+    } else if (tagged.has('clock') && !completed.has('clock')) {
+      coach = { id: 'clock', text: STR.tutorial.topics.clock.body };
+    }
+  }
+
+  const topics = GUIDE_ORDER.filter((id) => {
+    if (id === 'waterTown') return city === 'waterTown';
+    return !(CONTEXTUAL_TOPICS as readonly string[]).includes(id) || tagged.has(id) || completed.has(id);
+  }).map((id) => ({ id, status: completed.has(id) ? 'done' : tagged.has(id) ? 'ready' : 'locked' } as const));
+
+  return { enabled: progress.enabled, coach, notice, topics };
+}

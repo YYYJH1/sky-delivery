@@ -2,18 +2,20 @@
 import { mapForCity, startingMapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { SOUTH_MARKET_LOCAL_BONUS } from '../../content/districts_v1.ts';
+import { ORIGINAL_MAP } from '../../content/map_v1.ts';
 import { CONTENT_VERSION } from '../../content/version.ts';
 import { detExp, detLn } from '../detmath.ts';
 import { Hasher } from '../hash.ts';
 import type { Building, Merchant, SimState, World } from '../types.ts';
-import { DISTANCE_SCALE, DISTRICT_SOUTH_MARKET, HEAT_EXPONENT, SAME_DISTRICT_BONUS, dist } from '../world.ts';
+import { DISTANCE_SCALE, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, HEAT_EXPONENT, SAME_DISTRICT_BONUS, dist } from '../world.ts';
+import { EAST_STATION_REVEAL_STAR } from './east-station.ts';
 
 /**
  * 地图 v1 的 World：28 家店、42 栋楼、三个片区的范围。店的热度权重与沙盒相同，按热度名次算。
  * 抽店的累计权重随开张的店变化，放在 state.campaign.cumWeights 里，所以这里的 cumWeights 是空的。
  */
-export function buildCampaignWorld(city?: CityId, expanded = false): World {
-  const map = expanded ? mapForCity(city) : startingMapForCity(city);
+export function buildCampaignWorld(city?: CityId, expanded: boolean | 'eastStation' = false): World {
+  const map = city === 'waterTown' || !expanded ? startingMapForCity(city) : expanded === true ? ORIGINAL_MAP : mapForCity(city);
   const merchants: Merchant[] = map.shops.map((s) => ({
     x: s.x,
     y: s.y,
@@ -47,17 +49,42 @@ export function southMarketShown(state: SimState): boolean {
   return state.config.city !== 'waterTown' && state.campaign?.ending != null && state.campaign.districts[DISTRICT_SOUTH_MARKET] !== undefined;
 }
 
+export function eastStationShown(state: SimState): boolean {
+  return state.config.city !== 'waterTown' && state.campaign?.districts[DISTRICT_EAST_STATION] !== undefined;
+}
+
+export function eastStationCanReveal(state: SimState): boolean {
+  const campaign = state.campaign;
+  const south = campaign?.districts[DISTRICT_SOUTH_MARKET];
+  if (state.config.city === 'waterTown' || campaign?.ending == null || south?.open !== true || eastStationShown(state)) return false;
+  return south.star >= EAST_STATION_REVEAL_STAR ||
+    campaign.days.some((day) => day.districts.some(({ district, star, fromStar }) =>
+      district === DISTRICT_SOUTH_MARKET && Math.max(star, fromStar) >= EAST_STATION_REVEAL_STAR));
+}
+
 /** 结局后扩展原地图，旧店、楼、屋顶和订单依然使用原来的编号。 */
 export function expandSouthMarket(state: SimState): boolean {
   const campaign = state.campaign;
   if (campaign?.ending == null || state.config.city === 'waterTown' || southMarketShown(state)) return false;
-  state.world = buildCampaignWorld(state.config.city, true);
+  appendDistrict(state, true, ORIGINAL_MAP.roofs.length);
+  return true;
+}
+
+/** 南岸达到三星后，只向原有地图与存档索引的末尾追加东站。 */
+export function expandEastStation(state: SimState): boolean {
+  if (!eastStationCanReveal(state)) return false;
+  appendDistrict(state, 'eastStation', mapForCity(state.config.city).roofs.length);
+  return true;
+}
+
+function appendDistrict(state: SimState, stage: true | 'eastStation', roofCount: number): void {
+  const campaign = state.campaign!;
+  state.world = buildCampaignWorld(state.config.city, stage);
   campaign.districts.push({ open: false, star: 1 });
   campaign.rating.push({ misses: 0, noUpgrade: 0 });
-  campaign.roofStation.push(...Array.from({ length: mapForCity(state.config.city).roofs.length - campaign.roofStation.length }, () => -1));
+  campaign.roofStation.push(...Array.from({ length: roofCount - campaign.roofStation.length }, () => -1));
   campaign.contentVersion = CONTENT_VERSION;
   refreshShops(state);
-  return true;
 }
 
 function digestCampaignWorld(world: World, version: number, city?: CityId): string {
@@ -102,7 +129,8 @@ export function refreshShops(state: SimState): void {
     let total = 0;
     const localBonus = b.district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_LOCAL_BONUS : SAME_DISTRICT_BONUS;
     return merchants.map((s, i) => {
-      if (campaign.shopOpen[i]) {
+      // 东站的日常单走本地商户，原四区沿用自己的店铺抽取范围。
+      if (campaign.shopOpen[i] && (s.district === DISTRICT_EAST_STATION) === (b.district === DISTRICT_EAST_STATION)) {
         const bonus = s.district === b.district ? localBonus : 1;
         total += s.weight * detExp(-dist(s.x, s.y, b.x, b.y) / DISTANCE_SCALE) * bonus;
       }

@@ -1,0 +1,132 @@
+.tutorial-guide-corner {
+  padding-top: 100px;
+}
+
+.tutorial-guide {
+  width: 640px;
+  background: var(--paper);
+  overflow: visible;
+}
+
+.tutorial-guide-content {
+  max-height: calc(max(100vh, 720px) / var(--s) - 181px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 22px 16px;
+}
+
+.tutorial-guide-controls {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+  font-size: 17px;
+}
+
+.tutorial-guide-controls p {
+  margin: 0;
+}
+
+.tutorial-guide-controls .business-action {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.tutorial-guide-topics {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.tutorial-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tutorial-topic-button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font: 18px/1.4 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tutorial-topic-button:is(:hover, [aria-pressed="true"]) {
+  border-color: var(--faint);
+  background: var(--ticket);
+}
+
+.tutorial-topic-button[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.tutorial-topic-button small {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.tutorial-guide-detail {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  border: 1px solid var(--faint);
+  background: var(--ticket);
+  padding: 10px 12px;
+  font-size: 19px;
+}
+
+.tutorial-guide-detail h3 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.tutorial-guide-detail p {
+  margin: 6px 0 0;
+}
+
+.tutorial-guide-detail .tutorial-unlock {
+  padding-top: 6px;
+  border-top: 1px solid var(--faint);
+  font-size: 16px;
+}
+
+.tip.tutorial-coach {
+  cursor: default;
+}
+
+.coach-target {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  box-shadow: 0 0 0 2px var(--paper);
+  pointer-events: none;
+}
+
+.tutorial-coach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 5px;
+  font: 16px/1.35 var(--font);
+}
+
+.tutorial-coach-actions .business-action {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.tutorial-coach-actions [data-part="coach-acknowledge"] {
+  color: var(--paper);
+  background: var(--ink);
+}

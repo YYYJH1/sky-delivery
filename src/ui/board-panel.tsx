@@ -1,4 +1,4 @@
-// 调度台（右侧白板）的部件：收起时是标题、一行小字和当前选中的卡名，展开后是三栏的卡、两套策略的页签、底部的小票条。
+// 调度台的白板。经营时从菜单和高峰小结打开，挑战时还会在右侧显示收起状态。
 // 布局：每栏的磁贴排成两列，说明在磁贴下面，页签和标题在同一行。
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 // 样式：白板白，铝框灰的边，圆角 6，标题和栏目名是手写体。磁贴圆角 3，选中的蓝黑实心配纸白手写字，没选中的白底细边，没开放的虚线边。
@@ -110,11 +110,27 @@ function BoardTicket({ text }: { text: string }) {
   );
 }
 
-export function BoardPanel({ d }: { d: UiData }) {
+function PeakTabs({ tabs }: { tabs: BoardView['tabs'] }) {
+  if (tabs === null) return null;
+  return (
+    <div class="board-tabs" data-part="board-tabs">
+      {tabs.map((tab) => (
+        <button key={tab.peak} type="button" class={tab.on ? 'word on' : 'word'} data-part={`board-tab-${tab.peak}`}
+          aria-pressed={tab.on} onClick={() => actions.clickBoardTab(tab.peak)}>
+          {tab.name}
+          {tab.on ? <MarkCircle seed={90} /> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function BoardPanel({ d, career }: { d: UiData; career: boolean }) {
   const board = d.board;
   if (board === null) return null;
   // 收起用按钮，展开用容器。换外壳时让纸面的尺寸监听接到新元素上。
   if (!boardOpen.value) {
+    if (career) return null;
     return (
       <div class="corner rm">
         <Sheet key="collapsed" button kind="board" seed={41} class="block board collapsed" part="board" attrs={{ 'data-state': 'collapsed', 'aria-expanded': 'false' }} onClick={actions.clickBoard}>
@@ -138,21 +154,17 @@ export function BoardPanel({ d }: { d: UiData }) {
     <div class="corner rm open">
       <Sheet key="expanded" kind="board" seed={41} class="block board expanded" part="board" attrs={{ 'data-state': 'expanded' }}>
         <div class="board-head">
-          <div class="board-title clickable" data-part="board-title" onClick={() => actions.clickBoard()}>
-            {board.title}
-          </div>
-          {board.tabs === null ? null : (
-            <div class="board-tabs" data-part="board-tabs">
-              {board.tabs.map((tab) => (
-                <span key={tab.peak} class={tab.on ? 'word on' : 'word'} data-part={`board-tab-${tab.peak}`} onClick={() => actions.clickBoardTab(tab.peak)}>
-                  {tab.name}
-                  {tab.on ? <MarkCircle seed={90} /> : null}
-                </span>
-              ))}
-            </div>
+          {career ? <strong class="board-title" data-part="board-title">{STR.dispatchPlan.manualTab}</strong> : (
+            <button type="button" class="board-title clickable" data-part="board-title" aria-expanded="true" onClick={actions.clickBoard}>
+              {board.title}
+            </button>
           )}
+          {career ? null : <PeakTabs tabs={board.tabs} />}
+          {career && d.dispatcher !== null ? <button type="button" class="business-action" data-part="board-dispatcher"
+            onClick={() => actions.openDispatchSettings('plan')}>{STR.dispatchPlan.planTab}</button> : null}
           <PanelClose inline part="board-close" onClose={actions.clickBoard} />
         </div>
+        {career ? <PeakTabs tabs={board.tabs} /> : null}
         {board.columns.map((column, index) => (
           <Column key={column.key} column={column} board={board} index={index} info={d.forecast} />
         ))}

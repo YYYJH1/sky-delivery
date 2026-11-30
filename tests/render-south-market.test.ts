@@ -41,7 +41,7 @@ describe('南岸街市地图', () => {
 
     const water = mapLayoutFor(WATER_TOWN_MAP);
     expect(water.districts).toHaveLength(3);
-    expect(generateMapCity(WATER_TOWN_MAP, water.region).appendedDistrict).toBeUndefined();
+    expect(generateMapCity(WATER_TOWN_MAP, water.region).appendedDistricts).toBeUndefined();
   });
 
   it.each([[1280, 720], [1920, 1080]])('在 %s×%s 保留开区前视野，能单看街市再返回全城', (width, height) => {

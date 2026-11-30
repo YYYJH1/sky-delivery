@@ -43,7 +43,9 @@ function deadlineKeys(ctx: DispatchContext, orders: readonly Order[]): { group: 
     const fly = ctx.flyTime[k] as number;
     if (fly < Infinity) {
       const pickStart = Math.max(nowSeconds + fly, o.prepDone * DT);
-      const s = o.tOrder * DT + orderPromiseSteps(o) * DT - (pickStart + pickSeconds + o.dMB / speed + dropSeconds);
+      const timed = ctx.deliveryStep?.[k];
+      const delivered = timed === undefined ? pickStart + pickSeconds + o.dMB / speed + dropSeconds : timed * DT;
+      const s = o.tOrder * DT + orderPromiseSteps(o) * DT - delivered;
       group.push(s >= 0 ? 0 : 1);
       slack.push(s >= 0 ? s : 0);
     } else {

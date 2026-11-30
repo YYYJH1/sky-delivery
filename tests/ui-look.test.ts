@@ -65,11 +65,10 @@ describe('便签对应的目标', () => {
     expect(tipTarget('firstOrder')).toEqual({ kind: 'order', urgent: false });
     expect(tipTarget('autoDispatchOn')).toEqual({ kind: 'order', urgent: false });
     expect(tipTarget('firstRedOrder')).toEqual({ kind: 'order', urgent: true });
-    expect(tipTarget('boardReady')).toEqual({ kind: 'part', part: 'board' });
-    expect(tipTarget('canAddBay')).toEqual({ kind: 'part', part: 'tag-bay' });
-    expect(tipTarget('gateBusy')).toEqual({ kind: 'part', part: 'tag-upgrades' });
-    // 数据员的便签说点「推演」，入口在改装单里，贴在改装的价签旁边
-    expect(tipTarget('dataClerk')).toEqual({ kind: 'part', part: 'tag-upgrades' });
+    expect(tipTarget('boardReady')).toEqual({ kind: 'part', part: 'menu' });
+    expect(tipTarget('canAddBay')).toEqual({ kind: 'station' });
+    expect(tipTarget('gateBusy')).toEqual({ kind: 'station' });
+    expect(tipTarget('dataClerk')).toEqual({ kind: 'part', part: 'service-score' });
     expect(tipTarget('openOffice')).toEqual({ kind: 'part', part: 'open-tag-1' });
     for (const id of TIP_IDS.filter((tip) => tip.startsWith('business'))) {
       expect(tipTarget(id)).toEqual({ kind: 'part', part: 'tag-business' });

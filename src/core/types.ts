@@ -20,6 +20,15 @@ export interface RuleSet {
 
 export type RuleColumn = keyof RuleSet;
 
+export interface FlightRestriction {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface SimConfig {
   scenario: ScenarioId;
   layout: LayoutId;
@@ -37,6 +46,7 @@ export interface SimConfig {
   orderEndStep: number | null; // 这一步及之后不再产生订单，null 表示一直产生
   mode: GameMode; // 经营模式用地图 v1 和内容表，场景、布局、地图种子、飞机数、来单率、起降间隔都不起作用
   city?: CityId; // 缺省为原城，水乡有独立地图和经营规则
+  flightRestriction?: FlightRestriction;
   returnRule: ReturnRule; // 开局的飞完回哪的规则，经营模式里买了就近降落或切换开关之后，现在的规则在 state.returnRule 里
   keepHistory: boolean; // 保留全部历史：为 true 时，已经结束的订单和统计里按秒记的旧数据都不从状态里移出，要读全部订单的工具和测试用
 }
@@ -767,8 +777,8 @@ export interface SouthMarketFair {
   result: { onTime: number; total: number; bonus: number } | null;
 }
 
-export type DistrictActivityDistrict = 0 | 1 | 2;
-export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated';
+export type DistrictActivityDistrict = 0 | 1 | 2 | 4;
+export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated' | 'trainShared' | 'trainStaged';
 
 export interface DistrictActivityCrew {
   station: number;
@@ -838,7 +848,7 @@ export interface SimState {
   config: SimConfig;
   world: World;
   step: number;
-  rng: { orders: RngState; dispatch: RngState; business: RngState };
+  rng: { orders: RngState; dispatch: RngState; business: RngState; eastStation?: RngState };
   rules: RuleSet;
   capacity: number; // 载量（份）。沙盒取配置的值，经营模式里购买货箱改装后改变
   equipment: FleetEquipment;

@@ -14,19 +14,21 @@ import {
   PREP_MIN_SECONDS,
   STEPS_PER_SECOND,
 } from '../constants.ts';
-import { nextFloat, nextRange, poisson } from '../rng.ts';
+import { createEastStationRng, nextFloat, nextRange, poisson } from '../rng.ts';
+import type { RngState } from '../rng.ts';
 import { curveSteps } from '../systems/curve.ts';
 import { addOrder, orderById, searchCumulative } from '../systems/orders.ts';
 import { peakAt, peakId } from '../systems/schedule.ts';
 import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
-import { DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_OFFICE } from '../world.ts';
+import { EAST_STATION_RATE } from './east-station.ts';
 import { currentOpeningMultiplier } from './opening.ts';
 import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
 
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
-const DISTRICT_CURVES: readonly (readonly number[])[] = DISTRICT_RATES_V1.map((d) => curveSteps(d.curveSeconds, d.curveRate));
+const ORIGINAL_DISTRICT_RATES = [...DISTRICT_RATES_V1, SOUTH_MARKET_RATE, EAST_STATION_RATE];
+const DISTRICT_CURVES = ORIGINAL_DISTRICT_RATES.map((d) => curveSteps(d.curveSeconds, d.curveRate));
 const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARKET_RATE.curveRate);
-const SOUTH_MARKET_CURVE = curveSteps(SOUTH_MARKET_RATE.curveSeconds, SOUTH_MARKET_RATE.curveRate);
 
 /**
  * 一个片区在某一步的来单率（每步的期望来单数）：基础来单率 / 60 × 曲线 × 星级倍数 × 开业期倍数 × 每步秒数。
@@ -34,9 +36,8 @@ const SOUTH_MARKET_CURVE = curveSteps(SOUTH_MARKET_RATE.curveSeconds, SOUTH_MARK
  */
 export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId): number {
   const market = city === 'waterTown' && district === DISTRICT_OFFICE;
-  const south = district === DISTRICT_SOUTH_MARKET;
-  const rate = market ? WATER_MARKET_RATE.baseRate : south ? SOUTH_MARKET_RATE.baseRate : DISTRICT_RATES_V1[district]!.baseRate;
-  const curve = (market ? WATER_MARKET_CURVE : south ? SOUTH_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
+  const rate = (market ? WATER_MARKET_RATE : ORIGINAL_DISTRICT_RATES[district]!).baseRate;
+  const curve = (market ? WATER_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
   const multiplier = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1] as number;
   return ((rate / 60) * curve * multiplier * opening) * DT;
 }
@@ -53,8 +54,7 @@ function openingResolved(state: SimState, campaign: CampaignState): boolean {
 }
 
 /** 在开通的片区里抽一张随机订单：楼在片区里等概率，店在全部已开张的店里按权重抽。 */
-function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null): void {
-  const rng = state.rng.orders;
+function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null, rng: RngState): void {
   const uBuilding = nextFloat(rng);
   const uMerchant = nextFloat(rng);
   const prepSeconds = nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
@@ -73,7 +73,7 @@ function generateOrder(state: SimState, campaign: CampaignState, district: numbe
   addOrder(state, spec);
   if (event?.kind === 'festival' && event.shop === merchant) {
     for (let i = 0; i < BUSINESS_EXPANSION_V1.festivalExtraOrders; i++) {
-      const prep = nextRange(state.rng.business, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
+      const prep = nextRange(district === DISTRICT_EAST_STATION ? rng : state.rng.business, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
       addOrder(state, { ...spec, prepSteps: Math.round(prep * STEPS_PER_SECOND) });
     }
   }
@@ -112,7 +112,8 @@ export function campaignArrivals(state: SimState): void {
   campaign.districts.forEach((district, k) => {
     if (!district.open) return;
     const demand = districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city);
-    const n = poisson(state.rng.orders, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
-    for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event);
+    const rng = k === DISTRICT_EAST_STATION ? (state.rng.eastStation ??= createEastStationRng(config.seed)) : state.rng.orders;
+    const n = poisson(rng, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
+    for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event, rng);
   });
 }

@@ -9,6 +9,8 @@ export interface DispatchContext {
   pendingIds: readonly number[];
   /** 每张待派订单的最短飞到店用时（秒）。没有被允许且电量够的可用飞机时为 Infinity */
   flyTime: readonly number[];
+  /** On timed airspace, the earliest predicted delivery tick includes the legal route. */
+  deliveryStep?: readonly number[];
   /** 每张待派订单的整趟最短用时（秒）：站到店、店到楼、楼回站。没有可行飞机时为 Infinity */
   tripTime(): readonly number[];
 }

@@ -1,11 +1,11 @@
 import { SHOPS, districtName, fmt, stationNumeral, STR } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import {
-  GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
+  DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
   activeWeekSupport, dayOf, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus,
-  operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan,
+  operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
@@ -18,11 +18,16 @@ export function operatingWeekView(state: SimState) {
   if (!operatingWeekAvailable(state)) return null;
   const week = state.campaign?.operatingWeek;
   const day = dayOf(state.step);
+  const includesEast = week === undefined ? state.campaign?.districts[DISTRICT_EAST_STATION]?.open === true
+    : week.districts?.includes(DISTRICT_EAST_STATION) === true;
+  const sampleSizes = { target: OPERATING_WEEK_TARGET_MIN_ORDERS, other: OPERATING_WEEK_OTHER_MIN_ORDERS };
   const rules = {
     days: OPERATING_WEEK_DAYS,
     startToday: operatingWeekStartDay(state) === day,
     goals: fmt(TEXT.goals, { days: OPERATING_WEEK_REQUIRED_DAYS, target: OPERATING_WEEK_TARGET_RATE, other: OPERATING_WEEK_OTHER_RATE }),
-    samples: fmt(TEXT.samples, { target: OPERATING_WEEK_TARGET_MIN_ORDERS, other: OPERATING_WEEK_OTHER_MIN_ORDERS }),
+    samples: includesEast
+      ? fmt(TEXT.samplesEast, { ...sampleSizes, east: operatingWeekTargetMinOrders(DISTRICT_EAST_STATION) })
+      : fmt(TEXT.samples, sampleSizes),
   };
   if (week === undefined) return { ...rules, week: null };
 

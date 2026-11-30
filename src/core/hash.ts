@@ -109,6 +109,7 @@ function hashConfig(h: Hasher, c: SimConfig): void {
   h.str(c.returnRule);
   h.bool(c.keepHistory); // 存档格式 5 加的字段
   if (c.city !== undefined && c.city !== 'original') h.str(c.city);
+  if (c.flightRestriction !== undefined) h.value(c.flightRestriction);
 }
 
 function hashStation(h: Hasher, s: Station): void {
@@ -296,6 +297,10 @@ export function hashState(state: SimState): string {
     h.num(r.b);
     h.num(r.c);
     h.num(r.d);
+  }
+  if (state.rng.eastStation !== undefined) {
+    h.str('eastStation');
+    h.value(state.rng.eastStation);
   }
   h.num(state.stations.length);
   for (const s of state.stations) hashStation(h, s);

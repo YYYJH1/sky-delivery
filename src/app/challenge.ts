@@ -1,10 +1,10 @@
 import {
-  DAY_STEPS, EVENING_WINDOW, GROUP_MEAL_LINE, OrderStatus, STEP_PHASES, addOrder, applyCommand, applyDispatcher,
+  DAY_STEPS, EVENING_WINDOW, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, STEP_PHASES, addOrder, applyCommand, applyDispatcher,
   createState, fleetOf, landingPadCount, mapForCity, orderPromiseSteps, peakWindow, refreshShops, summaryStep, switchRuleSet,
   unlock, windowStats,
 } from '../core/index.ts';
 import type { Command, CommandResult, DispatchPlan, SimState } from '../core/index.ts';
-import { DOUBLE_PEAK_TRAFFIC, MEAL_RUSH_TRAFFIC, RAIN_SHIFT_TRAFFIC, WATER_MARKET_TRAFFIC } from './challenge-traffic.ts';
+import { DOUBLE_PEAK_TRAFFIC, MEAL_RUSH_TRAFFIC, PLAZA_RELAY_TRAFFIC, RAIN_SHIFT_TRAFFIC, WATER_MARKET_TRAFFIC } from './challenge-traffic.ts';
 import type { ChallengeArrival } from './challenge-traffic.ts';
 
 const DOUBLE_PEAK_DAY = 3;
@@ -68,7 +68,26 @@ export const MEAL_RUSH_CHALLENGE = {
   ],
 } as const;
 
-export const CHALLENGES = [DOUBLE_PEAK_CHALLENGE, WATER_MARKET_CHALLENGE, RAIN_SHIFT_CHALLENGE, MEAL_RUSH_CHALLENGE] as const;
+const PLAZA_RESTRICTION = { x0: 1880, y0: 390, x1: 2160, y1: 600, start: 1750, end: 2050 } as const;
+const PLAZA_RESTRICTED_SCORE = PLAZA_RESTRICTION.end + PROMISE_STEPS;
+const PLAZA_RECOVERY_ARRIVALS_END = 2100;
+const PLAZA_END = PLAZA_RECOVERY_ARRIVALS_END + PROMISE_STEPS + 1;
+
+export const PLAZA_RELAY_CHALLENGE = {
+  id: 'plaza-relay', version: 1, city: 'original', seed: 572,
+  budget: 300, startStep: 1550, previewStep: 1550, endStep: PLAZA_END, stretchTarget: null,
+  airspace: PLAZA_RESTRICTION,
+  goals: [
+    { key: 'plaza-restriction', district: 1, target: 80,
+      orderSpan: { start: PLAZA_RESTRICTION.start, end: PLAZA_RESTRICTION.end },
+      scoreStep: PLAZA_RESTRICTED_SCORE, cutoff: PLAZA_RESTRICTED_SCORE },
+    { key: 'plaza-recovery', district: 1, target: 80,
+      orderSpan: { start: PLAZA_RESTRICTION.end, end: PLAZA_RECOVERY_ARRIVALS_END },
+      scoreStep: PLAZA_END, cutoff: PLAZA_END },
+  ],
+} as const;
+
+export const CHALLENGES = [DOUBLE_PEAK_CHALLENGE, WATER_MARKET_CHALLENGE, RAIN_SHIFT_CHALLENGE, MEAL_RUSH_CHALLENGE, PLAZA_RELAY_CHALLENGE] as const;
 export type ChallengeDefinition = (typeof CHALLENGES)[number];
 export type ChallengeId = ChallengeDefinition['id'];
 export type ChallengePhase = 'setup' | 'running' | 'complete';
@@ -82,6 +101,13 @@ export type MealBatchView = MealBatch & {
   readonly canPrioritize: boolean;
   readonly prioritized: boolean;
 };
+
+export interface ChallengeAirspaceView {
+  readonly area: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+  readonly start: number;
+  readonly end: number;
+  readonly phase: 'upcoming' | 'active' | 'cleared';
+}
 
 export interface DoublePeakScore {
   readonly n: number;
@@ -115,6 +141,7 @@ export interface ChallengeView<Definition extends ChallengeDefinition = Challeng
   readonly stretch: boolean | null;
   readonly triggeredAt: number | null;
   readonly mealBatches: readonly MealBatchView[] | null;
+  readonly airspace: ChallengeAirspaceView | null;
 }
 
 export type DoublePeakView = ChallengeView<typeof DOUBLE_PEAK_CHALLENGE>;
@@ -138,10 +165,14 @@ const TRAFFIC: Readonly<Record<ChallengeId, readonly ChallengeArrival[]>> = {
   'water-market': WATER_MARKET_TRAFFIC,
   'rain-shift': RAIN_SHIFT_TRAFFIC,
   'meal-rush': MEAL_RUSH_TRAFFIC,
+  'plaza-relay': PLAZA_RELAY_TRAFFIC,
 };
 
 function prepareState(definition: ChallengeDefinition): SimState {
-  const state = createState({ mode: 'campaign', city: definition.city, seed: definition.seed, keepHistory: true });
+  const plaza = definition.id === 'plaza-relay';
+  const flightRestriction = plaza ? definition.airspace : undefined;
+  const state = createState({ mode: 'campaign', city: definition.city, seed: definition.seed, keepHistory: true,
+    ...(flightRestriction === undefined ? {} : { flightRestriction }) });
   const campaign = state.campaign;
   if (campaign === null) throw new Error('challenge requires a campaign map');
   const prepare = (command: Command): void => {
@@ -162,15 +193,17 @@ function prepareState(definition: ChallengeDefinition): SimState {
   for (const district of campaign.districts) district.star = stars;
   campaign.business.lines = [];
   for (const roof of market ? [4, 6] : [6, 11]) prepare({ type: 'buildStation', roof });
-  const startingFleet = market ? [4, 4, 6] : [8, 8, 8];
+  const startingFleet = market ? [4, 4, 6] : plaza ? [4, 5, 4] : [8, 8, 8];
   for (const station of state.stations) {
     const target = startingFleet[station.id]!;
     while (station.bays < target) prepare({ type: 'buyBay', station: station.id });
     while (fleetOf(state, station.id) < target) prepare({ type: 'buyDrone', station: station.id });
   }
   if (market) prepare({ type: 'buyBay', station: 0 });
+  if (plaza) prepare({ type: 'buyBay', station: 1 });
   prepare({ type: 'buyDoubleBox' });
   for (const peak of ['noon', 'evening'] as const) prepare({ type: 'setRules', peak, rules: DEFAULT_RULES });
+  if (plaza) campaign.ruleSets = null;
   refreshShops(state);
   state.step = definition.startStep;
   // Isolated challenges may use a dispatcher without changing a career save.
@@ -252,9 +285,10 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
     const stage = definition.id;
     switch (command.type) {
       case 'setRules':
+        return stage === 'plaza-relay' ? command.peak === undefined : stage !== 'water-market';
       case 'setDispatchPlan':
       case 'resumeDispatchPlan':
-        return stage !== 'water-market';
+        return stage !== 'water-market' && stage !== 'plaza-relay';
       case 'buyBay':
       case 'buyDrone':
         return phase === 'setup' && stage !== 'rain-shift';
@@ -327,7 +361,11 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       if (phase === 'running') advance();
     },
     command(command) {
-      return commandAllowed(command) ? applyCommand(state, command) : { ok: false, reason: 'unknownCommand' };
+      if (!commandAllowed(command)) return { ok: false, reason: 'unknownCommand' };
+      const result = applyCommand(state, command);
+      // Campaign unlock checks restore two presets after a purchase. This shift uses a single strategy throughout.
+      if (definition.id === 'plaza-relay') campaign.ruleSets = null;
+      return result;
     },
     commandAllowed,
     prioritizeMealBatch(batchNumber) {
@@ -346,10 +384,15 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
         pending: state.orders.filter((order) => order.line === GROUP_MEAL_LINE && order.tOrder === batch.step &&
           order.status === OrderStatus.Pending).length,
       })) : null;
+      let airspace: ChallengeAirspaceView | null = null;
+      if (definition.id === 'plaza-relay') {
+        const { start, end, ...area } = definition.airspace;
+        airspace = { area, start, end, phase: state.step < start ? 'upcoming' : state.step < end ? 'active' : 'cleared' };
+      }
       return {
         id: definition.id, phase, budget: definition.budget, remainingBudget: definition.budget - campaign.spent,
         stretchTarget, spent: campaign.spent, earned: campaign.income[Math.floor(definition.startStep / DAY_STEPS)] ?? 0,
-        goals, oldStreet, triggeredAt, mealBatches,
+        goals, oldStreet, triggeredAt, mealBatches, airspace,
         passed: complete ? goals.every((goal) => goal.result?.passed === true) : null,
         stretch: complete && stretchTarget !== null
           ? goals.every((goal) => gradeDoublePeakTarget(goal.result!, stretchTarget).passed) : null,

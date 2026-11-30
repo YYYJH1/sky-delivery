@@ -214,7 +214,7 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'tutorial-panel.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
@@ -235,7 +235,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['main.tsx', 'components.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
+  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];

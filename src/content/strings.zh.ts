@@ -83,8 +83,8 @@ export function fmt<S extends string>(template: S, ...args: FmtArgs<S>): string 
 // ---- 名称：片区、高峰、站 ----
 
 /** 各片区的名称，下标是核心里的片区序号。 */
-export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市'] as const;
-export type DistrictIndex = 0 | 1 | 2 | 3;
+export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市', '东站街区'] as const;
+export type DistrictIndex = 0 | 1 | 2 | 3 | 4;
 
 export function districtName(index: DistrictIndex, city?: CityId): string {
   if (index === 1 && city === 'waterTown') return STR.city.waterMarket;
@@ -163,6 +163,32 @@ export const STR = {
     marketRoundtrip: '渡口集市达到三星后解锁',
     marketTea: '渡口集市达到二星后开放',
   },
+  mapPicker: {
+    title: '地图',
+    citiesTab: '城市经营',
+    active: '当前经营',
+    locked: '未解锁',
+    newCity: '尚未开始',
+    saved: '已有存档',
+    reading: '正在读取进度',
+    day: '第 {day} 天',
+    unlock: '完成原城经营后开放',
+    start: '开始经营',
+    resume: '继续经营',
+    startChallenge: '进入挑战',
+    replayChallenge: '再玩一班',
+    cities: {
+      original: '沿老街、写字楼和大学城逐区开站，分配午晚高峰的运力。',
+      waterTown: '沿河选站，屋顶停机位较少。渡口集市的订单在午后集中。',
+    },
+    scenarios: {
+      'double-peak': '在两场高峰间调配运力',
+      'water-market': '为午后的渡口集市选起降点',
+      'rain-shift': '设置晚班调度预案，消化雨中积压',
+      'meal-rush': '给两批团餐选一批安排专班',
+      'plaza-relay': '写字楼广场定时限飞，安排绕飞和解禁后的机队',
+    },
+  },
   southMarket: {
     brief: '南边还有一片街市。开通后午后订单会变多，晚饭前后最忙。',
     preview: '午后开始忙起来，晚饭前后最忙。街市订单优先从本区店铺取餐。',
@@ -189,12 +215,23 @@ export const STR = {
     availableAgain: '最早第 {day} 天再出餐。',
     order: '赶集活动订单',
   },
+  eastStation: {
+    preview: '站前取货集中，站后送货分散。开通后可接两班列车的接驳订单。',
+    chooseRoof: '查看东站屋顶',
+    trainCrewNeeded: '在东站建站并至少配一架无人机，即可从站前备机。',
+    trainTimetable: '到站时刻 {times} · 每班 {count} 单',
+    nextTrain: '下一班 {time} 到站 · {count} 单',
+    reserve: '预约站前备机',
+    crewPlan: '{station}号站提前留出 {count} 架接驳机',
+    crewResult: '站前备机准时送达 {onTime} 单',
+  },
   districtMap: {
     guides: [
       '小店和院门分散在巷子里。先用中心站跑短程。同一家店有两单时可以合并送。',
       '写字楼区隔河，午饭前后的订单最密。先在本区配机，再根据起降口的排队情况补运力。',
       '宿舍沿校园东西分布。晚高峰先留足本地运力，西侧宿舍飞得远时可补一个起降点。',
       '摊位沿街分布，午后逐渐忙起来。先用南岸站跑近单，傍晚再从外区调机支援。',
+      '沿铁路找站台。站前小屋顶靠近取货点，站后大屋顶可多停几架，方便兼顾南侧住户。',
     ],
   },
   districtActivities: {
@@ -214,6 +251,10 @@ export const STR = {
       title: '社团接力',
       help: '社团物资分三批送。林晓可从一座站抽调无人机，活动期间只接社团单。就近出机更容易赶上。',
     },
+    eastStationRelay: {
+      title: '列车接驳',
+      help: '每班到站后同时发单。可按当前规则派单，也可让林晓提前留出东站本地机，两班之间照常送单。',
+    },
     modes: {
       singleShop: '一店集配',
       twoShops: '两店分单',
@@ -221,6 +262,8 @@ export const STR = {
       split: '分批出餐',
       shared: '使用日常运力',
       dedicated: '安排社团专班',
+      trainShared: '用日常机队接驳',
+      trainStaged: '东站提前备机',
     },
     timing: '{mode} · {times}',
     timeJoin: '、',
@@ -241,6 +284,8 @@ export const STR = {
   },
   dispatchPlan: {
     title: '分时调度',
+    manualTab: '当前派单',
+    planTab: '分时预案',
     role: '调度员',
     name: '程青',
     current: '当前生效策略',
@@ -278,6 +323,7 @@ export const STR = {
     intro: '保留现有机队，连续经营七天。每天轮到一个片区迎接更多高峰订单。',
     goals: '七天内至少 {days} 天达标。重点片区准时率至少 {target}%，其余片区合计至少 {other}%。',
     samples: '分别至少有 {target} 单和 {other} 单才计入达标。',
+    samplesEast: '重点片区至少 {target} 单，东站至少 {east} 单。其余片区合计至少 {other} 单。',
     start: '开始下一周',
     startFirst: '开始本周',
     queue: '安排明天开班',
@@ -340,6 +386,10 @@ export const STR = {
         title: '团餐交接',
         help: '值班时可在下单前为其中一批团餐安排专班，优先派送该批订单。',
       },
+      'plaza-relay': {
+        title: '广场接驳',
+        help: '限飞时，经过广场的航线会自动绕行。解禁后订单集中，可先调整派单或给写字楼站增配。',
+      },
     },
     goals: {
       'office-noon': '午高峰　写字楼区',
@@ -350,6 +400,8 @@ export const STR = {
       'city-after-rain': '雨停后全城',
       'meal-contract': '团餐',
       'meal-ordinary': '普通订单',
+      'plaza-restriction': '限飞期间订单',
+      'plaza-recovery': '解禁后订单',
     },
     fleet: '{stations} 个站点，{drones} 架无人机',
     budget: '准备预算 ¥{amount}',
@@ -393,6 +445,17 @@ export const STR = {
     mealChoice: '团餐专班安排给第 {batchNumber} 批',
     mealUnused: '本班未安排团餐专班',
     mealPriorityUnavailable: '请在纸条标出的时段内安排专班，每班限一次。',
+    airspace: {
+      label: '广场限飞',
+      range: '{start} 至 {end}',
+      upcoming: '即将限飞',
+      active: '正在限飞',
+      cleared: '已解禁',
+      focus: '查看限飞范围',
+      overview: '返回全图',
+      plan: '打开调度台',
+      officeStation: '查看写字楼站',
+    },
   },
   service: {
     button: '服务成绩 {count} 单',
@@ -503,7 +566,7 @@ export const STR = {
     // 订单悬停
     orderHover: '{building}　{dish}　已等待 {seconds} 秒',
     // 菜单
-    menu: { resume: '继续', exportSave: '导出存档', importSave: '导入存档', importHint: '在此粘贴导出码', soundOn: '声音：开', soundOff: '声音：关', quit: '保存并暂停' },
+    menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', exportSave: '导出存档', importSave: '导入存档', importHint: '在此粘贴导出码', soundOn: '声音：开', soundOff: '声音：关', quit: '保存并暂停' },
     // 候选屋顶，选择建站时
     roof: {
       size: { small: '小', medium: '中', large: '大' },
@@ -566,6 +629,8 @@ export const STR = {
     // 推演单上准时订单的平均值保留一位小数，收入取整数。平均值的绝对值小于 0.05 单或 0.5 元时写持平
     forecast: {
       button: '推演',
+      showOptions: '显示推演按钮',
+      hideOptions: '隐藏推演按钮',
       reopen: '查看最近推演',
       charges: '推演次数 {count}/{max}',
       running: '推演中',
@@ -943,6 +1008,38 @@ export const STR = {
   },
 
   /** 引导便签。注释是出现的时机。 */
+  tutorial: {
+    title: '新手指南',
+    intro: '按经营进度查看操作。随时可以回来查阅。',
+    show: '开启自动提示',
+    hide: '关闭自动提示',
+    skip: '跳过本条',
+    acknowledge: '知道了',
+    open: '查看说明',
+    sectionClosed: '开放条件',
+    ready: '可以使用',
+    done: '已了解',
+    locked: '尚未开放',
+    topics: {
+      firstOrder: { title: '派出第一架无人机', body: '点地图上的订单小票，派一架无人机去取餐。送达后收入记在左上角。', when: '第一张订单出现' },
+      autoDispatchOn: { title: '自动派单', body: '开局的订单送完后，空闲无人机会自动接单。', when: '开局的订单全部送达' },
+      firstRedOrder: { title: '给待派单提优先级', body: '标红的小票等得较久。想让哪张待派单先送，就点那张小票。', when: '自动派单后出现等待较久的订单' },
+      boardReady: { title: '调整派单', body: '从菜单打开「调度设置」，可调整派单先后、合单和跨站协同。需要检查一场高峰时，也可从高峰小结打开。', when: '调度设置开放后' },
+      canAddBay: { title: '为本站添置无人机', body: '点屋顶上的站点查看空位和报价。有空位就能添置无人机，满了可以先加停机位。', when: '日结后余额达到购置门槛' },
+      dataClerk: { title: '比较两种方案', body: '在「配送数据」点「显示推演按钮」，再选择要比较的改装、业务或派单方案。', when: '数据员到岗后' },
+      gateBusy: { title: '处理起降排队', body: '点提示中的站点查看起降等待。本站起降排队较长时，可查看升级起降口的价格。', when: '本站某场高峰出现较长的起降等待' },
+      openOffice: { title: '开通新片区', body: '点地图上的片区价签，先看开放日期、建站和配机的预算。', when: '地图上出现可筹备的片区' },
+      waterTown: { title: '在水乡选站', body: '水乡屋顶停机位较少。先看渡口下午的订单时段，再选能兼顾取餐距离和停机位的屋顶。', when: '从地图进入水乡' },
+      clock: { title: '暂停和倍速', body: '用右上角的暂停键留时间看地图。准备好后可用 1×、2× 或 3× 继续。', when: '开始自动派单后提示' },
+      buildPad: { title: '选择起降点', body: '点「新建起降点」看屋顶容量、价格和到店位置。起降点适合给附近的店加一点本地运力。', when: '取得起降点名额' },
+      procurement: { title: '安排采购', body: '在「采购」里给各站设目标机数和停机位，再给新片区留出预算。', when: '采购员可以招聘' },
+      dispatchPlan: { title: '设置分时预案', body: '调度员到岗后，可以为不同时段保存派单策略。手动改策略会覆盖当前时段，之后按预案继续。', when: '调度设置中出现「分时预案」' },
+      operatingWeek: { title: '开始经营周', body: '在经营周纸条上看每日重点片区。选择跨区支援的站点，有团餐时也可安排分批。', when: '原城完成首次经营目标后' },
+      business: { title: '查看试单与签约', body: '点「业务」查看试单时间和结果。试单达标后用签约按钮确认，具体生效日期写在业务纸条上。', when: '有可接的试单或合同时' },
+      maps: { title: '地图、挑战与存档', body: '在菜单的「地图」切换城市或选择挑战。城市各用自己的存档，挑战结束可回到出发城市。菜单里也可保存、导出存档和切换声音。', when: '菜单随时可以打开' },
+      activities: { title: '预约片区活动', body: '从片区纸条打开活动，先看开始时刻、订单量和当前高峰，再决定是否预约。', when: '片区开放活动预约后' },
+    },
+  },
   tips: {
     // 开局第一张订单
     firstOrder: '点击订单，派出一架无人机。',
@@ -951,11 +1048,11 @@ export const STR = {
     // 自动派单后第一次有订单变红
     firstRedOrder: '点击待派订单，可提高派单优先级。',
     // 第一场午高峰小结之后
-    boardReady: '打开调度台，可调整派单顺序。',
+    boardReady: '从菜单打开调度设置，可以调整派单顺序。',
     // 第一次日结之后，资金达到价签开放的数（内容表 UNLOCKS_V1.priceTagsBalance）
-    canAddBay: '停机位已满时，先新增停机位，再购买无人机。',
+    canAddBay: '点屋顶上的站点查看空位。有空位就能添置无人机，满了可以先加停机位。',
     // 与上一条同时：价签开放时数据员到岗，推演不收费
-    dataClerk: '拿不准要不要改装或换策略时，点「推演」和当前方案比一比。',
+    dataClerk: '在配送数据里开启推演，可以比较两种方案。',
     // 第一次有站点在一场高峰里有无人机排队（等待起飞或等待降落）的时间大于一成，内容表 NOTES_V1.gateBusyPct
     gateBusy: '{station}号站出现起降排队。可在改装中查看起降口。',
     // 老街三星
@@ -1287,6 +1384,10 @@ const SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '树荫茶摊', dish: '桂花凉茶', district: 3 },
   { name: '桥南烤串', dish: '孜然羊肉串', district: 3 },
   { name: '堤边盖饭', dish: '茄汁鸡丁饭', district: 3 },
+  { name: '站前便当', dish: '香菇鸡肉饭', district: 4 },
+  { name: '长途茶铺', dish: '冰柠檬茶', district: 4 },
+  { name: '东站面档', dish: '青菜肉丝面', district: 4 },
+  { name: '站后饭馆', dish: '蛋炒饭', district: 4 },
 ];
 
 export const SHOPS: readonly ShopText[] = SHOP_TEXT.map((shop, id) => {

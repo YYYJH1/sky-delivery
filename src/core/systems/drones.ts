@@ -12,10 +12,13 @@ import {
   StopKind,
 } from '../constants.ts';
 import { fleetActionSteps, fleetBatteryCapacity, fleetStepDistance } from '../equipment.ts';
+import { flightExitPoint, flightSegmentAllowed, insideFlightRestriction, planFlightLeg } from '../flight-path.ts';
+import type { FlightPoint } from '../flight-path.ts';
 import { orderById } from './orders.ts';
 import { creditOrder, deliverOrder } from './settlement.ts';
-import { hasFreeBay, nearestFreeStation } from './stations.ts';
+import { hasFreeBay, nearestFreeStation, restrictedReturn } from './stations.ts';
 import type { Drone, Order, RouteStop, SimState, Station } from '../types.ts';
+import { dist } from '../world.ts';
 import type { StationPlan } from '../world.ts';
 
 /** 开局的飞机：各站的飞机停在自己的站上，满电。编号按站的顺序排。 */
@@ -125,22 +128,57 @@ function recordFlight(state: SimState, moved: number, loaded: boolean): void {
   if (loaded) flightLoaded[day] = (flightLoaded[day] as number) + moved;
 }
 
+function finalFlightTarget(state: SimState, d: Drone): FlightPoint | undefined {
+  const stop = d.route[0];
+  if (stop === undefined) return d.returning ? state.stations[d.target] : undefined;
+  const order = orderOf(state, stop.order);
+  return stop.kind === StopKind.Pickup ? state.world.merchants[order.merchant] : state.world.buildings[order.building];
+}
+
+function aimFlight(state: SimState, d: Drone, target: FlightPoint, now: number): void {
+  const next = planFlightLeg(state, d, target, now)?.points[0] ?? d;
+  d.tx = next.x;
+  d.ty = next.y;
+}
+
 /** 朝目标飞一步。电量耗尽后速度降到两成，并记一次耗尽。 */
 function move(state: SimState, d: Drone): void {
-  const dx = d.tx - d.x;
-  const dy = d.ty - d.y;
-  const dist = Math.sqrt(dx * dx + dy * dy);
   const distance = fleetStepDistance(state);
   const reach = d.battery > 0 ? distance : distance * EMPTY_SPEED_FACTOR;
+  const restriction = state.config.flightRestriction;
+  const target = restriction === undefined ? undefined : finalFlightTarget(state, d);
+  if (restriction !== undefined && target !== undefined) {
+    const now = state.step;
+    const active = now >= restriction.start && now < restriction.end;
+    if (active && insideFlightRestriction(restriction, d)) {
+      const exit = flightExitPoint(restriction, d);
+      d.tx = exit.x;
+      d.ty = exit.y;
+    } else if (d.x === d.tx && d.y === d.ty && (d.x !== target.x || d.y !== target.y)) {
+      aimFlight(state, d, target, now);
+    } else if (now >= restriction.start - 1 && now < restriction.end) {
+      const length = dist(d.x, d.y, d.tx, d.ty);
+      const portion = length === 0 ? 1 : Math.min(1, reach / length);
+      const next = { x: d.x + (d.tx - d.x) * portion, y: d.y + (d.ty - d.y) * portion };
+      if (!flightSegmentAllowed(restriction, d, next, now, Math.min(1, length / reach))) aimFlight(state, d, target, now);
+    }
+    if (d.x === d.tx && d.y === d.ty && (d.x !== target.x || d.y !== target.y)) {
+      hover(d);
+      return;
+    }
+  }
+  const dx = d.tx - d.x;
+  const dy = d.ty - d.y;
+  const remaining = Math.sqrt(dx * dx + dy * dy);
   let moved: number;
   let arrived: boolean;
-  if (dist <= reach) {
-    moved = dist;
+  if (remaining <= reach) {
+    moved = remaining;
     d.x = d.tx;
     d.y = d.ty;
     arrived = true;
   } else {
-    const f = reach / dist;
+    const f = reach / remaining;
     d.x += dx * f;
     d.y += dy * f;
     moved = reach;
@@ -156,7 +194,11 @@ function move(state: SimState, d: Drone): void {
   }
   d.battery = b;
   recordFlight(state, moved, d.load > 0);
-  if (arrived) onArrive(state, d, state.step + 1);
+  if (arrived) {
+    const time = state.step + 1;
+    if (target !== undefined && (d.x !== target.x || d.y !== target.y)) aimFlight(state, d, target, time);
+    else onArrive(state, d, time);
+  }
 }
 
 /** 到达当前目标。t 是到达的时刻（本步结束时即下一步）。 */
@@ -197,22 +239,27 @@ function startLeg(state: SimState, d: Drone, now: number): void {
   const target =
     stop.kind === StopKind.Pickup ? state.world.merchants[order.merchant] : state.world.buildings[order.building];
   if (!target) throw new Error('order refers to a missing merchant or building');
-  d.tx = target.x;
-  d.ty = target.y;
+  if (state.config.flightRestriction === undefined) {
+    d.tx = target.x;
+    d.ty = target.y;
+  } else aimFlight(state, d, target, now);
   d.state = DroneState.Fly;
-  if (d.x === d.tx && d.y === d.ty) onArrive(state, d, now);
+  if (d.x === target.x && d.y === target.y) onArrive(state, d, now);
 }
 
 /** 手上的任务做完：回站，途中不接单。 */
 function finishMission(state: SimState, d: Drone, now: number): void {
-  const target = returnStation(state, d);
+  const path = state.config.flightRestriction === undefined ? null : restrictedReturn(state, d, d, now, true);
+  const target = path?.station.id ?? returnStation(state, d);
   const s = state.stations[target] as Station;
   d.target = target;
   d.returning = true;
-  d.tx = s.x;
-  d.ty = s.y;
+  if (state.config.flightRestriction === undefined) {
+    d.tx = s.x;
+    d.ty = s.y;
+  } else aimFlight(state, d, s, now);
   d.state = DroneState.Fly;
-  if (d.x === d.tx && d.y === d.ty) onArrive(state, d, now);
+  if (d.x === s.x && d.y === s.y) onArrive(state, d, now);
 }
 
 function afterTakeoff(state: SimState, d: Drone, now: number): void {

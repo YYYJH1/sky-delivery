@@ -149,3 +149,38 @@ export const ORIGINAL_MAP: MapV1 = {
     { x: 430, y: 1920, district: 3, size: 'large', priceCoef: 1.1, opening: false },
   ],
 };
+
+export const EAST_STATION_MAP: MapV1 = {
+  ...ORIGINAL_MAP,
+  version: 15,
+  width: 3140,
+  districts: [
+    ...ORIGINAL_MAP.districts,
+    { id: 'eastStation', x0: 2280, x1: 3060, y0: 1170, y1: 1840 },
+  ],
+  shops: [
+    ...ORIGINAL_MAP.shops,
+    { nameIndex: 32, x: 2490, y: 1400, district: 4, rank: 33, opensAtStar: 1 },
+    { nameIndex: 33, x: 2745, y: 1460, district: 4, rank: 34, opensAtStar: 1 },
+    { nameIndex: 34, x: 2940, y: 1450, district: 4, rank: 35, opensAtStar: 2 },
+    { nameIndex: 35, x: 2800, y: 1760, district: 4, rank: 36, opensAtStar: 3 },
+  ],
+  buildings: [
+    ...ORIGINAL_MAP.buildings,
+    { x: 2570, y: 1380, district: 4, kind: 'residence' },
+    { x: 2620, y: 1418, district: 4, kind: 'residence' },
+    { x: 2770, y: 1395, district: 4, kind: 'residence' },
+    { x: 2900, y: 1388, district: 4, kind: 'residence' },
+    { x: 3010, y: 1565, district: 4, kind: 'residence' },
+    { x: 2395, y: 1570, district: 4, kind: 'residence' },
+    { x: 2460, y: 1705, district: 4, kind: 'residence' },
+    { x: 2630, y: 1680, district: 4, kind: 'residence' },
+    { x: 3000, y: 1780, district: 4, kind: 'residence' },
+  ],
+  roofs: [
+    ...ORIGINAL_MAP.roofs,
+    { x: 2400, y: 1390, district: 4, size: 'small', priceCoef: 0.78, opening: false },
+    { x: 2660, y: 1490, district: 4, size: 'medium', priceCoef: 0.98, opening: false },
+    { x: 2900, y: 1690, district: 4, size: 'large', priceCoef: 1.12, opening: false },
+  ],
+};

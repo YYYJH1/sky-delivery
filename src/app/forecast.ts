@@ -23,7 +23,7 @@
 // 推进要快：两份副本都用轻量的一步（核心的 stepLight）。它只比 step 少算派单里「按下单顺序的比较名单」和「提前派出」的记录，
 // 这些记录只进统计和小结的文字。推演只读小结记录里的准时单数和收入，派给哪架飞机、起降、进账都与 step 逐位相同，所以结果不变。
 // ForecastParams.light 设为 false 时改用 step，测试和耗时对照用。
-import { DAY_STEPS, FORECAST_V1, GROUP_MEAL_LINE, LANDING_PADS_V1, OrderStatus, PROMISE_STEPS, applyCommand, createRng, dayOf, orderPromiseSteps, procurementCommand, quoteCommand, step, stepLight, summaryStep } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_EAST_STATION, FORECAST_V1, GROUP_MEAL_LINE, LANDING_PADS_V1, OrderStatus, PROMISE_STEPS, applyCommand, createEastStationRng, createRng, dayOf, orderPromiseSteps, procurementCommand, quoteCommand, step, stepLight, summaryStep } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, Order, PeakName, SimState } from '../core/index.ts';
 
 /** 扩机组合只在推演副本执行，经营模式中仍分别购买两项。 */
@@ -298,6 +298,7 @@ export function summarizeForecast(
 export function openCopy(state: SimState, seed: number, copier: StateCopier = copyShared): SimState {
   const copy = copier(state);
   copy.rng.orders = createRng(seed);
+  if (copy.campaign?.districts[DISTRICT_EAST_STATION] !== undefined) copy.rng.eastStation = createEastStationRng(seed);
   return copy;
 }
 

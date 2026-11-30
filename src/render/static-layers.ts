@@ -183,6 +183,7 @@ export class StaticLayers {
       // 这一层要烘焙的范围：成员街区的外接框（转了角之后在画板上的外接框），四周多一圈放阴影、描边和片区名
       let box: Rect | null = null;
       for (const b of part.blocks) box = unionRect(box, board.boundsOf(b.rect));
+      for (const landmark of part.landmarks ?? []) box = unionRect(box, board.boundsOf(landmark.rect));
       for (const l of part.labels) box = unionRect(box, board.boundsOf({ x: l.x - 90, y: l.y - 30, w: 180, h: 60 }));
       const area = inflateRect(box ?? { x: 0, y: 0, w: 1, h: 1 }, 28);
       defs.push({ key: `d${String(index)}`, district: index, city: part, paper: false, grain: false, river: false, shared: false, area: () => area });

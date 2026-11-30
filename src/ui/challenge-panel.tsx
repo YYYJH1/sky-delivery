@@ -3,6 +3,7 @@ import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { clockText } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
+import type { ChallengeAirspace } from './state.ts';
 
 const TEXT = STR.challenge;
 const PEAKS = ['noon', 'evening'] as const;
@@ -52,6 +53,7 @@ export interface ChallengePanelView {
   readonly triggeredAt: number | null;
   readonly mealBatches: readonly MealBatchView[] | null;
   readonly mealOrdinaryPending?: number | null;
+  readonly airspace: ChallengeAirspace | null;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
 }
@@ -64,6 +66,9 @@ export interface ChallengePanelProps {
   readonly onOpenDispatcher?: () => void;
   readonly onOpenUpgrades?: () => void;
   readonly onPrioritizeMealBatch?: (batchNumber: MealBatchNumber) => void;
+  readonly airspaceFocused?: boolean;
+  readonly onFocusAirspace?: () => void;
+  readonly onOpenOfficeStation?: () => void;
   readonly onNext?: () => void;
   readonly onRetry: () => void;
   readonly onReturn: () => void;
@@ -117,6 +122,26 @@ function RainTrigger({ view }: { readonly view: ChallengePanelView }) {
   return <div class="challenge-help" data-part="challenge-triggered-at">{fmt(TEXT.triggered, { time: clockText(view.triggeredAt) })}</div>;
 }
 
+function AirspaceNotice({ view, airspaceFocused, onFocusAirspace }: Pick<ChallengePanelProps, 'view' | 'airspaceFocused' | 'onFocusAirspace'>) {
+  const airspace = view.airspace;
+  if (airspace === null) return null;
+  const { phase, start, end } = airspace;
+  return (
+    <div class="challenge-airspace" data-part="challenge-airspace" data-phase={phase}>
+      <div class="challenge-airspace-heading" role="status">
+        <strong>{TEXT.airspace[phase]}</strong>
+        <span>{fmt(TEXT.airspace.range, { start: clockText(start), end: clockText(end) })}</span>
+      </div>
+      {(phase === 'cleared' && !airspaceFocused) || onFocusAirspace === undefined ? null : (
+        <button type="button" class="business-action" data-part="challenge-airspace-focus"
+          onClick={onFocusAirspace} aria-pressed={airspaceFocused}>
+          {airspaceFocused ? TEXT.airspace.overview : TEXT.airspace.focus}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function MealBatches({ view, onPrioritize }: {
   readonly view: ChallengePanelView;
   readonly onPrioritize?: ChallengePanelProps['onPrioritizeMealBatch'];
@@ -152,7 +177,7 @@ function MealBatches({ view, onPrioritize }: {
   );
 }
 
-function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn }: ChallengePanelProps) {
+function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace, onOpenOfficeStation }: ChallengePanelProps) {
   const stage = TEXT.stages[view.id];
   return (
     <div class="corner challenge-corner">
@@ -166,6 +191,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
           </div>
         )}
         <div class="challenge-help">{stage.help}</div>
+        <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         {view.id === 'rain-shift' ? <div class="challenge-help" data-part="challenge-rain-notice">{RAIN_EFFECT}</div> : null}
         <MealBatches view={view} />
         <div class="challenge-goals">
@@ -181,6 +207,10 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
             ))}
           </div>
         ) : null}
+        {view.id === 'plaza-relay' ? <div class="challenge-actions">
+          <button type="button" class="business-action" data-part="challenge-office-station" onClick={onOpenOfficeStation}>{TEXT.airspace.officeStation}</button>
+          <button type="button" class="business-action" data-part="challenge-plan-noon" onClick={() => onPlan('noon')}>{TEXT.airspace.plan}</button>
+        </div> : null}
         {view.id === 'water-market' && onBuildPad !== undefined ? (
           <div class="challenge-actions">
             <button type="button" class="business-action" data-part="challenge-build-pad" onClick={onBuildPad}>{STR.hud.districtNote.padRoofs}</button>
@@ -205,10 +235,11 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
   );
 }
 
-function ChallengeRunning({ view, onPrioritizeMealBatch }: ChallengePanelProps) {
+function ChallengeRunning({ view, onPrioritizeMealBatch, airspaceFocused, onFocusAirspace }: ChallengePanelProps) {
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper challenge-running" part="challenge-running">
+        <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         <div aria-live="polite">
           <ChallengeGoals view={view} />
           <RainTrigger view={view} />

@@ -4,12 +4,12 @@
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
 // 物件是纸做的：小票是点阵字加锯齿的下沿，纸条是纸白底加蓝黑细边，价签切角打孔，都配一张代码画的背景图（Sheet）。
 import { Fragment } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.zh.ts';
 import { BoardPanel } from './board-panel.tsx';
 import { BusinessPanel } from './business-panel.tsx';
 import { ChallengePanel } from './challenge-panel.tsx';
-import { challengeIds, challengeUnlocked } from './challenge-mode.ts';
+import { challengeIds } from './challenge-mode.ts';
 import { DistrictActivitiesPanel } from './district-activities-panel.tsx';
 import { DispatcherPanel } from './dispatcher-panel.tsx';
 import type { BuyLine, StationRecent } from './card.ts';
@@ -17,28 +17,32 @@ import { chargesText, upgradeForecast } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton, ForecastSheet } from './forecast-panel.tsx';
 import { cardPlacement } from './map-layout.ts';
+import { MapPicker } from './map-picker.tsx';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
+import { TutorialGuide } from './tutorial-panel.tsx';
 import {
   actions,
+  airspaceMap,
   anchor,
   blocked,
   buildKind,
   buildMode,
   businessOpen,
   cardHeight,
-  challengeAvailable,
   challengePanel,
-  challengeRecords,
-  cityTravel,
   dispatcherOpen,
   exportCode,
+  forecastOptionsVisible,
   forecastReviewAvailable,
+  guideOpen,
   importOpen,
   mapFailed,
+  mapFocus,
+  mapPickerOpen,
   menuOpen,
   miniWindowAvailable,
   operatingWeekOpen,
@@ -95,6 +99,7 @@ function ServicePanel({ d }: { d: UiData }) {
   const report = useRef<HTMLElement>(null);
   const regulars = useRef<HTMLElement>(null);
   const hasForecast = forecastReviewAvailable.value;
+  const forecastOptions = forecastOptionsVisible.value;
 
   function jumpTo(event: MouseEvent, section: HTMLElement | null): void {
     event.preventDefault();
@@ -109,11 +114,15 @@ function ServicePanel({ d }: { d: UiData }) {
         <strong class="business-title">{STR.service.page}</strong>
         <PanelClose part="service-close" onClose={actions.clickService} inline />
       </div>
-      {d.report === null && d.neighborhood === null && !d.hasDayEnd && d.ending === null && !hasForecast ? null : (
+      {d.report === null && d.neighborhood === null && !d.hasDayEnd && d.ending === null && !hasForecast && d.forecast === null ? null : (
         <nav class="service-jumps" aria-label={STR.service.page}>
           {d.hasDayEnd ? <button type="button" class="business-action" data-part="service-open-day-end" onClick={actions.openDayEnd}>{STR.dayEnd.reopen}</button> : null}
           {d.ending === null ? null : <button type="button" class="business-action" data-part="service-open-ending" onClick={actions.openEnding}>{STR.service.endingReopen}</button>}
           {hasForecast ? <button type="button" class="business-action" data-part="service-open-forecast" onClick={actions.reopenForecast}>{STR.hud.forecast.reopen}</button> : null}
+          {d.forecast === null ? null : <button type="button" class="business-action" data-part="service-forecast-options"
+            aria-pressed={forecastOptions} onClick={actions.toggleForecastOptions}>
+            {forecastOptions ? STR.hud.forecast.hideOptions : STR.hud.forecast.showOptions}
+          </button>}
           {d.report === null ? null : (
             <a class="link" href="#service-weekly-report" data-part="service-jump-report" onClick={(event) => jumpTo(event, report.current)}>{STR.report.jump}</a>
           )}
@@ -217,6 +226,11 @@ export function Schedule({ d }: { d: UiData }) {
   const eventMark = expansion?.eventMark;
   const largeMark = expansion?.offer?.marker;
   const mealBatches = challengePanel.value?.mealBatches ?? [];
+  const airspace = challengePanel.value?.airspace ?? null;
+  const airspaceFocused = mapFocus.value !== null;
+  const airspaceRange = airspace === null ? null : fmt(STR.challenge.airspace.range, { start: clockText(airspace.start), end: clockText(airspace.end) });
+  const airspaceLeft = airspace === null ? 0 : dayFraction(airspace.start) * RULER_WIDTH;
+  const airspaceWidth = airspace === null ? 0 : dayFraction(airspace.end) * RULER_WIDTH - airspaceLeft;
   const fairMark = d.southFair?.mark;
   const districtActivity = d.districtActivities?.marker;
   return (
@@ -229,6 +243,7 @@ export function Schedule({ d }: { d: UiData }) {
               {fmt(STR.hud.schedule.marketWindow, { start: market.start, end: market.end })}
             </div>
           )}
+          {airspace === null ? null : <div class="market-clock">{STR.challenge.airspace[airspace.phase]} {airspaceRange}</div>}
         </div>
         <div class="ruler-box">
           <svg class="ruler" width={RULER_WIDTH} height={height} viewBox={`0 0 ${RULER_WIDTH} ${height}`}>
@@ -255,6 +270,14 @@ export function Schedule({ d }: { d: UiData }) {
               <g data-part="schedule-water-market">
                 <title>{fmt(STR.hud.schedule.marketPeak, { start: market.start, end: market.end })}</title>
                 <rect class="water-market-band" x={market.from * RULER_WIDTH} y="18" width={(market.to - market.from) * RULER_WIDTH} height="4" />
+              </g>
+            )}
+            {airspace === null ? null : (
+              <g aria-hidden="true" class="ruler-airspace" data-phase={airspace.phase}>
+                <rect x={airspaceLeft} y="18" width={airspaceWidth} height="12" />
+                <text class="band-name" x={airspaceLeft + airspaceWidth / 2} y="13" text-anchor="middle">
+                  {STR.challenge.airspace.label}
+                </text>
               </g>
             )}
             <line class="ruler-line" x1="0" y1="33" x2={RULER_WIDTH} y2="33" />
@@ -326,6 +349,12 @@ export function Schedule({ d }: { d: UiData }) {
               </g>
             )}
           </svg>
+          {airspace === null ? null : <button class="ruler-airspace-action" type="button" data-part="schedule-airspace" data-phase={airspace.phase}
+            disabled={mapFailed.value || (airspace.phase === 'cleared' && !airspaceFocused)} aria-pressed={airspaceFocused}
+            aria-label={airspaceFocused ? STR.challenge.airspace.overview : STR.challenge.airspace.focus}
+            title={`${STR.challenge.airspace.label} ${airspaceRange}`}
+            style={{ left: `${airspaceLeft}px`, width: `${airspaceWidth}px` }}
+            onClick={actions.focusAirspace} />}
           {busy === null ? null : (
             <div class="busy-zone" data-part="busy-zone" style={`top:${BUSY_TOP - 3}px;height:${BUSY_HEIGHT + 6}px`}>
               <div class="busy-hint" data-part="busy-hint">
@@ -387,7 +416,7 @@ function Tag(props: { part: string; text: string; seed: number; dim?: boolean; o
   );
 }
 
-/** 没选中站点时，两张价签参照编号最小的站。 */
+/** 挑战中没有选中站点时，两张价签参照编号最小的站。 */
 function targetCard(d: UiData): StationCard | undefined {
   const sel = selected.value;
   const id = sel ?? d.fallbackStation;
@@ -399,9 +428,9 @@ export function PriceTags({ d }: { d: UiData }) {
   const challenge = challengePanel.value;
   if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush') return null;
   const buying = challenge === null || challenge.phase === 'setup';
-  const fleet = buying && challenge?.id !== 'rain-shift';
+  const fleet = buying && challenge !== null && challenge.id !== 'rain-shift';
   const upgrading = buying && challenge?.id !== 'water-market';
-  const card = targetCard(d);
+  const card = fleet ? targetCard(d) : undefined;
   return (
     <div class="tags" data-part="tags">
       {challenge === null ? <Tag
@@ -422,7 +451,7 @@ export function PriceTags({ d }: { d: UiData }) {
           onClick={() => actions.clickBuild('buildLandingPad')}
         />
       )}
-      {card === undefined || !fleet ? null : (
+      {card === undefined ? null : (
         <Tag
           part="tag-bay"
           text={fmt(STR.hud.price.addBay, { price: card.tags.addBay.price })}
@@ -431,7 +460,7 @@ export function PriceTags({ d }: { d: UiData }) {
           onClick={() => actions.clickAddBay()}
         />
       )}
-      {card === undefined || !fleet ? null : (
+      {card === undefined ? null : (
         <Tag
           part="tag-drone"
           text={fmt(STR.hud.price.addDrone, { price: card.tags.addDrone.price })}
@@ -453,7 +482,7 @@ export function PriceTags({ d }: { d: UiData }) {
       {challenge !== null || d.procurement === null ? null : (
         <Tag part="tag-procurement" text={STR.procurement.title} seed={25} on={procurementOpen.value} onClick={() => actions.clickProcurement()} />
       )}
-      {challenge?.id === 'water-market' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
+      {challenge === null || challenge.id === 'water-market' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
         <Tag part="tag-dispatcher" text={STR.dispatchPlan.title} seed={35} on={dispatcherOpen.value} onClick={() => actions.clickDispatcher()} />
       )}
       {challenge !== null || d.operatingWeek === null ? null : (
@@ -562,7 +591,7 @@ export function UpgradePanel({ d }: { d: UiData }) {
   const challenge = challengePanel.value;
   if (challenge !== null && (challenge.phase !== 'setup' || challenge.id === 'water-market')) return null;
   const rows = upgradeRows(d, selected.value).filter((item) => challenge === null || item.key === 'gate2'
-    || (challenge.id === 'double-peak' ? item.key === 'gate3' : item.key === 'nearbyLanding'));
+    || (challenge.id === 'double-peak' && item.key === 'gate3') || (challenge.id === 'rain-shift' && item.key === 'nearbyLanding'));
   const isStationUpgrade = (item: UpgradeItem) => item.key === 'gate2' || item.key === 'gate3' || item.key === 'nearbyLanding';
   const starterSpeed = rows.find((item) => item.key === 'flightSpeed1');
   const battery = rows.find((item) => item.key === 'battery');
@@ -573,7 +602,7 @@ export function UpgradePanel({ d }: { d: UiData }) {
         <strong>{STR.hud.price.upgrades}</strong>
         <PanelClose part="upgrades-close" onClose={actions.clickUpgrades} inline />
       </div>
-      {d.forecast === null ? null : (
+      {d.forecast === null || !forecastOptionsVisible.value ? null : (
         <div class="forecast-head" data-part="forecast-charges">
           {chargesText(d.forecast)}
         </div>
@@ -672,12 +701,12 @@ function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null 
       <div class="card-block-title">{STR.hud.card.buyTitle}</div>
       {lines.map((line) => (
         <div key={line.key} class="card-buy-row">
-          <div class={line.dim ? 'card-buy dim' : 'card-buy'} data-part={`card-buy-${line.key}`} onClick={() => click(line)}>
-            <div class="card-buy-text">
+          <button type="button" class={line.dim ? 'card-buy dim' : 'card-buy'} data-part={`card-buy-${line.key}`} onClick={() => click(line)}>
+            <span class="card-buy-text">
               <TagText text={line.text} />
-            </div>
-            {line.reason === null ? null : <div class="card-buy-reason">{line.reason}</div>}
-          </div>
+            </span>
+            {line.reason === null ? null : <span class="card-buy-reason">{line.reason}</span>}
+          </button>
           <ForecastButton info={info} option={line.forecast} host="card" part={`forecast-card-${line.key}`} />
         </div>
       ))}
@@ -817,7 +846,21 @@ export function Toast() {
 }
 
 // ---- 菜单 ----
-export function Menu() {
+export function Menu({ d }: { d: UiData }) {
+  const pickerOpen = mapPickerOpen.value;
+  const guide = guideOpen.value;
+  const mapsButton = useRef<HTMLButtonElement>(null);
+  const guideButton = useRef<HTMLButtonElement>(null);
+  const pickerWasOpen = useRef(false);
+  const guideWasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!pickerOpen && pickerWasOpen.current) mapsButton.current?.focus();
+    pickerWasOpen.current = pickerOpen;
+  }, [pickerOpen]);
+  useLayoutEffect(() => {
+    if (!guide && guideWasOpen.current) guideButton.current?.focus();
+    guideWasOpen.current = guide;
+  }, [guide]);
   if (!menuOpen.value) return null;
   const challenge = challengePanel.value;
   if (challenge !== null) {
@@ -838,11 +881,10 @@ export function Menu() {
       </div>
     );
   }
+  if (pickerOpen) return <MapPicker />;
+  if (guide) return <TutorialGuide />;
   const code = exportCode.value;
   const importing = importOpen.value;
-  const records = challengeRecords.value;
-  const { current, waterTownReached } = cityTravel.value;
-  const canTravel = current === 'waterTown' || waterTownReached || uiData.value?.ending != null;
   return (
     <div class="menu-corner">
       <Sheet kind="strip" seed={18} class="block paper menu" part="menu-panel">
@@ -851,35 +893,14 @@ export function Menu() {
           <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
         </div>
         <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
-        {challengeAvailable.value ? (
-          <div class="city-menu">
-            <div class="city-menu-current">{STR.challenge.menu}</div>
-            {challengeIds.map((id, index) => {
-              const unlocked = challengeUnlocked(records, id);
-              const record = records[id];
-              const part = index === 0 ? 'menu-challenge' : `menu-challenge-${id}`;
-              return <div key={id}>
-                <button type="button" class="menu-item city-menu-item" data-part={part} disabled={!unlocked}
-                  title={unlocked ? undefined : STR.challenge.locked} onClick={() => actions.openChallenge(id)}>
-                  {STR.challenge.stages[id].title}
-                </button>
-                {record === undefined ? null : <div class="city-menu-brief" data-part={`${part}-best`}>
-                  {id === 'double-peak' ? fmt(STR.challenge.best, { noon: record.rates[0], evening: record.rates[1] })
-                    : fmt(STR.challenge.bestRates, { first: record.rates[0], second: record.rates[1] })}
-                </div>}
-              </div>;
-            })}
-          </div>
-        ) : null}
-        {canTravel ? (
-          <div class="city-menu">
-            <div class="city-menu-current">{fmt(STR.city.current, { city: STR.city[current] })}</div>
-            <button type="button" class="menu-item city-menu-item" data-part="menu-switch-city" onClick={() => actions.switchCity(current === 'waterTown' ? 'original' : 'waterTown')}>
-              {current === 'waterTown' ? STR.city.travelOriginal : STR.city.travelWater}
-            </button>
-            {current === 'original' ? <div class="city-menu-brief">{STR.city.waterBrief}</div> : null}
-          </div>
-        ) : null}
+        <button type="button" class="menu-item city-menu-item" data-part="menu-maps" ref={mapsButton} onClick={actions.openMapPicker}>
+          {STR.mapPicker.title}
+        </button>
+        {d.board === null ? null : <button type="button" class="menu-item city-menu-item" data-part="menu-dispatch-settings"
+          onClick={() => actions.openDispatchSettings('manual')}>{STR.hud.menu.dispatchSettings}</button>}
+        <button type="button" class="menu-item city-menu-item" data-part="menu-guide" ref={guideButton} onClick={actions.openGuide}>
+          {STR.hud.menu.guide}
+        </button>
         <button type="button" class="menu-item city-menu-item" data-part="menu-export" onClick={actions.exportSave} aria-expanded={code !== null}>
           {STR.hud.menu.exportSave}
         </button>
@@ -903,15 +924,15 @@ export function Menu() {
           />
         ) : null}
         {importing ? <div class="save-close-row"><PanelClose part="import-close" onClose={actions.toggleImport} inline /></div> : null}
-        <div class="menu-item" data-part="menu-sound" onClick={() => actions.toggleSound()}>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-sound" onClick={actions.toggleSound}>
           {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
-        </div>
+        </button>
         {!miniWindowAvailable.value ? null : (
-          <div class="menu-item" data-part="menu-mini-window" onClick={() => actions.openMiniWindow()}>{STR.cityLife.miniWindow}</div>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-mini-window" onClick={actions.openMiniWindow}>{STR.cityLife.miniWindow}</button>
         )}
-        <div class="menu-item" data-part="menu-quit" onClick={() => actions.quit()}>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-quit" onClick={actions.quit}>
           {STR.hud.menu.quit}
-        </div>
+        </button>
         {code === null ? null : <>
           <textarea class="export-code" data-part="export-code" readOnly value={code} onFocus={(e) => e.currentTarget.select()} />
           <div class="save-close-row"><PanelClose part="export-close" onClose={actions.closeExport} inline /></div>
@@ -944,6 +965,23 @@ export function MapFailedNotice() {
 }
 
 // ---- 全部 ----
+function AirspaceMap() {
+  const view = airspaceMap.value;
+  if (view === null) return null;
+  const points = view.outline.map(({ x, y }) => `${x},${y}`).join(' ');
+  return (
+    <svg class="airspace-overlay" data-part="airspace-overlay" data-phase={view.phase} aria-hidden="true">
+      <defs>
+        <pattern id="airspace-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="10" />
+        </pattern>
+      </defs>
+      <polygon class="airspace-edge" points={points} />
+      <polygon class="airspace-zone" points={points} />
+    </svg>
+  );
+}
+
 export function Hud() {
   if (blocked.value) return <BlockedNotice />;
   const d = uiData.value;
@@ -953,6 +991,8 @@ export function Hud() {
   const active = challenge?.phase !== 'complete';
   return (
     <>
+      <AirspaceMap />
+      {career ? <OpenTags d={d} /> : null}
       <Ticket d={d} />
       <Schedule d={d} />
       <SpeedStrip />
@@ -961,7 +1001,7 @@ export function Hud() {
           <UpgradePanel d={d} />
           {career ? <BusinessPanel d={d} /> : null}
           {career ? <ProcurementPanel view={d.procurement} /> : null}
-          {d.dispatcher === null || !dispatcherOpen.value || !active ? null
+          {career || d.dispatcher === null || !dispatcherOpen.value || !active ? null
             : <DispatcherPanel view={d.dispatcher} initialPeriod={challenge?.id === 'rain-shift' ? 3 : 0} />}
           {career && operatingWeekOpen.value && d.operatingWeek !== null ? <OperatingWeekPanel view={d.operatingWeek} /> : null}
           {career && d.districtActivities !== null ? <DistrictActivitiesPanel view={d.districtActivities} south={d.southFair} /> : null}
@@ -986,10 +1026,14 @@ export function Hud() {
         </div>
         {career ? <DistrictNote d={d} /> : null}
       </div>
-      {career ? <OpenTags d={d} /> : null}
       <RoofLabels />
       {active ? <StationCardView d={d} /> : null}
-      {active && (career || challenge.id === 'double-peak') ? <BoardPanel d={d} /> : null}
+      {active && (career || challenge.id === 'double-peak' || challenge.id === 'plaza-relay') ? <BoardPanel d={d} career={career} /> : null}
+      {career && dispatcherOpen.value && d.dispatcher !== null ? (
+        <div class="corner rm open">
+          <DispatcherPanel view={d.dispatcher} onShowManual={() => actions.openDispatchSettings('manual')} />
+        </div>
+      ) : null}
       {career ? <>
         <SummaryTicket d={d} />
         <DayEndTicket d={d} />
@@ -1002,10 +1046,12 @@ export function Hud() {
         onOpenDispatcher={challenge.id === 'rain-shift' ? actions.clickDispatcher : undefined}
         onOpenUpgrades={challenge.id === 'rain-shift' ? actions.clickUpgrades : undefined}
         onPrioritizeMealBatch={challenge.id === 'meal-rush' ? actions.prioritizeChallengeMeal : undefined}
+        airspaceFocused={mapFocus.value !== null} onFocusAirspace={mapFailed.value ? undefined : actions.focusAirspace}
+        onOpenOfficeStation={challenge.id === 'plaza-relay' ? actions.clickOfficeStation : undefined}
         onNext={challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}
       <OrderTooltip />
       <Toast />
-      <Menu />
+      <Menu d={d} />
       {mapFailed.value ? <MapFailedNotice /> : null}
     </>
   );

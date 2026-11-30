@@ -1,10 +1,11 @@
 // 退单：下单后等满一段时间仍没有被取走的订单，顾客退单。已经取走的订单一定送到。
 // 沙盒模式的时限固定为 CANCEL_STEPS。经营模式里时限随订单送往的片区的星级变短（见 campaign/patience.ts）。
 import { orderPatienceSteps, shortestPatienceSteps } from '../campaign/patience.ts';
-import { CANCEL_STEPS, OrderStatus } from '../constants.ts';
+import { CANCEL_STEPS, OrderStatus, PROMISE_STEPS } from '../constants.ts';
 import { dropFromRoute } from './drones.ts';
 import { orderById } from './orders.ts';
 import type { Drone, Order, SimState } from '../types.ts';
+import { DISTRICT_EAST_STATION } from '../world.ts';
 
 export function cancelOrder(state: SimState, order: Order, now: number): void {
   if (order.status === OrderStatus.Pending) {
@@ -41,7 +42,8 @@ function expireByFixedLimit(state: SimState): void {
 function expireByStar(state: SimState): void {
   const queue = state.openQueue;
   const now = state.step;
-  const shortest = shortestPatienceSteps();
+  const ordinary = shortestPatienceSteps();
+  const shortest = state.campaign?.districts[DISTRICT_EAST_STATION]?.open === true ? Math.min(ordinary, PROMISE_STEPS) : ordinary;
   let i = 0;
   while (i < queue.length) {
     const order = orderById(state, queue[i] as number) as Order;

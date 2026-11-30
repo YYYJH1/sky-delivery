@@ -10,15 +10,16 @@ import { ticketReach } from './map-hit.ts';
 import { placeLabels } from './map-layout.ts';
 import type { Rect } from './map-layout.ts';
 
-/** 便签说的东西：订单的小票，或者页面上带 data-part 的部件。 */
+/** 便签说的东西：地图上的小票或站点，或者页面上带 data-part 的部件。 */
 export type TipTarget =
   | { readonly kind: 'order'; readonly urgent: boolean }
+  | { readonly kind: 'station' }
   | { readonly kind: 'part'; readonly part: string };
 
 /**
  * 每张便签对应的目标，键是便签的 id。
- * 点订单、自动派单贴在小票旁边，变红的订单那一张贴在变红的小票旁边，调度台、价签和开通价签贴在各自旁边，
- * 起降拥堵和数据员的便签贴在改装的价签旁边。
+ * 点订单、自动派单贴在小票旁边，变红的订单那一张贴在变红的小票旁边。
+ * 其余提示贴在所用的价签、菜单或面板旁边。
  * 没有对应目标的 id 返回 null，便签贴在日程纸条旁边。
  */
 export function tipTarget(id: string): TipTarget | null {
@@ -29,13 +30,12 @@ export function tipTarget(id: string): TipTarget | null {
     case 'firstRedOrder':
       return { kind: 'order', urgent: true };
     case 'boardReady':
-      return { kind: 'part', part: 'board' };
+      return { kind: 'part', part: 'menu' };
     case 'canAddBay':
-      return { kind: 'part', part: 'tag-bay' };
     case 'gateBusy':
+      return { kind: 'station' };
     case 'dataClerk':
-      // 数据员的便签说点「推演」，推演的入口在改装单里，贴在改装的价签旁边
-      return { kind: 'part', part: 'tag-upgrades' };
+      return { kind: 'part', part: 'service-score' };
     case 'openOffice':
       return { kind: 'part', part: 'open-tag-1' };
     case 'businessOpened':
@@ -45,6 +45,24 @@ export function tipTarget(id: string): TipTarget | null {
     case 'businessDowngraded':
     case 'businessPaused':
       return { kind: 'part', part: 'tag-business' };
+    case 'clock':
+      return { kind: 'part', part: 'pause' };
+    case 'waterTown':
+      return { kind: 'part', part: 'schedule' };
+    case 'buildPad':
+      return { kind: 'part', part: 'pad-forecast' };
+    case 'business':
+      return { kind: 'part', part: 'business' };
+    case 'procurement':
+      return { kind: 'part', part: 'procurement' };
+    case 'dispatchPlan':
+      return { kind: 'part', part: 'dispatcher' };
+    case 'operatingWeek':
+      return { kind: 'part', part: 'operating-week' };
+    case 'activities':
+      return { kind: 'part', part: 'city-activities' };
+    case 'maps':
+      return { kind: 'part', part: 'map-picker' };
     default:
       return null;
   }

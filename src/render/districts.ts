@@ -61,13 +61,15 @@ export interface Membership {
 }
 
 export function assignDistricts(city: City, districts: readonly Rect[], margin = DISTRICT_MARGIN): Membership {
-  const addition = city.appendedDistrict;
-  const baseDistricts = addition === undefined ? districts : districts.slice(0, addition.district);
-  const addedDistrict = addition?.district ?? -1;
-  const lastBaseBlock = addition?.blockStart ?? city.blocks.length;
+  const additions = city.appendedDistricts ?? [];
+  const firstAddition = additions[0];
+  const baseDistricts = firstAddition === undefined ? districts : districts.slice(0, firstAddition.district);
+  const lastBaseBlock = firstAddition?.blockStart ?? city.blocks.length;
+  const appended = (index: number, kind: 'blockStart' | 'buildingStart' | 'treeStart' | 'yardStart'): number | undefined =>
+    additions.findLast((addition) => index >= addition[kind])?.district;
   const blocks = new Int8Array(city.blocks.length);
   city.blocks.forEach((b, i) => {
-    blocks[i] = i < lastBaseBlock ? districtOfPoint(baseDistricts, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2, margin) : addedDistrict;
+    blocks[i] = appended(i, 'blockStart') ?? districtOfPoint(baseDistricts, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2, margin);
   });
   /** 点所在的街区属于哪个片区。不在任何街区里（压在街上的零星东西）时按离片区的远近定。 */
   const byBlock = (x: number, y: number): number => {
@@ -78,15 +80,15 @@ export function assignDistricts(city: City, districts: readonly Rect[], margin =
   };
   const buildings = new Int8Array(city.buildings.length);
   city.buildings.forEach((b, i) => {
-    buildings[i] = addition !== undefined && i >= addition.buildingStart ? addedDistrict : byBlock(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
+    buildings[i] = appended(i, 'buildingStart') ?? byBlock(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
   });
   const trees = new Int8Array(city.trees.length);
   city.trees.forEach((t, i) => {
-    trees[i] = addition !== undefined && i >= addition.treeStart ? addedDistrict : byBlock(t.x, t.y);
+    trees[i] = appended(i, 'treeStart') ?? byBlock(t.x, t.y);
   });
   const yards = new Int8Array(city.yards.length);
   city.yards.forEach((y, i) => {
-    yards[i] = addition !== undefined && i >= addition.yardStart ? addedDistrict : byBlock(y.x + y.w / 2, y.y + y.h / 2);
+    yards[i] = appended(i, 'yardStart') ?? byBlock(y.x + y.w / 2, y.y + y.h / 2);
   });
   return { blocks, buildings, trees, yards };
 }

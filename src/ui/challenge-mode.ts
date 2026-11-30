@@ -1,8 +1,10 @@
 import { CHALLENGES } from '../app/index.ts';
 import type { ChallengeId, ChallengeView } from '../app/index.ts';
-import { DEFAULT_NAMESPACE, SLOTS, parseStoredSave, slotKey } from '../save/index.ts';
+import type { CityId } from '../content/cities_v1.ts';
+import { DEFAULT_NAMESPACE } from '../save/index.ts';
 import type { KeyValueStore } from '../save/index.ts';
-import { cityUrl } from './cities.ts';
+import { readCityArchive } from './boot.ts';
+import { cityFromSearch, cityUrl } from './cities.ts';
 
 export interface ChallengeRecord {
   readonly stretch: boolean;
@@ -13,8 +15,9 @@ export interface ChallengeRecord {
 export type ChallengeRecords = Partial<Record<ChallengeId, ChallengeRecord>>;
 export const challengeIds = CHALLENGES.map(({ id }) => id);
 
-export function challengeUrl(href: string, id: ChallengeId | null): URL {
-  const url = cityUrl(href, 'original');
+/** 网址的城市参数标记返回哪座经营城。挑战地图仍由关卡定义决定。 */
+export function challengeUrl(href: string, id: ChallengeId | null, origin: CityId = cityFromSearch(new URL(href).search)): URL {
+  const url = cityUrl(href, origin);
   if (id !== null) url.searchParams.set('challenge', id);
   else url.searchParams.delete('challenge');
   return url;
@@ -22,19 +25,7 @@ export function challengeUrl(href: string, id: ChallengeId | null): URL {
 
 /** 按经营读档的顺序找第一份可用的原城档，只核对是否已经结局。 */
 export async function canEnterChallenge(store: KeyValueStore, namespace?: string): Promise<boolean> {
-  try {
-    for (const slot of SLOTS) {
-      const text = await store.get(slotKey(slot, namespace));
-      if (text === null) continue;
-      const parsed = await parseStoredSave(text);
-      if (parsed.ok && (parsed.state.config.city ?? 'original') === 'original') {
-        return parsed.state.campaign?.ending != null;
-      }
-    }
-  } catch {
-    return false;
-  }
-  return false;
+  return (await readCityArchive(store, 'original', namespace))?.campaign?.ending != null;
 }
 
 export function challengeUnlocked(records: ChallengeRecords, id: ChallengeId): boolean {

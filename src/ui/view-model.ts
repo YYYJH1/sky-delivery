@@ -5,7 +5,7 @@
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -125,6 +125,7 @@ export interface UiData {
   readonly districtGuide: string | null;
   readonly southMarketShown: boolean;
   readonly southMarketSetup: { readonly total: number } | null;
+  readonly eastStationSetup: { readonly total: number } | null;
   readonly southFair: SouthFairView | null;
   readonly districtActivities: DistrictActivitiesView | null;
   readonly operatingWeek: OperatingWeekView | null;
@@ -347,8 +348,9 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   const noteChoices = openDistricts(state);
   const originalCity = (state.config.city ?? 'original') === 'original';
   const marketShown = southMarketShown(state);
-  const localRoof = district === DISTRICT_SOUTH_MARKET && marketShown
+  const localRoof = district === DISTRICT_EAST_STATION || (district === DISTRICT_SOUTH_MARKET && marketShown)
     ? Math.min(...candidates.filter((roof) => roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney')).map((roof) => roof.price)) : Infinity;
+  const setup = Number.isFinite(localRoof) ? { total: localRoof + OFFICE_STARTER_FLEET_PRICE } : null;
   const canPlotDistrictPad = padCanEnter && pads.some((roof) =>
     roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney'),
   );
@@ -367,7 +369,8 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     canFocusDistricts: originalCity && (noteChoices.length > 1 || marketShown),
     districtGuide: originalCity ? STR.districtMap.guides[district] ?? null : null,
     southMarketShown: marketShown,
-    southMarketSetup: Number.isFinite(localRoof) ? { total: localRoof + OFFICE_STARTER_FLEET_PRICE } : null,
+    southMarketSetup: district === DISTRICT_SOUTH_MARKET ? setup : null,
+    eastStationSetup: district === DISTRICT_EAST_STATION ? setup : null,
     southFair: southFairView(state),
     districtActivities: districtActivitiesView(state),
     operatingWeek: operatingWeekView(state),

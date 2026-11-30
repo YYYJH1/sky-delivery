@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, isDistrictActivityDistrict, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
@@ -23,6 +23,17 @@ export const NON_FINITE_ALLOWED: readonly string[] = [];
 
 const RNG_STATE: Check = obj(fields({ int: 'a b c d' }));
 const RULES: Check = obj(fields({ str: 'select zone pool' }));
+const FLIGHT_RESTRICTION_SHAPE = obj(fields({ num: 'x0 y0 x1 y1', natural: 'start end' }));
+const FLIGHT_RESTRICTION: Check = (value, ctx) => {
+  FLIGHT_RESTRICTION_SHAPE(value, ctx);
+  if (!isRecord(value)) return;
+  const { x0, x1, y0, y1, start, end } = value;
+  if (typeof x0 === 'number' && typeof x1 === 'number' && x1 <= x0 ||
+      typeof y0 === 'number' && typeof y1 === 'number' && y1 <= y0 ||
+      typeof start === 'number' && typeof end === 'number' && (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start)) {
+    report(ctx, 'invalid flight restriction bounds or time window');
+  }
+};
 
 const CONFIG: Check = obj({
   ...fields({
@@ -33,7 +44,7 @@ const CONFIG: Check = obj({
   }),
   rules: RULES,
   orderEndStep: nullable(int),
-}, { city: oneOf(['original', 'waterTown']) });
+}, { city: oneOf(['original', 'waterTown']), flightRestriction: FLIGHT_RESTRICTION });
 
 const WORLD: Check = obj({
   ...fields({ num: 'width height', str: 'digest' }),
@@ -64,6 +75,9 @@ const ORIGINAL_MAP = mapForCity('original');
 const SHOP_ID = boundedInt(0, ORIGINAL_MAP.shops.length - 1);
 const ROOF_ID = boundedInt(0, ORIGINAL_MAP.roofs.length - 1);
 const BUILDING_ID = boundedInt(0, ORIGINAL_MAP.buildings.length - 1);
+const ACTIVITY_DISTRICT: Check = (value, ctx) => {
+  if (!isDistrictActivityDistrict(value)) report(ctx, 'expected a district with an activity');
+};
 
 function oneOf(labels: readonly string[]): Check {
   return (value, ctx) => {
@@ -114,7 +128,7 @@ const ORDER: Check = obj({
     bool: 'early shared',
   }),
   line: boundedInt(-1, 6),
-}, { regular: bool, weekSupport: bool, southMarketFair: bool, districtActivity: boundedInt(0, 2), districtActivityCrew: bool });
+}, { regular: bool, weekSupport: bool, southMarketFair: bool, districtActivity: ACTIVITY_DISTRICT, districtActivityCrew: bool });
 
 const STATS: Check = obj({
   stranded: int,
@@ -359,7 +373,7 @@ const OPERATING_WEEK: Check = obj({
   districts(value, ctx) {
     arr(DISTRICT_ID)(value, ctx);
     if (Array.isArray(value) && (value.length < 3 || value.length > ORIGINAL_MAP.districts.length || new Set(value).size !== value.length)) {
-      report(ctx, 'expected a set of three or four operating districts');
+      report(ctx, 'expected a set of three to five operating districts');
     }
   },
 });
@@ -384,7 +398,7 @@ const FAIR: Check = obj({
 
 const ACTIVITY_SHAPE: Check = obj({
   day: natural,
-  district: boundedInt(0, 2),
+  district: ACTIVITY_DISTRICT,
   shops: arr(SHOP_ID),
   mode: oneOf(Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes])),
   crew: nullable(obj({
@@ -402,10 +416,11 @@ const ACTIVITY_SHAPE: Check = obj({
 
 const DISTRICT_ACTIVITY: Check = (value, ctx) => {
   ACTIVITY_SHAPE(value, ctx);
-  if (!isRecord(value) || (value.district !== 0 && value.district !== 1 && value.district !== 2)) return;
+  if (!isRecord(value) || !isDistrictActivityDistrict(value.district)) return;
   const rule = DISTRICT_ACTIVITIES[value.district];
   const modes: readonly string[] = rule.modes;
-  if (typeof value.mode !== 'string' || !modes.includes(value.mode) || (value.crew !== null) !== (value.mode === 'dedicated')) {
+  if (typeof value.mode !== 'string' || !modes.includes(value.mode) ||
+      (value.crew !== null) !== reservesDistrictActivityCrew(value.mode)) {
     report(ctx, 'district activity mode and crew must match the district');
   }
   if (Array.isArray(value.shops) && (value.shops.length !== (value.mode === 'twoShops' ? 2 : 1) || new Set(value.shops).size !== value.shops.length)) {
@@ -460,7 +475,7 @@ export const SIM_STATE_SHAPE: Shape = {
   config: CONFIG,
   world: WORLD,
   step: natural,
-  rng: obj({ orders: RNG_STATE, dispatch: RNG_STATE, business: RNG_STATE }),
+  rng: obj({ orders: RNG_STATE, dispatch: RNG_STATE, business: RNG_STATE }, { eastStation: RNG_STATE }),
   rules: RULES,
   capacity: int,
   returnRule: str,

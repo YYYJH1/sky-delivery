@@ -6,7 +6,7 @@ import { chargesText } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton } from './forecast-panel.tsx';
 import { PanelClose, Sheet } from './sheets.tsx';
-import { actions, businessOpen, businessTab, cityTravel } from './state.ts';
+import { actions, businessOpen, businessTab, cityTravel, forecastOptionsVisible } from './state.ts';
 import type { UiData } from './view-model.ts';
 
 const TEXT = STR.business;
@@ -200,5 +200,7 @@ function BusinessBody({ view, forecast }: { view: BusinessView; forecast: Foreca
 }
 
 export function BusinessPanel({ d }: { d: UiData }) {
-  return d.businessPanel === null || !businessOpen.value ? null : <BusinessLines panel={d.businessPanel} forecast={d.forecast} />;
+  return d.businessPanel === null || !businessOpen.value ? null : (
+    <BusinessLines panel={d.businessPanel} forecast={forecastOptionsVisible.value ? d.forecast : null} />
+  );
 }

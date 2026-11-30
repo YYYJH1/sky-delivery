@@ -13,6 +13,7 @@ export const DISTRICT_OLD = 0;
 export const DISTRICT_OFFICE = 1;
 export const DISTRICT_CAMPUS = 2;
 export const DISTRICT_SOUTH_MARKET = 3;
+export const DISTRICT_EAST_STATION = 4;
 
 interface DistrictDef extends DistrictRect {
   shops: number;

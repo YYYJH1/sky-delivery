@@ -24,6 +24,7 @@ import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
 import type { Drone, Order, RouteStop, SimState } from '../types.ts';
 import { dist } from '../world.ts';
+import { lockedFlightStops, predictRestrictedRoute, stopsForOrder } from './restricted-route.ts';
 import type { PoolRule, ZoneRule } from './types.ts';
 
 // ---- 一条路线的表 ----
@@ -125,6 +126,9 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
 
 /** 订单交给这架停在停机位上的飞机时的预计送达时刻。 */
 export function predictIdle(state: SimState, d: Drone, order: Order, now: number): number {
+  if (state.config.flightRestriction !== undefined) {
+    return predictRestrictedRoute(state, d, stopsForOrder(order), now)?.finish ?? Infinity;
+  }
   const shop = state.world.merchants[order.merchant] as { x: number; y: number };
   const stepDistance = fleetStepDistance(state);
   let t = now + fleetActionSteps(state, TAKEOFF_STEPS) + dist(d.x, d.y, shop.x, shop.y) / stepDistance;
@@ -258,6 +262,40 @@ export interface InsertionChoice {
   arrival: number;
   /** 路线完成时刻比原来晚了多少步 */
   increase: number;
+}
+
+function restrictedInsertion(
+  state: SimState, drafts: readonly DraftDrone[], order: Order, now: number, pool: PoolRule, zone: ZoneRule,
+): InsertionChoice | null {
+  const [pickup, drop] = stopsForOrder(order);
+  let best: InsertionChoice | null = null;
+  for (const draft of drafts) {
+    const { drone, route } = draft;
+    if (route.length === 0 || blocked(state, draft, order, now, pool, zone)) continue;
+    const base = predictRestrictedRoute(state, drone, route, now);
+    if (base === null) continue;
+    for (let i = lockedFlightStops(drone); i <= route.length; i++) {
+      for (let j = i; j <= route.length; j++) {
+        const next = [...route.slice(0, i), pickup, ...route.slice(i, j), drop, ...route.slice(j)];
+        if (!ridesWithOthers(drone, next, order.id)) continue;
+        const candidate = predictRestrictedRoute(state, drone, next, now);
+        if (candidate === null || candidate.energy > drone.battery) continue;
+        let delaysExisting = false;
+        for (const [id, baseline] of base.deliveries) {
+          if (candidate.deliveries.get(id)! > baseline + pool.pushLimit) {
+            delaysExisting = true;
+            break;
+          }
+        }
+        if (delaysExisting) continue;
+        const increase = candidate.finish - base.finish;
+        if (best === null || increase < best.increase) {
+          best = { droneId: drone.id, route: next, arrival: candidate.deliveries.get(order.id)!, increase };
+        }
+      }
+    }
+  }
+  return best;
 }
 
 /** 一次 bestInsertion 里新订单的量，和到现在为止选中的位置。模块里只有这一份，bestInsertion 不会重入。 */
@@ -397,6 +435,7 @@ export function bestInsertion(
   pool: PoolRule,
   zone: ZoneRule,
 ): InsertionChoice | null {
+  if (state.config.flightRestriction !== undefined) return restrictedInsertion(state, drafts, order, now, pool, zone);
   const shop = state.world.merchants[order.merchant] as { x: number; y: number };
   const home = state.world.buildings[order.building] as { x: number; y: number };
   scan.mx = shop.x;

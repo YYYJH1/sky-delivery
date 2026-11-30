@@ -7,7 +7,7 @@ import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, districtAnchors, endingOpen, mapFocus, officeRoofPreview, windowView } from './state.ts';
+import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, dayEndOpen, districtAnchors, endingOpen, guideOpen, mapFocus, menuOpen, officeRoofPreview, summaryPhase, tutorialView, windowView } from './state.ts';
 import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
@@ -83,6 +83,14 @@ export function DistrictNote({ d }: { d: UiData }) {
             onClick={() => actions.clickBuild('buildStation', n.district)}>{STR.southMarket.chooseRoof}</button>
         </div>
       )}
+      {d.eastStationSetup === null ? null : (
+        <div class="note-extra" data-part="east-station-setup">
+          <span>{fmt(STR.southMarket.buildBudget, { price: d.eastStationSetup.total })}</span>
+          <button type="button" class="note-pad-roofs" data-part="east-station-roofs"
+            aria-pressed={buildMode.value && buildKind.value === 'buildStation' && buildDistrict.value === n.district}
+            onClick={() => actions.clickBuild('buildStation', n.district)}>{STR.eastStation.chooseRoof}</button>
+        </div>
+      )}
       {d.districtGuide === null || mapFocus.value !== n.district ? null : (
         <div class="note-extra" data-part="district-guide">{d.districtGuide}</div>
       )}
@@ -125,13 +133,30 @@ export function DistrictNote({ d }: { d: UiData }) {
 }
 
 // ---- 便签：贴在它说的东西旁边 ----
-// 同一时刻只贴最早的一张，点一下标成已读，下一张才贴出来。
+// 同一时刻只贴一张。业务通知可以点掉，操作提示有单独的跳过按钮。
 // 点订单和订单变红的便签贴在地图上那张小票旁边（位置由地图场景给，见 tip-anchor.ts），
 // 调度台、价签、开通价签的便签贴在页面上那个物件旁边，用它排出来的位置。找不到要贴的东西时，贴在日程纸条右端的下面。
 export function TipNote({ d }: { d: UiData }) {
-  const tip = d.tip;
-  if (tip === null) return null;
-  return <TipSticky key={tip.id} id={tip.id} text={tip.text} d={d} />;
+  const view = tutorialView.value;
+  if (view === null) return null;
+  const notice = view.notice;
+  if (notice !== null) return <TipSticky key={`${notice.id}-${notice.step}`} id={notice.id} text={notice.text} d={d} />;
+  if (guideOpen.value || menuOpen.value || summaryPhase.value === 'open' || dayEndOpen.value || endingOpen.value) return null;
+  const coach = view.coach;
+  return coach === null ? null : <>
+    <CoachTarget id={coach.id} />
+    <TipSticky key={coach.id} id={coach.id} text={coach.text} coach d={d} />
+  </>;
+}
+
+function CoachTarget({ id }: { id: string }) {
+  if (id !== 'firstOrder' && id !== 'firstRedOrder' && id !== 'canAddBay' && id !== 'gateBusy') return null;
+  const box = tipSpot.value?.anchor;
+  if (box === undefined) return null;
+  const inset = 6 * windowView.value.scale;
+  return <span aria-hidden="true" class="coach-target" data-part="coach-target" style={{
+    left: `${box.x - inset}px`, top: `${box.y - inset}px`, width: `${box.w + 2 * inset}px`, height: `${box.h + 2 * inset}px`,
+  }} />;
 }
 
 /** 便签在窗口里的位置，左上角。 */
@@ -167,7 +192,7 @@ function placeTipNote(el: HTMLElement, id: string, spot: TipSpot | null, view: W
     return { left: p.left + grow / 2, top: p.top + grow / 2 };
   };
   const target = tipTarget(id);
-  if (target !== null && target.kind === 'order' && spot !== null) {
+  if (target !== null && (target.kind === 'order' || target.kind === 'station') && spot !== null) {
     // 地图上的小票：不压站和别的小票，不钻到顶部和底部的纸条下面
     const bounds: Rect = { x: 12, y: 104 * s, w: view.width - 24, h: view.height - 104 * s - 96 * s };
     return near(spot.anchor, [...spot.avoid, ...hudRects(hud, origin, [el])], spot.soft, bounds);
@@ -193,7 +218,7 @@ function placeTipNote(el: HTMLElement, id: string, spot: TipSpot | null, view: W
  * 一张便签。读了信号的部件只在信号或属性变了时才重新渲染，所以界面数据 d（每秒最多更新十次）也作为属性传进来，
  * 它每次都是新的，便签就每次都重新量一遍位置。
  */
-function TipSticky({ id, text }: { id: string; text: string; d: UiData }) {
+function TipSticky({ id, text, coach = false }: { id: string; text: string; coach?: boolean; d: UiData }) {
   const view = windowView.value;
   const spot = tipSpot.value;
   // 开通价签跟着镜头挪，它旁边的便签也要重新贴
@@ -215,9 +240,18 @@ function TipSticky({ id, text }: { id: string; text: string; d: UiData }) {
     transform: `scale(${view.scale}) rotate(${tipTilt(id)}deg)`,
     visibility: place === null ? 'hidden' : 'visible',
   };
+  const acknowledge = id === 'autoDispatchOn' || id === 'waterTown';
   return (
-    <div class="tip sheet" data-part="tip" data-tip={id} ref={paper.ref} style={style} onClick={() => actions.clickTip()}>
-      {text}
+    <div class={coach ? 'tip sheet tutorial-coach' : 'tip sheet'} data-part="tip" data-tip={id}
+      data-tutorial={coach ? id : undefined} ref={paper.ref} style={style} onClick={coach ? undefined : actions.clickTip}>
+      {coach ? <>
+        <div data-part="coach-message">{text}</div>
+        <div class="tutorial-coach-actions">
+          <button type="button" class="business-action" data-part={acknowledge ? 'coach-acknowledge' : 'coach-skip'}
+            onClick={actions.skipTutorial}>{acknowledge ? STR.tutorial.acknowledge : STR.tutorial.skip}</button>
+          <button type="button" class="business-action" data-part="coach-guide" onClick={actions.openGuide}>{STR.tutorial.open}</button>
+        </div>
+      </> : text}
     </div>
   );
 }
@@ -318,6 +352,12 @@ export function OpenTags({ d }: { d: UiData }) {
               <Sheet kind="strip" seed={55} class="block paper office-preparation south-market-preview" part="south-market-preview" style={officeStyle}>
                 <div>{STR.southMarket.preview}</div>
                 <strong>{fmt(STR.southMarket.budget, { price: tag.southMarketBudget })}</strong>
+              </Sheet>
+            )}
+            {tag.eastStationBudget === undefined ? null : (
+              <Sheet kind="strip" seed={59} class="block paper office-preparation south-market-preview" part="east-station-preview" style={officeStyle}>
+                <div>{STR.eastStation.preview}</div>
+                <strong data-part="east-station-startup-budget">{fmt(STR.southMarket.budget, { price: tag.eastStationBudget })}</strong>
               </Sheet>
             )}
             {tag.startupBudget === undefined ? null : (

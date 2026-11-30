@@ -61,6 +61,40 @@ body {
   --s: 1;
 }
 
+.airspace-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.airspace-overlay line {
+  stroke: var(--urgent);
+  stroke-width: 1.4;
+  opacity: 0.32;
+}
+
+.airspace-edge {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 4;
+}
+
+.airspace-zone {
+  fill: url(#airspace-hatch);
+  stroke: var(--urgent);
+  stroke-width: 2;
+}
+
+.airspace-overlay[data-phase="upcoming"] polygon {
+  stroke-dasharray: 6 4;
+}
+
+.airspace-overlay[data-phase="upcoming"] line {
+  opacity: 0.16;
+}
+
 .corner,
 .menu-corner {
   position: absolute;
@@ -160,7 +194,7 @@ body {
   top: calc(110px * var(--s));
 }
 
-/* 右侧：高峰小结和日结的长小票。调度台开放之后停在白板的左边（beside） */
+/* 右侧：打开派单设置时，小票和标签让到面板的左边。 */
 .rt {
   right: 0;
   top: 0;
@@ -170,7 +204,11 @@ body {
 }
 
 .rt.beside {
-  padding-right: 250px;
+  padding-right: 536px;
+}
+
+.rt.beside-dispatcher {
+  padding-right: 656px;
 }
 
 /* 屏幕中间偏上：结局 */
@@ -238,6 +276,28 @@ body {
 
 .challenge-help {
   font-size: 18px;
+}
+
+.challenge-airspace {
+  margin-top: 8px;
+  padding: 4px 9px;
+  border-left: 3px dashed var(--urgent);
+  background: var(--shade);
+}
+
+.challenge-airspace[data-phase="active"] {
+  border-left-style: solid;
+}
+
+.challenge-airspace[data-phase="cleared"] {
+  border-left: 3px solid var(--faint);
+}
+
+.challenge-airspace-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: baseline;
 }
 
 .challenge-actions .challenge-primary {
@@ -629,6 +689,43 @@ button.sheet {
 .water-market-band {
   fill: var(--ink);
   fill-opacity: 0.45;
+}
+
+.ruler-airspace rect {
+  fill: var(--urgent);
+  fill-opacity: 0.14;
+  stroke: var(--urgent);
+  stroke-dasharray: 4 2;
+}
+
+.ruler-airspace[data-phase="active"] rect {
+  fill-opacity: 0.38;
+  stroke-dasharray: none;
+}
+
+.ruler-airspace[data-phase="cleared"] rect {
+  fill: var(--shade);
+  stroke: var(--faint);
+  stroke-dasharray: none;
+}
+
+.ruler-airspace-action {
+  position: absolute;
+  top: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ruler-airspace-action:disabled {
+  cursor: default;
+}
+
+.ruler-airspace-action:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .band-name {
@@ -1245,6 +1342,11 @@ button.link {
 
 /* 本站可购买：一项一行，钱不够时文字变淡，不能买的原因写在名称下面 */
 .card-buy {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   padding: 1px 0;
   cursor: pointer;
 }
@@ -1277,6 +1379,7 @@ button.link {
 }
 
 .card-buy-reason {
+  display: block;
   font-size: 14px;
   line-height: 1.35;
   opacity: 0.7;
@@ -1378,24 +1481,165 @@ button.link {
   cursor: default;
 }
 
-.city-menu {
-  margin: 4px 0;
-  border-block: 1px solid var(--faint);
-}
-
-.city-menu-current,
-.city-menu-brief {
-  padding: 5px 24px;
-  max-width: 270px;
-  font-size: 15px;
-}
-
 .city-menu-item {
   display: block;
   border: 0;
   background: none;
   color: inherit;
   font-family: inherit;
+}
+
+.map-picker-corner {
+  padding-top: 100px;
+}
+
+.map-picker {
+  width: 630px;
+  background: var(--paper);
+  overflow: visible;
+}
+
+.map-album-content {
+  max-height: calc(max(100vh, 720px) / var(--s) - 192px);
+  padding: 14px 24px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-album-tabs {
+  margin-bottom: 14px;
+  font-size: 19px;
+}
+
+.map-album-tabs .business-action {
+  margin: 0;
+  padding: 6px 14px;
+}
+
+.map-album-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.map-album-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--faint);
+  background: var(--ticket);
+}
+
+.map-album-card[aria-current="true"] {
+  border-color: var(--ink);
+}
+
+.map-album-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 12px;
+  font-size: 16px;
+}
+
+.map-album-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  width: 100%;
+}
+
+.map-album-card-heading strong {
+  font-size: 21px;
+}
+
+.map-album-brief,
+.map-album-day,
+.map-album-unlock {
+  margin: 0;
+}
+
+.map-album-brief {
+  flex: 1;
+}
+
+.map-album-day {
+  font-variant-numeric: tabular-nums;
+}
+
+.map-album-unlock {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.map-album-tab-note {
+  margin-bottom: 10px;
+  font-size: 16px;
+}
+
+.map-album-action {
+  margin: 1px 0 0;
+  padding: 5px 12px;
+}
+
+.map-album-preview {
+  --map-preview-water: #2f6eb5;
+  --map-preview-park: #2f8f5f;
+  --map-preview-market: #de8a00;
+  position: relative;
+  aspect-ratio: 2.2;
+  overflow: hidden;
+  border-bottom: 1px solid var(--faint);
+  background: var(--paper);
+}
+
+.map-preview-block,
+.map-preview-river,
+.map-preview-roof {
+  position: absolute;
+}
+
+.map-preview-block {
+  box-sizing: border-box;
+  border: 1px solid var(--shade);
+  background: repeating-linear-gradient(90deg, var(--shade) 0 1px, transparent 1px 12px), var(--street);
+}
+
+.map-preview-block.office,
+.map-preview-block.eastStation {
+  background-color: color-mix(in srgb, var(--map-preview-water) 20%, var(--paper));
+}
+
+.map-preview-block.campus {
+  background-color: color-mix(in srgb, var(--map-preview-park) 26%, var(--paper));
+}
+
+.map-preview-block.southMarket,
+.map-preview-block.waterMarket {
+  background-color: color-mix(in srgb, var(--map-preview-market) 23%, var(--paper));
+}
+
+.map-preview-river {
+  height: 7%;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--map-preview-water) 42%, var(--paper));
+  transform-origin: 0 50%;
+}
+
+.compact-river .map-preview-river {
+  height: 11%;
+}
+
+.map-preview-roof {
+  width: 5px;
+  height: 5px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  transform: translate(-50%, -50%);
 }
 
 .export-code {
@@ -1636,6 +1880,10 @@ button.link {
 }
 
 .board-title.clickable {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -1679,6 +1927,13 @@ button.link {
 .picker-choices .word {
   padding: 0 2px;
   opacity: 0.7;
+}
+
+.board-tabs button.word {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
 }
 
 .board-tabs .word.on,
@@ -2128,8 +2383,8 @@ button.link {
   white-space: nowrap;
 }
 
-.ticket-tab.shifted {
-  margin-right: 492px;
+.ticket-peek > span {
+  display: block;
 }
 
 @keyframes ticket-in {

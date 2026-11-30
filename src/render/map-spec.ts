@@ -2,7 +2,7 @@
 import type { MapV1 } from '../content/table_types.ts';
 import { generateCity } from './city.ts';
 import type { CitySpec } from './city.ts';
-import type { BuildingRole, City, DistrictLandmark } from './city-types.ts';
+import type { BuildingRole, City, DistrictLandmark, Style } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
 import { contains, fromCenter, makeBoard, overlaps, rectCenter, worldBoundsOfBoard } from './geometry.ts';
 
@@ -51,39 +51,58 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }
 
-/** 南岸在原图之外独立生成，拼回原世界坐标，开图前后老片区的屋顶和门面位置不变。 */
+/** 新片区各自生成后拼回原世界坐标，因此已开放的屋顶和店铺不随扩建移动。 */
 export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): City {
   const spec = citySpecFromMap(map, region, helipadNear);
-  const district = map.districts.findIndex(({ id }) => id === 'southMarket');
-  if (district < 0) return generateCity(spec);
-  const mainDistricts = spec.districts.slice(0, district);
-  const base = generateCity({
+  const south = map.districts.findIndex(({ id }) => id === 'southMarket');
+  if (south < 0) return generateCity(spec);
+  const mainDistricts = spec.districts.slice(0, south);
+  let city = generateCity({
     ...spec,
     region: mapRegion(mainDistricts),
     districts: mainDistricts,
-    shops: spec.shops.filter((shop) => shop.district < district),
-    homes: spec.homes.filter((home) => home.district < district),
-    roofs: spec.roofs.filter((roof) => roof.district < district),
+    shops: spec.shops.filter((shop) => shop.district < south),
+    homes: spec.homes.filter((home) => home.district < south),
+    roofs: spec.roofs.filter((roof) => roof.district < south),
   });
-  const market = spec.districts[district]!;
+  const market = spec.districts[south]!;
+  // 给街市与大学城旧街区之间留一条街，不占用原区已画出的街沿。
+  city = appendDistrict(city, spec, region, south, 7919, 'market', { ...market, w: market.w - 28 });
+  const east = map.districts.findIndex(({ id }) => id === 'eastStation');
+  if (east < 0) return { ...city, landmarks: originalLandmarks(city) };
+  const station = spec.districts[east]!;
+  // 铁路和站前广场有完整的空带，商铺和楼只在其南侧生成。
+  city = appendDistrict(city, spec, region, east, 15838, 'rail', {
+    x: station.x + 12, y: station.y + 178, w: station.w - 24, h: station.h - 178,
+  });
+  const terminal: DistrictLandmark = {
+    district: east, kind: 'railTerminal', rect: { x: station.x + 14, y: station.y + 24, w: station.w - 28, h: 148 },
+  };
+  return {
+    ...city,
+    labels: [...city.labels.filter((label) => label.district !== east), { district: east, x: station.x + 552, y: station.y + 163 }],
+    landmarks: [...originalLandmarks(city), terminal],
+  };
+}
+
+function appendDistrict(base: City, spec: CitySpec, region: Rect, district: number, seedOffset: number, style: Style, buildArea: Rect): City {
   const addon = generateCity({
-    seed: spec.seed + 7919,
-    // 给街市与大学城旧街区之间留一条街，不占用原区已画出的街沿。
-    region: { ...market, w: market.w - 28 },
-    districts: [market],
-    districtStyles: ['market'],
+    seed: spec.seed + seedOffset,
+    region: buildArea,
+    districts: [spec.districts[district]!],
+    districtStyles: [style],
     river: spec.river,
     shops: spec.shops.filter((shop) => shop.district === district).map((shop) => ({ ...shop, district: 0 })),
     homes: spec.homes.filter((home) => home.district === district).map((home) => ({ ...home, district: 0 })),
     roofs: spec.roofs.filter((roof) => roof.district === district).map((roof) => ({ ...roof, district: 0 })),
   });
-  const firstShop = map.shops.findIndex((shop) => shop.district === district);
-  const firstHome = map.buildings.findIndex((home) => home.district === district);
-  const firstRoof = map.roofs.findIndex((roof) => roof.district === district);
+  const firstShop = spec.shops.findIndex((shop) => shop.district === district);
+  const firstHome = spec.homes.findIndex((home) => home.district === district);
+  const firstRoof = spec.roofs.findIndex((roof) => roof.district === district);
   const roleOffsets = { shop: firstShop, home: firstHome, roof: firstRoof };
   const offsetRole = (role: BuildingRole): BuildingRole => role.type === 'plain' ? role : { ...role, index: role.index + roleOffsets[role.type] };
   const buildingStart = base.buildings.length;
-  const city: City = {
+  return {
     ...base,
     region,
     streets: [...base.streets, ...addon.streets],
@@ -94,9 +113,11 @@ export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     labels: [...base.labels, ...addon.labels.map((label) => ({ ...label, district }))],
     shops: [...base.shops, ...addon.shops.map((shop) => ({ ...shop, shop: shop.shop + firstShop, building: shop.building + buildingStart }))],
     stations: [...base.stations, ...addon.stations.map((roof) => ({ ...roof, roof: roof.roof + firstRoof, building: roof.building + buildingStart }))],
-    appendedDistrict: { district, blockStart: base.blocks.length, buildingStart, treeStart: base.trees.length, yardStart: base.yards.length },
+    appendedDistricts: [
+      ...(base.appendedDistricts ?? []),
+      { district, blockStart: base.blocks.length, buildingStart, treeStart: base.trees.length, yardStart: base.yards.length },
+    ],
   };
-  return { ...city, landmarks: originalLandmarks(city) };
 }
 
 export interface BoardPlan {

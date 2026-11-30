@@ -26,7 +26,7 @@ describe('南岸街市', () => {
     expect(layout.shops.slice(0, MAP_V1.shops.length)).toEqual(MAP_V1.shops);
     expect(layout.buildings.slice(0, MAP_V1.buildings.length)).toEqual(MAP_V1.buildings);
     expect(layout.roofs.slice(0, firstRoof)).toEqual(MAP_V1.roofs);
-    expect(layout.roofs.slice(firstRoof).map((roof) => roof.size)).toEqual(['small', 'medium', 'large']);
+    expect(layout.roofs.filter((roof) => roof.district === market).map((roof) => roof.size)).toEqual(['small', 'medium', 'large']);
     const state = nearEnding();
     expect(state.world.height).toBe(MAP_V1.height);
     expect(southMarketShown(state)).toBe(false);

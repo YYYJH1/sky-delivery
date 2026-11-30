@@ -11,11 +11,14 @@ export type { ProcurementPurchase } from './campaign/procurement.ts';
 export { LIGHT_STEP_PHASES, STEP_PHASES, advance, step, stepLight } from './step.ts';
 export type { StepObserver, StepPhase } from './step.ts';
 export { hashState } from './hash.ts';
+export { planFlightLeg } from './flight-path.ts';
+export type { FlightLeg, FlightPoint } from './flight-path.ts';
+export type { FlightRestriction } from './types.ts';
 export { addOrder, orderById } from './systems/orders.ts';
 export { creditOrder, deliverOrder, settlement } from './systems/settlement.ts';
-export { createBusinessRng, createRng, nextFloat, nextInt, nextRange, poisson } from './rng.ts';
+export { createBusinessRng, createEastStationRng, createRng, nextFloat, nextInt, nextRange, poisson } from './rng.ts';
 export type { RngState } from './rng.ts';
-export { DISTRICT_SOUTH_MARKET, buildWorld, planStations } from './world.ts';
+export { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, buildWorld, planStations } from './world.ts';
 export { buildRound, canPool, dispatchRound, dispatchable, planRound, previewDispatch, recordEarlyDispatches, roundSequence, ruleIds } from './dispatch/index.ts';
 export type {
   Assignment,
@@ -63,9 +66,10 @@ export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSc
 export type { BusinessSchedule } from './campaign/business.ts';
 export { SOUTH_MARKET_FAIR, southMarketFairNextDay, southMarketFairOffer } from './campaign/south-market-fair.ts';
 export type { SouthMarketFair, SouthMarketFairSlot } from './types.ts';
-export { DISTRICT_ACTIVITIES, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityWaves } from './campaign/district-activities.ts';
+export { DISTRICT_ACTIVITIES, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew } from './campaign/district-activities.ts';
+export { EAST_STATION_OPEN_PRICE, EAST_STATION_REVEAL_STAR, EAST_STATION_STATION_BASE } from './campaign/east-station.ts';
 export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
-export { buildCampaignWorld, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
+export { buildCampaignWorld, eastStationCanReveal, eastStationShown, expandEastStation, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
 export { campaignArrivals, districtLambda } from './campaign/arrivals.ts';
 export { currentOpeningMultiplier, districtOpenDay, officePreparationUntilDay, openingMultiplier, openingPhase } from './campaign/opening.ts';
 export type { OpeningPhase } from './campaign/opening.ts';
@@ -106,6 +110,6 @@ export {
   OPERATING_WEEK_DAYS, OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_RATE, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_PEAK_BOOST,
   OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
-  operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan,
+  operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
   activeWeekSupport, operatingWeekDonorDrones, operatingWeekMealPlan, operatingWeekMealEditDay,
 } from './campaign/operating-week.ts';
