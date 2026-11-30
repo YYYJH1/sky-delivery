@@ -2,9 +2,9 @@ import { CHALLENGES, MEAL_RUSH_SHOP_IDS } from '../app/index.ts';
 import type { ChallengeId, ChallengeView } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { DEFAULT_NAMESPACE } from '../save/index.ts';
-import type { KeyValueStore } from '../save/index.ts';
-import { originalEndingRemembered, readCityArchive } from './boot.ts';
-import { cityFromSearch, cityUrl } from './cities.ts';
+import type { CareerSlot, KeyValueStore } from '../save/index.ts';
+import { originalCareerCompleted } from './boot.ts';
+import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from './cities.ts';
 
 export interface ChallengeRecord {
   readonly stretch: boolean;
@@ -18,9 +18,14 @@ export const challengeMapCards = CHALLENGES.map((stage) => ({ id: stage.id, city
   airspace: stage.id === 'plaza-relay' ? stage.airspace : undefined }));
 export const mealShopIds = MEAL_RUSH_SHOP_IDS;
 
-/** 网址的城市参数标记返回哪座经营城。挑战地图仍由关卡定义决定。 */
-export function challengeUrl(href: string, id: ChallengeId | null, origin: CityId = cityFromSearch(new URL(href).search)): URL {
-  const url = cityUrl(href, origin);
+/** 网址保留原来的城市与经营档。挑战地图仍由关卡定义决定。 */
+export function challengeUrl(
+  href: string,
+  id: ChallengeId | null,
+  origin: CityId = cityFromSearch(new URL(href).search),
+  slot: CareerSlot | undefined = careerFromSearch(new URL(href).search),
+): URL {
+  const url = slot === undefined ? cityUrl(href, origin) : careerUrl(href, origin, slot);
   if (id !== null) url.searchParams.set('challenge', id);
   else url.searchParams.delete('challenge');
   return url;
@@ -28,7 +33,7 @@ export function challengeUrl(href: string, id: ChallengeId | null, origin: CityI
 
 /** 核对是否已完成原城，读回早期存档后仍保留挑战入口。 */
 export async function canEnterChallenge(store: KeyValueStore, namespace?: string): Promise<boolean> {
-  return await originalEndingRemembered(store, namespace) || (await readCityArchive(store, 'original', namespace))?.campaign?.ending != null;
+  return originalCareerCompleted(store, namespace);
 }
 
 export function challengeUnlocked(records: ChallengeRecords, id: ChallengeId): boolean {

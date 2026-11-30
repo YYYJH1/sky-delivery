@@ -850,13 +850,14 @@ export function Menu({ d }: { d: UiData }) {
   const pickerOpen = mapPickerOpen.value;
   const guide = guideOpen.value;
   const saves = savePanel.value;
-  const savesOpen = saves !== null;
+  const saveMode = saves?.mode ?? null;
   const mapsButton = useRef<HTMLButtonElement>(null);
   const guideButton = useRef<HTMLButtonElement>(null);
   const savesButton = useRef<HTMLButtonElement>(null);
+  const newGameButton = useRef<HTMLButtonElement>(null);
   const pickerWasOpen = useRef(false);
   const guideWasOpen = useRef(false);
-  const savesWasOpen = useRef(false);
+  const previousSaveMode = useRef<typeof saveMode>(null);
   useLayoutEffect(() => {
     if (!pickerOpen && pickerWasOpen.current) mapsButton.current?.focus();
     pickerWasOpen.current = pickerOpen;
@@ -866,9 +867,10 @@ export function Menu({ d }: { d: UiData }) {
     guideWasOpen.current = guide;
   }, [guide]);
   useLayoutEffect(() => {
-    if (!savesOpen && savesWasOpen.current) savesButton.current?.focus();
-    savesWasOpen.current = savesOpen;
-  }, [savesOpen]);
+    if (saveMode === null && previousSaveMode.current === 'saves') savesButton.current?.focus();
+    if (saveMode === null && previousSaveMode.current === 'new') newGameButton.current?.focus();
+    previousSaveMode.current = saveMode;
+  }, [saveMode]);
   if (!menuOpen.value) return null;
   const challenge = challengePanel.value;
   if (challenge !== null) {
@@ -900,6 +902,9 @@ export function Menu({ d }: { d: UiData }) {
           <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
         </div>
         <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-new-game" ref={newGameButton} onClick={actions.openNewGame}>
+          {STR.savePanel.newGame.title}
+        </button>
         <button type="button" class="menu-item city-menu-item" data-part="menu-maps" ref={mapsButton} onClick={actions.openMapPicker}>
           {STR.mapPicker.title}
         </button>

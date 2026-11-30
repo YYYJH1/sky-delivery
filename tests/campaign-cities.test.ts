@@ -4,10 +4,10 @@ import { applyCommand, createState, districtLambda, hashState, quoteCommand, sta
 import { generateCity } from '../src/render/city.ts';
 import { citySpecFromMap } from '../src/render/map-spec.ts';
 import { roofsByIndex } from '../src/render/scene.ts';
-import { MemoryStore, citySlotOptions, encodeSaveCode, saveGame, slotKey } from '../src/save/index.ts';
-import { bootCity, readCityArchive, readImport } from '../src/ui/boot.ts';
+import { MemoryStore, citySlotOptions, encodeSaveCode, saveGame, slotKey, startCareer } from '../src/save/index.ts';
+import { bootCity, newCampaign, readCityArchive, readImport } from '../src/ui/boot.ts';
 import { challengeUrl } from '../src/ui/challenge-mode.ts';
-import { cityFromSearch, cityUrl } from '../src/ui/cities.ts';
+import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from '../src/ui/cities.ts';
 import { MAP_PLAN } from '../src/ui/map-state.ts';
 import { openDistrictLabel } from '../src/ui/tags.ts';
 import { campaignOf } from './campaign-helpers.ts';
@@ -78,6 +78,38 @@ describe('城市存档槽', () => {
     const next = challengeUrl(challenge.href, 'water-market');
     expect(challengeUrl(next.href, null).href).toBe(source);
     expect(challengeUrl('https://example.test/game?challenge=water-market', null).href).toBe('https://example.test/game');
+  });
+
+  it('同城第二档成为默认续玩的进度，明确选第一档及挑战返回仍指向原档', async () => {
+    const store = new MemoryStore();
+    const older = newCampaign(17);
+    older.step = 3600;
+    campaignOf(older).ending = { step: 3600, days: 1, orders: 200 };
+    await saveGame(store, older, WALL, citySlotOptions('original'));
+    const untouched = await store.get(slotKey('main'));
+    await startCareer(store, 'original', 2, newCampaign(91), { savedAt: WALL, expectedToken: null });
+
+    const latest = await bootCity(store, WALL, 7, 'original');
+    expect(latest).toMatchObject({ slot: 2, originalCompleted: true, waterTownReached: true, booted: { savedStep: 0 } });
+    expect(latest.booted.state.config.seed).toBe(91);
+    expect((await bootCity(store, WALL, 7, 'original', undefined, false, 1)).booted.savedStep).toBe(3600);
+    expect(await store.get(slotKey('main'))).toBe(untouched);
+
+    const first = careerUrl('https://example.test/game?look=night', 'original', 1);
+    const challenge = challengeUrl(first.href, 'double-peak');
+    const next = challengeUrl(challenge.href, 'water-market');
+    expect(challengeUrl(next.href, null).href).toBe(first.href);
+    expect(careerFromSearch(cityUrl(first.href, 'waterTown').search)).toBeUndefined();
+  });
+
+  it('经营档目录有损坏时不把临时开局指定为自动档', async () => {
+    const store = new MemoryStore();
+    await saveGame(store, newCampaign(17), WALL);
+    const old = await store.get(slotKey('main'));
+    await store.set('sky-delivery.careers', '{');
+    const temporary = await bootCity(store, WALL, 91, 'original');
+    expect(temporary).toMatchObject({ slot: 1, save: null, booted: { status: 'unavailable' } });
+    expect(await store.get(slotKey('main'))).toBe(old);
   });
 
   it('原城结局后可以另开水乡，两个城市的资金、奖励、主档和备份各自保留', async () => {

@@ -1,14 +1,16 @@
+import type { Ref } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { formatSavedAt } from './boot.ts';
 import { CHECKPOINT_NAME_LIMIT } from './save-panel-model.ts';
-import type { ManualSaveSlot, SavePanelDetails, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
+import type { CareerCard, CareerSlot, ManualSaveSlot, SavePanelDetails, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { clockText, dayNumber } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
 import { actions } from './state.ts';
 
 const COPY = STR.savePanel;
+const NEW = COPY.newGame;
 const CITIES = ['original', 'waterTown'] as const;
 
 function progress(step: number): string {
@@ -24,9 +26,22 @@ function slotTitle(slot: SavePanelSlot): string {
   return slot.damaged === true ? COPY.damaged : COPY.empty;
 }
 
+function careerName(slot: CareerSlot, name = ''): string {
+  return name || fmt(COPY.career.slot, { slot });
+}
+
+function activeCareer(view: SavePanelView): boolean {
+  return view.current === view.selected && view.currentCareer === view.selectedCareer;
+}
+
+function namedCity(city: CityId, name: string): string {
+  return fmt(COPY.career.namedCity, { city: STR.city[city], name });
+}
+
 type Draft =
   | { type: 'write' | 'rename' | 'restore' | 'import'; slot: SavePanelSlot }
-  | { type: 'undo'; details: SavePanelDetails };
+  | { type: 'undo'; details: SavePanelDetails }
+  | { type: 'careerRename'; career: CareerCard; token: string | null };
 
 interface ConfirmationCopy {
   title: string;
@@ -36,8 +51,10 @@ interface ConfirmationCopy {
 }
 
 function confirmation(draft: Draft, view: SavePanelView): ConfirmationCopy {
-  const city = STR.city[view.selected];
-  const step = view.current === view.selected ? view.liveStep : view.auto?.step;
+  if (draft.type === 'careerRename') return { title: COPY.career.rename, lines: [], button: COPY.renameAction, name: true };
+  const selected = view.careers.find(({ slot }) => slot === view.selectedCareer);
+  const city = namedCity(view.selected, careerName(view.selectedCareer, selected?.name));
+  const step = activeCareer(view) ? view.liveStep : view.auto?.step;
   const current = step === undefined ? [] : [fmt(COPY.here, { progress: progress(step) })];
   if (draft.type === 'undo') {
     return {
@@ -61,10 +78,11 @@ function confirmation(draft: Draft, view: SavePanelView): ConfirmationCopy {
     ? [fmt(COPY.overwritePrompt, { name: slotTitle(slot), progress: progress(slot.details.step) })]
     : slot.damaged === true ? [COPY.damagedPrompt] : [];
   if (draft.type === 'import') {
-    const target = view.preview?.city ?? view.selected;
+    const preview = view.preview;
+    const target = preview === null ? city : namedCity(preview.city, careerName(preview.career, preview.careerName));
     return {
       title: COPY.overwrite,
-      lines: [fmt(COPY.importOverwrite, { city: STR.city[target], slot: slotName(slot.slot) }), ...overwrite],
+      lines: [fmt(COPY.importOverwrite, { city: target, slot: slotName(slot.slot) }), ...overwrite],
       button: COPY.overwriteAction,
       name: false,
     };
@@ -112,8 +130,9 @@ function ConfirmForm({ copy, name, setName, disabled, cancel, apply }: {
   );
 }
 
-function AutoSave({ view }: { view: SavePanelView }) {
-  const active = view.current === view.selected;
+function AutoSave({ view, rename }: { view: SavePanelView; rename: (career: CareerCard) => void }) {
+  const active = activeCareer(view);
+  const selected = view.careers.find(({ slot }) => slot === view.selectedCareer);
   const auto = view.auto;
   const step = active ? view.liveStep : auto?.step;
   const savedAt = auto === null ? null : fmt(COPY.savedAt, { time: formatSavedAt(auto.savedAt) });
@@ -132,13 +151,17 @@ function AutoSave({ view }: { view: SavePanelView }) {
         </p> : null}
         {auto?.recovered === true ? <p class="save-info">{COPY.recovered}</p> : null}
       </div>
-      {active ? (
-        <button type="button" class="save-button save-primary" data-part="save-now" disabled={view.busy || view.loading || view.status === 'saving'}
-          onClick={() => actions.runSavePanel({ type: 'saveNow' })}>{COPY.saveNow}</button>
-      ) : auto === null ? null : (
-        <button type="button" class="save-button save-primary" data-part="save-continue-city" disabled={view.busy || view.loading}
-          onClick={() => actions.runSavePanel({ type: 'continueCity', city: view.selected })}>{STR.mapPicker.resume}</button>
-      )}
+      <div class="save-actions">
+        {selected?.occupied === true ? <button type="button" class="save-button save-quiet" data-part="save-career-rename"
+          disabled={view.busy || view.loading} onClick={() => rename(selected)}>{COPY.career.rename}</button> : null}
+        {active ? (
+          <button type="button" class="save-button save-primary" data-part="save-now" disabled={view.busy || view.loading || view.status === 'saving'}
+            onClick={() => actions.runSavePanel({ type: 'saveNow' })}>{COPY.saveNow}</button>
+        ) : auto === null ? null : (
+          <button type="button" class="save-button save-primary" data-part="save-continue-city" disabled={view.busy || view.loading}
+            onClick={() => actions.runSavePanel({ type: 'continueCity', city: view.selected, career: view.selectedCareer })}>{STR.mapPicker.resume}</button>
+        )}
+      </div>
     </div>
   );
 }
@@ -198,7 +221,7 @@ function ImportForm({ view, cancel, target, setTarget, selectSlot }: {
   view: SavePanelView;
   cancel: () => void;
   target: number | null;
-  setTarget: (target: number) => void;
+  setTarget: (target: number | null) => void;
   selectSlot: (slot: SavePanelSlot) => void;
 }) {
   const [code, setCode] = useState('');
@@ -228,10 +251,24 @@ function ImportForm({ view, cancel, target, setTarget, selectSlot }: {
       ) : (
         <>
           <div class="save-import-summary" data-part="save-import-summary">
-            <strong>{STR.city[preview.city]}</strong>
+            <strong>{namedCity(preview.city, careerName(preview.career, preview.careerName))}</strong>
             <p class="save-progress">{progress(preview.step)}</p>
             <p class="save-info">{fmt(COPY.importDate, { time: formatSavedAt(preview.savedAt) })}</p>
           </div>
+          <label class="save-field">
+            <span>{COPY.career.importTarget}</span>
+            <select data-part="save-import-career" value={preview.career} disabled={view.busy} onChange={(event) => {
+              const slot = Number(event.currentTarget.value);
+              if (slot === 1 || slot === 2) {
+                setTarget(null);
+                actions.runSavePanel({ type: 'importCareer', slot });
+              }
+            }}>
+              {preview.careers.map((career) => <option key={career.slot} value={career.slot}>
+                {careerName(career.slot, career.name)}
+              </option>)}
+            </select>
+          </label>
           <label class="save-field">
             <span>{COPY.importTarget}</span>
             <select ref={targetSelect} data-part="save-import-target" value={destination?.slot ?? ''} disabled={view.busy}
@@ -273,6 +310,163 @@ function ExportCode({ code }: { code: string }) {
   );
 }
 
+function SaveCities({ view, selectedRef, select }: {
+  view: SavePanelView;
+  selectedRef: Ref<HTMLButtonElement>;
+  select: (city: CityId) => void;
+}) {
+  return (
+    <div class="save-city-tabs" role="group" aria-label={view.mode === 'new' ? NEW.cities : COPY.cities}>
+      {CITIES.map((city) => {
+        const locked = view.mode === 'new' && city === 'waterTown' && !view.waterTownUnlocked;
+        return <button key={city} type="button" class="save-button" data-part={`save-city-${city}`}
+          ref={city === view.selected ? selectedRef : undefined} aria-pressed={city === view.selected} disabled={view.busy || locked}
+          onClick={() => select(city)}>{locked ? fmt(NEW.lockedCity, { city: STR.city[city] }) : STR.city[city]}</button>;
+      })}
+    </div>
+  );
+}
+
+function CareerChoices({ view, chosen, mode, select }: {
+  view: SavePanelView;
+  chosen: CareerSlot | null;
+  mode: 'empty' | 'existing';
+  select: (slot: CareerSlot) => void;
+}) {
+  return (
+    <div class="save-career-choices" role="group" aria-label={COPY.career.title}>
+      {view.careers.map((card) => {
+        const current = view.current === view.selected && view.currentCareer === card.slot;
+        const name = careerName(card.slot, card.name);
+        const step = current ? view.liveStep : card.step;
+        const details = step !== null ? progress(step) : card.damaged ? COPY.damaged : card.occupied ? COPY.noAuto : COPY.career.empty;
+        const unavailable = mode === 'empty' ? card.occupied : !card.occupied;
+        return <button key={card.slot} type="button" class="save-button save-career-choice" data-part={`save-career-${card.slot}`}
+          disabled={view.loading || view.busy || unavailable} aria-pressed={chosen === card.slot} onClick={() => select(card.slot)}>
+          <strong data-part={`save-career-name-${card.slot}`} title={name}>{name}</strong>
+          <span data-part={`save-career-progress-${card.slot}`}>{details}</span>
+          {current ? <span class="save-career-current">{COPY.career.current}</span> : null}
+        </button>;
+      })}
+    </div>
+  );
+}
+
+function AffectedSaves({ view, disabled }: { view: SavePanelView; disabled: boolean }) {
+  const step = activeCareer(view) ? view.liveStep : view.auto?.step;
+  const damaged = view.careers.find(({ slot }) => slot === view.selectedCareer)?.damaged === true;
+  const summary = step === undefined ? (damaged ? COPY.damaged : COPY.noAuto) : fmt(NEW.archived, { progress: progress(step) });
+  return (
+    <section class="save-affected" data-part="new-game-affected" aria-label={NEW.manage}>
+      <p>{NEW.affected}</p>
+      <ul class="save-affected-list">
+        <li>
+          <span>{summary}</span>
+          {step === undefined ? null : <button type="button" class="save-button save-quiet" data-part="new-game-export-auto"
+            disabled={disabled} onClick={() => actions.runSavePanel({ type: 'export' })}>{NEW.exportAuto}</button>}
+        </li>
+        {view.slots.filter(({ details, damaged }) => details !== null || damaged === true).map((slot) => (
+          <li key={slot.slot}>
+            <div><strong>{slotTitle(slot)}</strong>
+              <p class="save-info">{slotName(slot.slot)}{slot.details === null ? null : <> · {progress(slot.details.step)}</>}</p>
+            </div>
+            {slot.details === null ? null : <button type="button" class="save-button save-quiet" data-part={`new-game-export-${slot.slot}`}
+              disabled={disabled} onClick={() => actions.runSavePanel({ type: 'export', slot: slot.slot, token: slot.token })}>{COPY.exportSlot}</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NewGame({ view, cityButton }: { view: SavePanelView; cityButton: Ref<HTMLButtonElement> }) {
+  const [managing, setManaging] = useState(false);
+  const [replacement, setReplacement] = useState<CareerSlot | null>(null);
+  const [review, setReview] = useState<{ slot: CareerSlot; token: string | null } | null>(null);
+  const disabled = view.loading || view.busy;
+  const picked = view.careers.find(({ slot }) => slot === view.selectedCareer);
+  const full = view.careers.length > 0 && view.careers.every(({ occupied }) => occupied);
+  const reviewing = review !== null && review.slot === picked?.slot;
+  const replacing = full && managing && picked?.slot === replacement && picked?.occupied === true;
+  const preservesCurrent = !replacing || !activeCareer(view);
+  const replacementHeading = useRef<HTMLHeadingElement>(null);
+  const replacementPrompt = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (reviewing) replacementHeading.current?.focus();
+    else if (managing) replacementPrompt.current?.focus();
+  }, [managing, reviewing]);
+  const start = (slot: CareerSlot, replace: boolean, token: string | null): void => {
+    actions.runSavePanel({ type: 'createCareer', slot, replace, token });
+  };
+
+  return (
+    <div class="save-form" data-part="new-game" onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.isComposing || view.busy || view.code !== null) return;
+      if (review !== null) setReview(null);
+      else if (managing) { setManaging(false); setReplacement(null); }
+      else return;
+      event.stopPropagation();
+    }}>
+      {view.code !== null ? <ExportCode code={view.code} /> : <>
+        {reviewing ? null : <SaveCities view={view} selectedRef={cityButton} select={(city) => {
+          if (city === view.selected) return;
+          setManaging(false);
+          setReplacement(null);
+          setReview(null);
+          actions.runSavePanel({ type: 'city', city });
+        }} />}
+        {reviewing && picked !== undefined ? <h3 ref={replacementHeading} tabIndex={-1}>
+          {fmt(NEW.replace, { city: STR.city[view.selected], name: careerName(picked.slot, picked.name) })}
+        </h3> : null}
+        <p>{fmt(NEW.opening, { city: STR.city[view.selected] })}</p>
+        {preservesCurrent ? <p data-part="new-game-preserves">{fmt(NEW.preserve, {
+          city: STR.city[view.current], name: careerName(view.currentCareer, view.currentName), progress: progress(view.liveStep),
+        })}</p> : null}
+        {view.message === null ? null : <p class="save-message" role="status" data-part="save-message">{view.message}</p>}
+        {view.loading ? <p class="save-info" role="status">{COPY.reading}</p> : null}
+        {full && managing ? <>
+          {reviewing ? null : <>
+            <p ref={replacementPrompt} tabIndex={-1}>{NEW.choose}</p>
+            <CareerChoices view={view} chosen={replacement} mode="existing" select={(slot) => {
+              setReplacement(slot);
+              actions.runSavePanel({ type: 'career', slot });
+            }} />
+          </>}
+          {replacing ? <AffectedSaves view={view} disabled={disabled} /> : null}
+          <div class="save-actions">
+            <button type="button" class="save-button" data-part="new-game-back" disabled={view.busy} onClick={() => {
+              if (reviewing) setReview(null);
+              else { setManaging(false); setReplacement(null); }
+            }}>{NEW.back}</button>
+            {reviewing ? <button type="button" class="save-button save-primary" data-part="new-game-replace" disabled={disabled || !replacing}
+              onClick={() => start(review.slot, true, review.token)}>{NEW.confirm}</button>
+              : <button type="button" class="save-button save-primary" data-part="new-game-review" disabled={disabled || !replacing}
+                onClick={() => { if (picked !== undefined) setReview({ slot: picked.slot, token: view.careerToken }); }}>{NEW.review}</button>}
+          </div>
+        </> : null}
+        {full && !managing ? <>
+          <p>{NEW.full}</p>
+          <div class="save-actions">
+            <button type="button" class="save-button" data-part="new-game-cancel" onClick={actions.closeSavePanel} disabled={view.busy}>{COPY.cancel}</button>
+            <button type="button" class="save-button save-primary" data-part="new-game-manage" disabled={disabled}
+              onClick={() => setManaging(true)}>{NEW.manage}</button>
+          </div>
+        </> : null}
+        {!full ? <>
+          {view.careers.length === 0 ? null : <CareerChoices view={view} chosen={view.selectedCareer} mode="empty"
+            select={(slot) => actions.runSavePanel({ type: 'career', slot })} />}
+          {picked?.occupied === false ? <p>{fmt(NEW.room, { slot: careerName(picked.slot, picked.name) })}</p> : null}
+          <div class="save-actions">
+            <button type="button" class="save-button" data-part="new-game-cancel" onClick={actions.closeSavePanel} disabled={view.busy}>{COPY.cancel}</button>
+            <button type="button" class="save-button save-primary" data-part="new-game-start" disabled={disabled || picked?.occupied !== false}
+              onClick={() => { if (picked?.occupied === false) start(picked.slot, false, view.careerToken); }}>{NEW.start}</button>
+          </div>
+        </> : null}
+      </>}
+    </div>
+  );
+}
+
 export function SavePanel({ view }: { view: SavePanelView }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [name, setName] = useState('');
@@ -282,15 +476,16 @@ export function SavePanel({ view }: { view: SavePanelView }) {
   const [more, setMore] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const cityButton = useRef<HTMLButtonElement>(null);
-  const mode = draft !== null ? 'confirm' : importing ? 'import' : view.code !== null ? 'export' : 'list';
+  const mode = view.mode === 'new' ? 'new' : draft !== null ? 'confirm' : importing ? 'import' : view.code !== null ? 'export' : 'list';
   useLayoutEffect(() => {
     if (body.current !== null) body.current.scrollTop = 0;
-    if (mode === 'list') cityButton.current?.focus();
+    if (mode === 'list' || mode === 'new') cityButton.current?.focus();
   }, [mode]);
   const disabled = view.loading || view.busy;
-  const active = view.current === view.selected;
+  const active = activeCareer(view);
   const begin = (next: Draft): void => {
     if (next.type === 'rename' || next.type === 'write') setName(next.slot.details?.name || slotName(next.slot.slot));
+    else if (next.type === 'careerRename') setName(careerName(next.career.slot, next.career.name));
     setDraft(next);
   };
   const cancelImport = (): void => {
@@ -304,7 +499,8 @@ export function SavePanel({ view }: { view: SavePanelView }) {
   const apply = (): void => {
     if (draft === null) return;
     setDraft(null);
-    if (draft.type === 'undo') actions.runSavePanel({ type: 'undo' });
+    if (draft.type === 'careerRename') actions.runSavePanel({ type: 'renameCareer', slot: draft.career.slot, name: name.trim(), token: draft.token });
+    else if (draft.type === 'undo') actions.runSavePanel({ type: 'undo' });
     else if (draft.type === 'import') finishImport(draft.slot);
     else if (draft.type === 'restore') actions.runSavePanel({ type: 'restore', slot: draft.slot.slot, token: draft.slot.token });
     else actions.runSavePanel({ type: draft.type, slot: draft.slot.slot, name: name.trim(), token: draft.slot.token });
@@ -312,33 +508,33 @@ export function SavePanel({ view }: { view: SavePanelView }) {
 
   return (
     <div class="menu-corner save-panel-corner" onKeyDown={(event) => {
-      if (event.key !== 'Escape' || event.isComposing || mode === 'list') return;
+      if (event.key !== 'Escape' || event.isComposing || mode === 'list' || mode === 'new') return;
       event.stopPropagation();
       if (view.busy) return;
       if (mode === 'confirm') setDraft(null);
       else if (mode === 'import') cancelImport();
       else actions.runSavePanel({ type: 'closeExport' });
     }}>
-      <Sheet kind="strip" seed={87} class="block paper save-manager" part="save-panel" attrs={{ role: 'region', 'aria-label': COPY.title }}>
+      <Sheet kind="strip" seed={87} class="block paper save-manager" part="save-panel" attrs={{ role: 'region', 'aria-label': mode === 'new' ? NEW.title : COPY.title }}>
         <div class="panel-heading menu-heading">
-          <strong>{COPY.title}</strong>
+          <strong>{mode === 'new' ? NEW.title : COPY.title}</strong>
           <button type="button" class="panel-close inline" data-part="save-panel-close" onClick={actions.closeSavePanel} disabled={view.busy}>
             <span aria-hidden="true">×</span> {STR.hud.closePanel}
           </button>
         </div>
         <div class="save-panel-scroll" ref={body}>
-          {draft !== null ? <ConfirmForm copy={confirmation(draft, view)} name={name} setName={setName} disabled={disabled}
+          {mode === 'new' ? <NewGame view={view} cityButton={cityButton} /> : draft !== null ? <ConfirmForm copy={confirmation(draft, view)} name={name} setName={setName} disabled={disabled}
             cancel={() => setDraft(null)} apply={apply} /> : importing ? (
             <ImportForm view={view} cancel={cancelImport} target={importTarget} setTarget={setImportTarget}
               selectSlot={(slot) => slot.details === null && slot.damaged !== true ? finishImport(slot) : begin({ type: 'import', slot })} />
           ) : view.code !== null ? <ExportCode code={view.code} /> : (
             <>
-              <div class="save-city-tabs" role="group" aria-label={COPY.cities}>
-                {CITIES.map((city: CityId) => <button key={city} type="button" class="save-button" data-part={`save-city-${city}`}
-                  ref={city === view.selected ? cityButton : undefined} aria-pressed={city === view.selected} disabled={view.busy}
-                  onClick={() => { setMoreSlot(null); actions.runSavePanel({ type: 'city', city }); }}>{STR.city[city]}</button>)}
-              </div>
-              <AutoSave view={view} />
+              <SaveCities view={view} selectedRef={cityButton} select={(city) => { setMoreSlot(null); actions.runSavePanel({ type: 'city', city }); }} />
+              <CareerChoices view={view} chosen={view.selectedCareer} mode="existing" select={(slot) => {
+                setMoreSlot(null);
+                actions.runSavePanel({ type: 'career', slot });
+              }} />
+              <AutoSave view={view} rename={(career) => begin({ type: 'careerRename', career, token: view.careerToken })} />
               {view.message === null ? null : <p class="save-message" role="status" data-part="save-message">{view.message}</p>}
               <h3 class="save-manual-title">{COPY.manual}</h3>
               {view.loading ? <p class="save-info" role="status">{COPY.reading}</p> : (

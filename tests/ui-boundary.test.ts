@@ -189,6 +189,9 @@ describe('部件不碰游戏状态', () => {
     'writeCheckpoint',
     'renameCheckpoint',
     'rollbackCheckpoint',
+    'renameCareer',
+    'startCareer',
+    'rememberCareer',
     // 开放、便签、日结、小结、两套策略、离开结算、读档时删效果跟踪，改的也是游戏状态
     'unlock',
     'refreshUnlocks',

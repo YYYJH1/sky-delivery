@@ -1,6 +1,8 @@
 import type { CityId } from '../content/cities_v1.ts';
+import type { CareerSlot } from '../save/index.ts';
 
 export { CHECKPOINT_NAME_LIMIT } from '../save/index.ts';
+export type { CareerSlot };
 
 export type ManualSaveSlot = 1 | 2 | 3;
 
@@ -18,9 +20,24 @@ export interface SavePanelSlot {
   readonly token: string | null;
 }
 
+export interface CareerCard {
+  readonly slot: CareerSlot;
+  readonly name: string;
+  readonly occupied: boolean;
+  readonly step: number | null;
+  readonly damaged?: boolean;
+}
+
 export interface SavePanelView {
+  readonly mode: 'saves' | 'new';
   readonly current: CityId;
+  readonly currentCareer: CareerSlot;
+  readonly currentName: string;
   readonly selected: CityId;
+  readonly selectedCareer: CareerSlot;
+  readonly careers: readonly CareerCard[];
+  readonly careerToken: string | null;
+  readonly waterTownUnlocked: boolean;
   readonly loading: boolean;
   readonly busy: boolean;
   readonly liveStep: number;
@@ -30,6 +47,9 @@ export interface SavePanelView {
   readonly undo: (SavePanelDetails & { readonly token: string }) | null;
   readonly preview: (SavePanelDetails & {
     readonly city: CityId;
+    readonly career: CareerSlot;
+    readonly careerName?: string;
+    readonly careers: readonly CareerCard[];
     readonly slots: readonly SavePanelSlot[];
     readonly defaultSlot: ManualSaveSlot | null;
   }) | null;
@@ -39,13 +59,17 @@ export interface SavePanelView {
 
 export type SavePanelCommand =
   | { type: 'city'; city: CityId }
+  | { type: 'career'; slot: CareerSlot }
+  | { type: 'renameCareer'; slot: CareerSlot; name: string; token: string | null }
+  | { type: 'createCareer'; slot: CareerSlot; replace: boolean; token: string | null }
   | { type: 'saveNow' }
   | { type: 'write' | 'rename'; slot: ManualSaveSlot; name: string; token: string | null }
   | { type: 'restore'; slot: ManualSaveSlot; token: string | null }
   | { type: 'undo' }
   | { type: 'preview'; code: string }
+  | { type: 'importCareer'; slot: CareerSlot }
   | { type: 'cancelImport' }
   | { type: 'import'; slot: ManualSaveSlot; token: string | null }
   | { type: 'export'; slot?: ManualSaveSlot; token?: string | null }
   | { type: 'closeExport' }
-  | { type: 'continueCity'; city: CityId };
+  | { type: 'continueCity'; city: CityId; career?: CareerSlot };

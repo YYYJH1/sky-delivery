@@ -2742,6 +2742,7 @@ button.link {
 }
 
 .save-city-tabs [aria-pressed="true"],
+.save-career-choices [aria-pressed="true"],
 .save-primary {
   border-color: var(--ink);
   background: var(--ink);
@@ -2760,6 +2761,35 @@ button.link {
   cursor: default;
 }
 
+.save-career-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.save-career-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.save-career-choice strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.save-career-choice span {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.save-career-current {
+  font-weight: 700;
+}
+
 .save-auto,
 .save-slot-main {
   display: flex;
@@ -2772,6 +2802,32 @@ button.link {
   padding: 12px 14px;
   border: 1px solid var(--faint);
   background: var(--ticket);
+}
+
+.save-auto .save-actions {
+  justify-content: flex-end;
+}
+
+.save-affected {
+  padding: 10px 12px;
+  border: 1px solid var(--shade);
+  background: var(--ticket);
+}
+
+.save-affected-list {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.save-affected-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--shade);
+  overflow-wrap: anywhere;
 }
 
 .save-progress,

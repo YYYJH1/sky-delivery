@@ -1,24 +1,27 @@
 import type { CityId } from '../content/cities_v1.ts';
-import { STR } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.zh.ts';
 import type { SimState } from '../core/index.ts';
-import { CheckpointError, citySlotOptions, encodeSaveCode, listCheckpoints, readCheckpoint, renameCheckpoint, rollbackCheckpoint, saveGame, writeCheckpoint } from '../save/index.ts';
-import type { CheckpointSummary, KeyValueStore } from '../save/index.ts';
-import { readCityProgress, readImport, rememberOriginalEnding } from './boot.ts';
+import { CareerError, CheckpointError, careerSlotOptions, encodeSaveCode, listCheckpoints, readCareerCatalog, readCareerProgress, readCheckpoint, renameCareer, renameCheckpoint, rollbackCheckpoint, saveGame, startCareer, writeCheckpoint } from '../save/index.ts';
+import type { CareerSlot, CheckpointSummary, KeyValueStore } from '../save/index.ts';
+import { readImport, rememberOriginalEnding } from './boot.ts';
 import type { SavePanelCommand, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { savePanel } from './state.ts';
 
 interface SavePanelHost {
   readonly city: CityId;
+  readonly career: CareerSlot;
   readonly game: SimState;
   readonly store: KeyValueStore;
   readonly namespace: string | undefined;
   now(): number;
+  waterTownUnlocked(): boolean;
+  freshState(city: CityId): SimState;
   currentAuto(): Pick<SavePanelView, 'auto' | 'status'>;
   saveNow(): Promise<void>;
   prepareReplacement(saveCurrent: boolean): Promise<boolean>;
   resumeAfterFailure(): void;
-  enterCity(city: CityId): void;
-  continueCity(city: CityId): void;
+  enterCity(city: CityId, slot: CareerSlot): void;
+  continueCity(city: CityId, slot: CareerSlot): void;
   copyCode(code: string): Promise<boolean>;
 }
 
@@ -34,8 +37,9 @@ function manualSlots(entries: readonly CheckpointSummary[]): SavePanelSlot[] {
 }
 
 export function createSavePanelFlow(host: SavePanelHost) {
-  const { city, game, store, namespace } = host;
-  const slotsFor = (selected: CityId) => citySlotOptions(selected, namespace);
+  const { city, career, game, store, namespace } = host;
+  const slotsFor = (selected: CityId, slot: CareerSlot) => careerSlotOptions(store, selected, slot, namespace);
+  const isCurrent = (selected: CityId, slot: CareerSlot) => selected === city && slot === career;
   let request = 0;
   let importState: SimState | null = null;
 
@@ -44,37 +48,48 @@ export function createSavePanelFlow(host: SavePanelHost) {
     if (view !== null) savePanel.value = { ...view, ...patch };
   }
 
-  async function showCity(selected: CityId, message: string | null = null): Promise<void> {
+  async function showCity(selected: CityId, requested?: CareerSlot, message: string | null = null): Promise<void> {
     const id = ++request;
     importState = null;
-    update({ selected, loading: true, preview: null, code: null, message, slots: [], undo: null, auto: null, status: 'none', liveStep: game.step });
+    update({ selected, loading: true, preview: null, code: null, message, careers: [], slots: [], undo: null, auto: null, status: 'none', liveStep: game.step });
     try {
+      const catalog = await readCareerCatalog(store, selected, namespace);
+      if (id !== request) return;
+      const careers = catalog.slots.map((entry) => isCurrent(selected, entry.slot)
+        ? { ...entry, occupied: true, step: game.step } : entry);
+      const empty = savePanel.peek()?.mode === 'new' ? careers.find((entry) => !entry.occupied)?.slot : undefined;
+      const selectedCareer = requested ?? empty ?? (selected === city ? career : catalog.last);
+      const active = isCurrent(selected, selectedCareer);
+      const options = await slotsFor(selected, selectedCareer);
       const [entries, archive] = await Promise.all([
-        listCheckpoints(store, slotsFor(selected)),
-        selected === city ? null : readCityProgress(store, selected, namespace),
+        listCheckpoints(store, options),
+        active ? null : readCareerProgress(store, selected, selectedCareer, namespace),
       ]);
       if (id !== request) return;
       const undo = entries.find((entry) => entry.key === 'undo');
-      const current = selected === city ? host.currentAuto() : {
+      const current = active ? host.currentAuto() : {
         auto: archive === null ? null : { step: archive.state.step, savedAt: archive.savedAt, recovered: archive.recovered },
         status: archive === null ? 'none' as const : 'saved' as const,
       };
-      update({ ...current, slots: manualSlots(entries), undo: undo?.status === 'ready' ? undo : null, loading: false });
+      const currentName = selected === city ? (careers.find((entry) => entry.slot === career)?.name || fmt(COPY.career.slot, { slot: career })) : undefined;
+      update({ ...current, ...(currentName === undefined ? {} : { currentName }), careers, careerToken: catalog.token,
+        selectedCareer, slots: manualSlots(entries), undo: undo?.status === 'ready' ? undo : null, loading: false });
     } catch {
-      if (id === request) update({ loading: false, message: COPY.readFailed, ...(selected === city ? host.currentAuto() : {}) });
+      if (id === request) update({ loading: false, message: COPY.readFailed,
+        ...(isCurrent(selected, requested ?? career) ? host.currentAuto() : {}) });
     }
   }
 
-  async function restore(selected: CityId, key: 1 | 2 | 3 | 'undo', expectedToken?: string | null): Promise<void> {
-    const options = slotsFor(selected);
+  async function restore(selected: CityId, slot: CareerSlot, key: 1 | 2 | 3 | 'undo', expectedToken: string | null): Promise<void> {
+    const options = await slotsFor(selected, slot);
     const checkpoint = await readCheckpoint(store, key, options);
-    if (expectedToken !== undefined && checkpoint.token !== expectedToken) throw new CheckpointError('conflict', 'checkpoint changed');
+    if (checkpoint.token !== expectedToken) throw new CheckpointError('conflict', 'checkpoint changed');
     if (checkpoint.status !== 'ready') throw new CheckpointError('corrupt', 'checkpoint unavailable');
-    if (!await host.prepareReplacement(selected !== city || key === 'undo')) throw new Error('working save unavailable');
+    if (!await host.prepareReplacement(!isCurrent(selected, slot) || key === 'undo')) throw new Error('working save unavailable');
 
     let undoWritten: { readonly token: string; readonly previous: string | null } | null = null;
     try {
-      const working = selected === city ? game : (await readCityProgress(store, selected, namespace))?.state ?? null;
+      const working = isCurrent(selected, slot) ? game : (await readCareerProgress(store, selected, slot, namespace))?.state ?? null;
       if (selected === 'original' && working?.campaign?.ending != null && checkpoint.state.campaign?.ending == null) {
         await rememberOriginalEnding(store, namespace);
       }
@@ -96,40 +111,89 @@ export function createSavePanelFlow(host: SavePanelHost) {
     }
 
     if (key === 'undo') await rollbackCheckpoint(store, 'undo', checkpoint.token, null, options).catch(() => undefined);
-    host.enterCity(selected);
+    host.enterCity(selected, slot);
+  }
+
+  async function create(view: SavePanelView, command: Extract<SavePanelCommand, { type: 'createCareer' }>): Promise<void> {
+    const { selected } = view;
+    if (view.mode !== 'new' || (selected === 'waterTown' && !host.waterTownUnlocked())) return;
+    const target = view.careers.find((entry) => entry.slot === command.slot);
+    if (target === undefined || target.occupied !== command.replace || (command.replace && view.selectedCareer !== command.slot)) {
+      throw new CareerError('conflict', 'career selection changed');
+    }
+    if (!await host.prepareReplacement(true)) throw new Error('working save unavailable');
+    try {
+      if (selected === 'original' && command.replace) {
+        const previous = isCurrent(selected, command.slot) ? game : (await readCareerProgress(store, selected, command.slot, namespace))?.state;
+        if (previous?.campaign?.ending != null) await rememberOriginalEnding(store, namespace);
+      }
+      await startCareer(store, selected, command.slot, host.freshState(selected), {
+        savedAt: host.now(), expectedToken: command.token, replace: command.replace,
+      }, namespace);
+    } catch (error) {
+      host.resumeAfterFailure();
+      throw error;
+    }
+    host.enterCity(selected, command.slot);
+  }
+
+  async function showImport(state: SimState, savedAt: number, view: SavePanelView, requested?: CareerSlot): Promise<void> {
+    const target = state.config.city ?? 'original';
+    const catalog = await readCareerCatalog(store, target, namespace);
+    const targetCareer = requested ?? (view.selected === target ? view.selectedCareer : catalog.last);
+    const slots = manualSlots(await listCheckpoints(store, await slotsFor(target, targetCareer)));
+    const careerName = catalog.slots.find((entry) => entry.slot === targetCareer)?.name || fmt(COPY.career.slot, { slot: targetCareer });
+    importState = state;
+    update({ preview: { name: '', city: target, career: targetCareer, careerName, careers: catalog.slots, step: state.step, savedAt, slots,
+      defaultSlot: slots.find((slot) => slot.token === null)?.slot ?? null } });
   }
 
   async function run(view: SavePanelView, command: SavePanelCommand): Promise<void> {
-    const { selected } = view;
-    const options = slotsFor(selected);
+    const { selected, selectedCareer } = view;
+    const active = isCurrent(selected, selectedCareer);
     switch (command.type) {
       case 'city':
+        if (view.mode === 'new' && command.city === 'waterTown' && !host.waterTownUnlocked()) return;
         if (command.city !== selected) await showCity(command.city);
         return;
+      case 'career':
+        if (command.slot !== selectedCareer) await showCity(selected, command.slot);
+        return;
+      case 'createCareer':
+        await create(view, command);
+        return;
+      case 'renameCareer':
+        if (isCurrent(selected, command.slot) && host.currentAuto().auto === null) {
+          await host.saveNow();
+          if (host.currentAuto().auto === null) throw new Error('working save unavailable');
+        }
+        await renameCareer(store, selected, command.slot, command.name, command.token, namespace);
+        await showCity(selected, command.slot, COPY.careerRenamed);
+        return;
       case 'continueCity':
-        host.continueCity(command.city);
+        host.continueCity(command.city, command.career ?? selectedCareer);
         return;
       case 'saveNow':
-        if (selected !== city) return;
+        if (!active) return;
         update({ status: 'saving' });
         await host.saveNow();
         update(host.currentAuto());
         return;
       case 'write':
-        if (selected !== city) return;
-        await writeCheckpoint(store, command.slot, game, { name: command.name, savedAt: host.now(), expectedToken: command.token }, options);
-        await showCity(selected, COPY.checkpointSaved);
+        if (!active) return;
+        await writeCheckpoint(store, command.slot, game, { name: command.name, savedAt: host.now(), expectedToken: command.token }, await slotsFor(selected, selectedCareer));
+        await showCity(selected, selectedCareer, COPY.checkpointSaved);
         return;
       case 'rename':
         if (command.token === null) return;
-        await renameCheckpoint(store, command.slot, command.name, command.token, options);
-        await showCity(selected, COPY.renamed);
+        await renameCheckpoint(store, command.slot, command.name, command.token, await slotsFor(selected, selectedCareer));
+        await showCity(selected, selectedCareer, COPY.renamed);
         return;
       case 'restore':
-        await restore(selected, command.slot, command.token);
+        await restore(selected, selectedCareer, command.slot, command.token);
         return;
       case 'undo':
-        if (view.undo !== null) await restore(selected, 'undo', view.undo.token);
+        if (view.undo !== null) await restore(selected, selectedCareer, 'undo', view.undo.token);
         return;
       case 'preview': {
         importState = null;
@@ -139,34 +203,33 @@ export function createSavePanelFlow(host: SavePanelHost) {
           update({ message: COPY.importBad });
           return;
         }
-        const target = parsed.state.config.city ?? 'original';
-        const slots = manualSlots(await listCheckpoints(store, slotsFor(target)));
-        importState = parsed.state;
-        update({ preview: { name: '', city: target, step: parsed.state.step, savedAt: parsed.savedAt, slots,
-          defaultSlot: slots.find((slot) => slot.token === null)?.slot ?? null } });
+        await showImport(parsed.state, parsed.savedAt, view);
         return;
       }
+      case 'importCareer':
+        if (importState !== null && view.preview !== null) await showImport(importState, view.preview.savedAt, view, command.slot);
+        return;
       case 'cancelImport':
         importState = null;
         update({ preview: null });
         return;
       case 'import': {
         if (importState === null || view.preview === null) return;
-        const target = view.preview.city;
-        await writeCheckpoint(store, command.slot, importState, { savedAt: host.now(), expectedToken: command.token }, slotsFor(target));
-        await showCity(target, COPY.imported);
+        const { city: target, career: targetCareer } = view.preview;
+        await writeCheckpoint(store, command.slot, importState, { savedAt: host.now(), expectedToken: command.token }, await slotsFor(target, targetCareer));
+        await showCity(target, targetCareer, COPY.imported);
         return;
       }
       case 'export': {
         let state = game;
         let savedAt = host.now();
         if (command.slot !== undefined) {
-          const checkpoint = await readCheckpoint(store, command.slot, options);
+          const checkpoint = await readCheckpoint(store, command.slot, await slotsFor(selected, selectedCareer));
           if (checkpoint.status !== 'ready' || checkpoint.token !== command.token) throw new CheckpointError('conflict', 'checkpoint changed');
           state = checkpoint.state;
           savedAt = checkpoint.savedAt;
-        } else if (selected !== city) {
-          const archive = await readCityProgress(store, selected, namespace);
+        } else if (!active) {
+          const archive = await readCareerProgress(store, selected, selectedCareer, namespace);
           if (archive === null) throw new Error('no save to export');
           state = archive.state;
           savedAt = archive.savedAt;
@@ -183,9 +246,11 @@ export function createSavePanelFlow(host: SavePanelHost) {
   }
 
   return {
-    open(): void {
+    open(mode: SavePanelView['mode'] = 'saves'): void {
       if (savePanel.peek() !== null) return;
-      savePanel.value = { current: city, selected: city, liveStep: game.step, ...host.currentAuto(),
+      savePanel.value = { mode, current: city, selected: city, currentCareer: career, selectedCareer: career,
+        currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), careers: [], careerToken: null,
+        liveStep: game.step, ...host.currentAuto(),
         slots: [], undo: null, preview: null, code: null, message: null, loading: true, busy: false };
       void showCity(city);
     },
@@ -199,23 +264,28 @@ export function createSavePanelFlow(host: SavePanelHost) {
       const view = savePanel.peek();
       if (view === null || view.busy) return;
       if (view.loading) {
-        if (command.type === 'city' && command.city !== view.selected) void showCity(command.city);
+        if (command.type === 'city' && command.city !== view.selected &&
+          (view.mode !== 'new' || command.city !== 'waterTown' || host.waterTownUnlocked())) void showCity(command.city);
         return;
       }
       update({ busy: true, message: null });
       void run(view, command).catch(async (error: unknown) => {
-        if (error instanceof CheckpointError && error.kind === 'conflict') {
-          await showCity(view.selected, COPY.conflict);
+        if ((error instanceof CareerError || error instanceof CheckpointError) && error.kind === 'conflict') {
+          await showCity(view.selected, view.selectedCareer, COPY.conflict);
         } else {
           const damaged = error instanceof CheckpointError && error.kind === 'corrupt';
-          update({ message: command.type === 'export' ? COPY.exportFailed : command.type === 'preview' ? COPY.readFailed : damaged ? COPY.damaged : COPY.writeFailed });
+          const occupied = error instanceof CareerError && error.kind === 'occupied';
+          const message = command.type === 'export' ? COPY.exportFailed : command.type === 'preview' || command.type === 'importCareer' ? COPY.readFailed
+            : command.type === 'createCareer' ? occupied ? COPY.careerOccupied : COPY.createFailed : damaged ? COPY.damaged : COPY.writeFailed;
+          update({ message });
         }
       }).finally(() => {
         update({ busy: false });
       });
     },
     onSaved(): void {
-      if (savePanel.peek()?.selected === city) update(host.currentAuto());
+      const view = savePanel.peek();
+      if (view !== null && isCurrent(view.selected, view.selectedCareer)) update(host.currentAuto());
     },
   };
 }

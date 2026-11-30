@@ -13,13 +13,13 @@ import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect } from '../render/geometry.ts';
 import { districtModes, ticketState } from '../render/scene.ts';
-import { encodeSaveText, openGameStore, unpackSaveText } from '../save/index.ts';
-import type { IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
+import { encodeSaveText, lastCareerSlot, openGameStore, readCareerCatalog, readCareerProgress, rememberCareer, unpackSaveText } from '../save/index.ts';
+import type { CareerSlot, IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
 import { computeBoard, ruleCommand } from './board.ts';
-import { bootCity, bootNotes, originalEndingRemembered, randomSeed, readCityArchive } from './boot.ts';
+import { bootCity, bootNotes, newCampaign, randomSeed } from './boot.ts';
 import { endingBreakfastTrial } from './business.ts';
 import { canEnterChallenge, challengeUnlocked, challengeUrl, readChallengeRecords, saveChallengeRecord } from './challenge-mode.ts';
-import { cityFromSearch, cityUrl } from './cities.ts';
+import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from './cities.ts';
 import { DEBUG_NAMESPACE, applyDebug, forceHolding, padDrones, parseGameParams } from './debug-params.ts';
 import { createForecastFlow } from './forecast-flow.ts';
 import { acquireRunLock } from './lock.ts';
@@ -224,7 +224,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const { canvas, hud } = els;
   const query = new URLSearchParams(search);
   const fromCheckpoint = query.get('fromCheckpoint') === '1';
+  const requestedCareer = careerFromSearch(search);
   query.delete('fromCheckpoint');
+  query.delete('career');
   const params = parseGameParams(query.toString());
 
   // ---- 窗口和镜头 ----
@@ -276,18 +278,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
     : null;
   const stage = challenge?.definition;
   const nextStage = stage === undefined ? undefined : CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1];
-  const career = challenge === null ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace, fromCheckpoint) : null;
+  const career = challenge === null
+    ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace, fromCheckpoint, requestedCareer) : null;
   const city = stage?.city ?? career?.city ?? 'original';
+  const activeCareer = career?.slot ?? requestedCareer ?? await lastCareerSlot(store, requested, namespace).catch(() => 1 as const);
   const booted = career?.booted;
   const waterTownReached = career?.waterTownReached ?? false;
-  const challengeReachedFromWater = challenge === null && city === 'waterTown' && await canEnterChallenge(store, namespace);
-  const challengeReachedBeforeRestore = challenge === null && city === 'original' && await originalEndingRemembered(store, namespace);
+  const originalCompleted = career?.originalCompleted ?? false;
   cityTravel.value = { current: city, waterTownReached };
+  if (booted?.savedStep != null) await rememberCareer(store, city, activeCareer, namespace).catch(() => undefined);
   if (challengeId !== null) {
-    const url = challengeUrl(window.location.href, stage?.id ?? null, challenge === null ? city : requested);
+    const url = challengeUrl(window.location.href, stage?.id ?? null, challenge === null ? city : requested, activeCareer);
+    url.searchParams.delete('fromCheckpoint');
     history.replaceState(history.state, '', url);
-  } else if (requested !== city || fromCheckpoint) {
-    const url = cityUrl(window.location.href, city);
+  } else if (requested !== city || requestedCareer !== activeCareer || fromCheckpoint) {
+    const url = careerUrl(window.location.href, city, activeCareer);
     url.searchParams.delete('fromCheckpoint');
     history.replaceState(history.state, '', url);
   }
@@ -318,7 +323,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
   const previousGuide = parseTutorialProgress(readPreference(guideKey));
   const sharedGuide = readPreference(basicsKey);
-  let sharedBasics: readonly TutorialTopicId[] = TUTORIAL_BASICS.filter((id) => challengeReachedFromWater || (Array.isArray(sharedGuide) && sharedGuide.includes(id)));
+  let sharedBasics: readonly TutorialTopicId[] = TUTORIAL_BASICS.filter((id) => (city === 'waterTown' && originalCompleted) || (Array.isArray(sharedGuide) && sharedGuide.includes(id)));
   let guideProgress = seedTutorialProgress(game, previousGuide, sharedBasics, booted?.savedStep != null || game.step >= DAY_STEPS);
   const automatic = readPreference(automaticKey);
   if (typeof automatic === 'boolean') guideProgress = { ...guideProgress, enabled: automatic };
@@ -341,6 +346,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   fit();
   // 读到备份的提示、离开期间的进账和删掉效果跟踪的提示，各是一句话，同时有时接在一起显示
   const notes = booted === undefined ? [] : bootNotes(booted);
+  if (career?.save === null) notes.push(STR.system.saveFailed);
   if (notes.length > 0) showToast(notes.join(''));
 
   // ---- 运行循环和自动保存 ----
@@ -353,7 +359,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
   refreshRanks();
   mapView.recordStep(game);
-  let lastSaveOk: boolean | null = null;
+  let lastSaveOk: boolean | null = career?.save === null ? false : null;
   let lastAutoSave: SavePanelView['auto'] = booted?.savedStep == null || booted.savedAt === undefined ? null : {
     step: booted.savedStep, savedAt: booted.savedAt, recovered: booted.status === 'restored',
   };
@@ -411,8 +417,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const session = createSession({
     store,
     savedStep: booted?.savedStep,
-    save: career?.save,
-    autosave: challenge === null,
+    save: career?.save ?? undefined,
+    autosave: career?.save != null,
     loop: { paused: challenge !== null || params.pause, catchUpWhenVisible: challenge === null },
     host: {
       state: () => game,
@@ -439,6 +445,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // 换城或读档前摘掉浏览器事件，防止退出时把旧进度写回。
   let attached: Attached | null = null;
+  let changingCityOrSave = false;
   let mini: MiniWindow | null = null;
   let openingMini = false;
 
@@ -499,6 +506,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // ---- 命令 ----
   function execute(command: Command): { ok: true; id: number } | { ok: false } {
+    if (changingCityOrSave) return { ok: false };
     if (challenge !== null && !challenge.commandAllowed(command)) {
       const purchase = challenge.phase() !== 'setup' && (command.type === 'buyBay' || command.type === 'buyDrone'
         || command.type === 'upgradeGate' || command.type === 'hireDispatcher' || command.type === 'buildLandingPad'
@@ -999,10 +1007,15 @@ export async function startGame(els: GameElements, search: string): Promise<void
     mapPickerOpen.value = true;
     finishTutorial('maps');
     const other = city === 'original' ? 'waterTown' : 'original';
-    void readCityArchive(store, other, namespace).then((archive) => {
+    const catalog = (target: typeof city) => readCareerCatalog(store, target, namespace).catch(() => null);
+    void Promise.all([catalog(city), catalog(other)]).then(([here, there]) => {
       if (request !== menuSaveRequest || !mapPickerOpen.peek()) return;
-      const progress = { [city]: { day: dayNumber(game.step), clock: clockText(game.step) } };
-      if (archive !== null) progress[other] = { day: dayNumber(archive.step), clock: clockText(archive.step) };
+      const label = (slot: CareerSlot, name?: string) => name || fmt(STR.savePanel.career.slot, { slot });
+      const progress = { [city]: { day: dayNumber(game.step), clock: clockText(game.step),
+        name: label(activeCareer, here?.slots.find((entry) => entry.slot === activeCareer)?.name) } };
+      const archive = there?.slots.find((entry) => entry.slot === there.last && entry.step !== null)
+        ?? there?.slots.find((entry) => entry.step !== null);
+      if (archive?.step != null) progress[other] = { day: dayNumber(archive.step), clock: clockText(archive.step), name: label(archive.slot, archive.name) };
       cityTravel.value = { current: city, waterTownReached, progress };
     });
   };
@@ -1017,8 +1030,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     guideOpen.value = true;
   };
   actions.closeGuide = () => { guideOpen.value = false; };
-  let changingCityOrSave = false;
   async function prepareSaveChange(saveCurrent: boolean): Promise<boolean> {
+    if (career?.save == null) {
+      showToast(STR.system.saveFailed);
+      return false;
+    }
     attached?.detach();
     attached = null;
     if (saveCurrent) session.close(Date.now());
@@ -1027,9 +1043,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
     attached = attachBrowser(frameEnv(), session);
     return false;
   }
+  const canVisitWaterTown = () => city === 'waterTown' || waterTownReached || game.campaign?.ending != null;
   const saveFlow = createSavePanelFlow({
-    city, game, store, namespace,
+    city, career: activeCareer, game, store, namespace,
     now: Date.now,
+    waterTownUnlocked: canVisitWaterTown,
+    freshState: (target) => newCampaign(randomSeed(Math.random), target),
     currentAuto: () => ({ auto: lastAutoSave, status: lastSaveOk === false ? 'failed' : lastAutoSave === null ? 'none' : 'saved' }),
     saveNow: () => session.saveNow(Date.now()),
     async prepareReplacement(saveCurrent) {
@@ -1043,27 +1062,34 @@ export async function startGame(els: GameElements, search: string): Promise<void
       attached = attachBrowser(frameEnv(), session);
       changingCityOrSave = false;
     },
-    enterCity(target) {
-      const url = cityUrl(window.location.href, target);
+    enterCity(target, slot) {
+      const url = careerUrl(window.location.href, target, slot);
       url.searchParams.set('fromCheckpoint', '1');
       window.location.replace(url);
     },
-    continueCity: (target) => actions.switchCity(target),
+    continueCity: (target, slot) => actions.switchCity(target, slot),
     copyCode: copyText,
   });
-  actions.openSavePanel = () => {
-    if (challenge === null && menuOpen.peek() && !guideOpen.peek() && !mapPickerOpen.peek() && !changingCityOrSave) saveFlow.open();
-  };
+  function openCareerPanel(mode: SavePanelView['mode']): void {
+    if (challenge === null && menuOpen.peek() && !guideOpen.peek() && !mapPickerOpen.peek() && !changingCityOrSave) saveFlow.open(mode);
+  }
+  actions.openSavePanel = () => openCareerPanel('saves');
+  actions.openNewGame = () => openCareerPanel('new');
   actions.closeSavePanel = saveFlow.close;
   actions.runSavePanel = (command) => {
-    if (!changingCityOrSave) saveFlow.command(command);
+    if (changingCityOrSave) return;
+    if (command.type === 'write' && career?.save == null) {
+      showToast(STR.system.saveFailed);
+      return;
+    }
+    saveFlow.command(command);
   };
   actions.openChallenge = (id) => {
     if (changingCityOrSave || !challengeAvailable.peek() || !challengeUnlocked(records, id)) return;
     changingCityOrSave = true;
     void (async () => {
       if (await prepareSaveChange(true)) {
-        window.location.assign(challengeUrl(window.location.href, id, city));
+        window.location.assign(challengeUrl(window.location.href, id, city, activeCareer));
       } else {
         changingCityOrSave = false;
       }
@@ -1131,16 +1157,27 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.retryChallenge = () => leaveChallenge('retry');
   actions.nextChallenge = () => leaveChallenge('next');
   actions.returnFromChallenge = () => leaveChallenge('return');
-  actions.switchCity = (target) => {
-    if (challenge !== null || changingCityOrSave || target === city) return;
-    if (target === 'waterTown' && !waterTownReached && game.campaign?.ending == null) return;
+  actions.switchCity = (target, slot) => {
+    if (challenge !== null || changingCityOrSave || (target === city && (slot === undefined || slot === activeCareer))) return;
+    if (target === 'waterTown' && !canVisitWaterTown()) return;
     changingCityOrSave = true;
     void (async () => {
-      if (await prepareSaveChange(true)) {
-        window.location.assign(cityUrl(window.location.href, target));
-      } else {
+      if (!await prepareSaveChange(true)) {
         changingCityOrSave = false;
+        return;
       }
+      try {
+        if (slot !== undefined) {
+          if (await readCareerProgress(store, target, slot, namespace) === null) throw new Error('career is unavailable');
+          await rememberCareer(store, target, slot, namespace);
+        }
+      } catch {
+        showToast(STR.savePanel.readFailed);
+        attached = attachBrowser(frameEnv(), session);
+        changingCityOrSave = false;
+        return;
+      }
+      window.location.assign(slot === undefined ? cityUrl(window.location.href, target) : careerUrl(window.location.href, target, slot));
     })();
   };
   actions.quit = () => {
@@ -1524,7 +1561,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
           : null,
       };
     }
-    challengeAvailable.value = challenge === null && (city === 'original' ? game.campaign?.ending != null || challengeReachedBeforeRestore : challengeReachedFromWater);
+    challengeAvailable.value = challenge === null && (originalCompleted || (city === 'original' && game.campaign?.ending != null));
     refreshTutorial(data);
     if (officeRoofPreview.peek() && officeRoofs(data).length === 0) officeRoofPreview.value = false;
     const id = selected.peek();

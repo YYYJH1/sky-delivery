@@ -82,6 +82,7 @@ function CityCards() {
         const unlocked = city === 'original' || active || waterTownReached || data?.ending != null;
         const day = active ? data?.day : progress?.[city]?.day;
         const clock = active ? data?.clock : progress?.[city]?.clock;
+        const name = progress?.[city]?.name;
         const reading = !active && unlocked && progress === undefined;
         const status = active ? COPY.active : !unlocked ? COPY.locked : reading ? COPY.reading : day === undefined ? COPY.newCity : COPY.saved;
         return (
@@ -93,7 +94,7 @@ function CityCards() {
                 <span data-part={`map-city-status-${city}`}>{status}</span>
               </div>
               <p class="map-album-brief">{COPY.cities[city]}</p>
-              {day !== undefined ? <p class="map-album-day" data-part={`map-city-day-${city}`}>{fmt(COPY.day, { day })} {clock}</p> : null}
+              {day !== undefined ? <p class="map-album-day" data-part={`map-city-day-${city}`}>{name ? `${name} · ` : ''}{fmt(COPY.day, { day })} {clock}</p> : null}
               {active ? null : !unlocked ? (
                 <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{COPY.unlock}</div>
               ) : reading ? null : (

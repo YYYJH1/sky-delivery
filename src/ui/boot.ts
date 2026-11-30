@@ -11,8 +11,8 @@ import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { FLEET_UPGRADES_V1, createState, dropEffectWatches, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
-import { DEFAULT_NAMESPACE, SLOTS, citySlotOptions, decodeSaveCode, loadGame, parseStoredSave, slotKey } from '../save/index.ts';
-import type { KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
+import { CAREER_SLOTS, DEFAULT_NAMESPACE, careerSlotOptions, citySlotOptions, decodeSaveCode, lastCareerSlot, loadGame, readCareerProgress } from '../save/index.ts';
+import type { CareerSlot, KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
 
 export type BootNotice =
   /** 主存档读不出来，换成了备份。savedAt 是备份的保存时间（墙上时间，毫秒）。 */
@@ -72,11 +72,15 @@ export async function boot(store: KeyValueStore, wallMs: number, options: BootOp
   }
   // 存档里是别的模式的状态，当作读不出来
   const bad = loaded.status === 'corrupt' || loaded.status === 'ok' || loaded.status === 'restored';
+  return emptyBoot(options.seed, options.city, loaded.status, bad);
+}
+
+function emptyBoot(seed: number, city: CityId | undefined, status: LoadStatus, bad = false): BootResult {
   return {
-    state: newCampaign(options.seed, options.city),
+    state: newCampaign(seed, city),
     savedStep: null,
     notice: bad ? { kind: 'allBad' } : null,
-    status: loaded.status,
+    status,
     contentChanged: false,
     away: null,
     effectsDropped: 0,
@@ -85,9 +89,12 @@ export async function boot(store: KeyValueStore, wallMs: number, options: BootOp
 
 export interface CityBoot {
   readonly city: CityId;
+  readonly slot: CareerSlot;
   readonly booted: BootResult;
   readonly waterTownReached: boolean;
-  readonly save: SlotOptions;
+  readonly originalCompleted: boolean;
+  /** 元数据读取失败时禁止自动写入，以保留已有经营档。 */
+  readonly save: SlotOptions | null;
 }
 
 export interface CityArchive {
@@ -97,15 +104,11 @@ export interface CityArchive {
 }
 
 /** 查看可继续的经营档。预览不结算进账，也不改主档或备份。 */
-export async function readCityProgress(store: KeyValueStore, city: CityId, namespace?: string): Promise<CityArchive | null> {
-  const save = citySlotOptions(city, namespace);
-  for (const slot of SLOTS) {
-    const text = await store.get(slotKey(slot, save.namespace));
-    if (text === null) continue;
-    const parsed = await parseStoredSave(text);
-    if (parsed.ok && parsed.state.campaign !== null && (parsed.state.config.city ?? 'original') === city) {
-      return { state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt, recovered: slot !== 'main' };
-    }
+export async function readCityProgress(store: KeyValueStore, city: CityId, namespace?: string): Promise<(CityArchive & { slot: CareerSlot }) | null> {
+  const last = await lastCareerSlot(store, city, namespace);
+  for (const slot of [last, last === 1 ? 2 : 1] as const) {
+    const archive = await readCareerProgress(store, city, slot, namespace);
+    if (archive !== null) return { ...archive, slot };
   }
   return null;
 }
@@ -135,22 +138,48 @@ export async function originalEndingRemembered(store: KeyValueStore, namespace?:
   }
 }
 
-export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string, fromCheckpoint = false): Promise<CityBoot> {
-  const originalSave = citySlotOptions('original', namespace);
-  const waterSave = citySlotOptions('waterTown', namespace);
-  if (requested === 'waterTown') {
-    const water = await boot(store, wallMs, { seed, city: requested, save: waterSave, fromCheckpoint });
-    if (water.savedStep !== null) return { city: requested, booted: water, waterTownReached: true, save: waterSave };
-    const original = await boot(store, wallMs, { seed, save: originalSave });
-    if (original.state.campaign?.ending || await originalEndingRemembered(store, namespace)) {
-      return { city: requested, booted: water, waterTownReached: true, save: waterSave };
-    }
-    return { city: 'original', booted: original, waterTownReached: false, save: originalSave };
+export async function originalCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  if (await originalEndingRemembered(store, namespace)) return true;
+  for (const slot of CAREER_SLOTS) {
+    const archive = await readCareerProgress(store, 'original', slot, namespace).catch(() => null);
+    if (archive?.state.campaign?.ending != null) return true;
   }
-  const original = await boot(store, wallMs, { seed, save: originalSave, fromCheckpoint });
-  const waterTownReached = original.state.campaign?.ending != null || await originalEndingRemembered(store, namespace)
-    || await readCityArchive(store, 'waterTown', namespace) !== null;
-  return { city: 'original', booted: original, waterTownReached, save: originalSave };
+  return false;
+}
+
+async function bootCareer(store: KeyValueStore, wallMs: number, seed: number, city: CityId, namespace: string | undefined,
+  fromCheckpoint: boolean, requestedSlot?: CareerSlot): Promise<Pick<CityBoot, 'city' | 'slot' | 'booted' | 'save'>> {
+  try {
+    const slot = requestedSlot ?? await lastCareerSlot(store, city, namespace);
+    const save = await careerSlotOptions(store, city, slot, namespace);
+    const booted = await boot(store, wallMs, { seed, city, save, fromCheckpoint });
+    if (booted.savedStep !== null) return { city, slot, booted, save };
+    if (booted.status === 'unavailable') return { city, slot, booted, save: null };
+
+    const other = slot === 1 ? 2 : 1;
+    const otherSave = await careerSlotOptions(store, city, other, namespace);
+    const alternate = await boot(store, wallMs, { seed, city, save: otherSave });
+    if (alternate.savedStep !== null || slot === 2) {
+      return { city, slot: other, booted: alternate, save: alternate.status === 'unavailable' ? null : otherSave };
+    }
+    return { city, slot, booted, save };
+  } catch {
+    return { city, slot: requestedSlot ?? 1, booted: emptyBoot(seed, city, 'unavailable'), save: null };
+  }
+}
+
+export async function bootCity(store: KeyValueStore, wallMs: number, seed: number, requested: CityId, namespace?: string,
+  fromCheckpoint = false, slot?: CareerSlot): Promise<CityBoot> {
+  const candidate = await bootCareer(store, wallMs, seed, requested, namespace, fromCheckpoint, slot);
+  const originalCompleted = (requested === 'original' && candidate.booted.state.campaign?.ending != null)
+    || await originalCareerCompleted(store, namespace);
+  if (requested === 'waterTown') {
+    if (candidate.booted.savedStep !== null || originalCompleted) return { ...candidate, waterTownReached: true, originalCompleted };
+    const original = await bootCareer(store, wallMs, seed, 'original', namespace, false);
+    return { ...original, waterTownReached: false, originalCompleted };
+  }
+  const waterTownReached = originalCompleted || await readCityArchive(store, 'waterTown', namespace) !== null;
+  return { ...candidate, waterTownReached, originalCompleted };
 }
 
 function noticeText(notice: BootNotice): string {

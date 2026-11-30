@@ -21,6 +21,9 @@ class RejectingStore extends MemoryStore {
 function setup(store: MemoryStore, game: SimState, wallMs = WALL) {
   const host = {
     city: game.config.city ?? 'original', game, store, namespace: undefined,
+    career: 1 as const,
+    waterTownUnlocked: () => true,
+    freshState: (city: CityId) => createState({ mode: 'campaign', seed: 12, city }),
     now: () => wallMs,
     currentAuto: () => ({ auto: { step: game.step, savedAt: WALL }, status: 'saved' as const }),
     saveNow: vi.fn(async () => undefined),
@@ -98,7 +101,7 @@ describe('从存档页读取手动档', () => {
 
     expect(host.prepareReplacement).toHaveBeenCalledWith(true);
     expect(host.resumeAfterFailure).not.toHaveBeenCalled();
-    expect(host.enterCity).toHaveBeenCalledWith('waterTown');
+    expect(host.enterCity).toHaveBeenCalledWith('waterTown', 1);
     const loaded = await loadGame(store, restoredAt, waterOptions);
     expect(loaded.save).toMatchObject({ savedAt: restoredAt, writtenAt: restoredAt });
     expect(loaded.state && hashState(loaded.state)).toBe(hashState(earlier));

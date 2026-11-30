@@ -6,6 +6,7 @@ import { signal } from '@preact/signals';
 import type { ChallengeId, ChallengeView, RoofForecastResult } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { RuleId } from '../content/strings.zh.ts';
+import type { CareerSlot } from '../save/index.ts';
 import type { BoardCard } from './board.ts';
 import type { ChallengeRecords } from './challenge-mode.ts';
 import type { SavePanelCommand, SavePanelView } from './save-panel-model.ts';
@@ -123,7 +124,7 @@ export const challengeRecords = signal<ChallengeRecords>({});
 export const cityTravel = signal<{
   readonly current: CityId;
   readonly waterTownReached: boolean;
-  readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number; readonly clock: string }>>>;
+  readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number; readonly clock: string; readonly name: string }>>>;
 }>({ current: 'original', waterTownReached: false });
 export const toast = signal<ToastInfo | null>(null);
 export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_HEIGHT));
@@ -200,6 +201,7 @@ export interface Actions {
   openMenu(): void;
   closeMenu(): void;
   openSavePanel(): void;
+  openNewGame(): void;
   closeSavePanel(): void;
   runSavePanel(command: SavePanelCommand): void;
   openMapPicker(): void;
@@ -220,7 +222,7 @@ export interface Actions {
   returnFromChallenge(): void;
   /** 点菜单里的声音开关。 */
   toggleSound(): void;
-  switchCity(city: CityId): void;
+  switchCity(city: CityId, slot?: CareerSlot): void;
   quit(): void;
   /** 点调度台的标题：收起和展开。 */
   clickBoard(): void;
@@ -295,6 +297,7 @@ export const actions: Actions = {
   openMenu: none,
   closeMenu: none,
   openSavePanel: none,
+  openNewGame: none,
   closeSavePanel: none,
   runSavePanel: none,
   openMapPicker: none,
