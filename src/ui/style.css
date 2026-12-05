@@ -1792,6 +1792,22 @@ button.link {
   font-variant-numeric: tabular-nums;
 }
 
+.note-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.note-collapsed {
+  padding: 0;
+}
+
+.note-collapsed .panel-close {
+  border-color: transparent;
+  padding: 6px 12px;
+}
+
 .note-name {
   position: relative;
   font-size: 23px;

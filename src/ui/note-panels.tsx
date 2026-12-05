@@ -46,21 +46,42 @@ function OfficeSetup({ d }: { d: UiData }) {
 // 有余量或还差几单可写时，下面再加一行小字。星的文字写法留在页面里（看不见），给读屏和复制用。
 // 位置由左下角那一行（components.tsx 的 .bl）排，这里只管纸条本身。
 export function DistrictNote({ d }: { d: UiData }) {
+  const [expanded, setExpanded] = useState(true);
   const n = d.note;
   const canSwitch = d.noteChoices.length > 1;
+  const copy = STR.hud.districtNote;
+  return (
+    <Sheet kind="strip" seed={24} class={expanded ? 'block paper note' : 'block paper note note-collapsed'}
+      part={expanded ? 'district-note' : 'district-note-tab'}>
+      <div class="note-heading">
+        {expanded ? (
+          <div data-part="note-line">
+            <span class={canSwitch ? 'note-name switch' : 'note-name'} data-part="note-name" onClick={canSwitch ? () => actions.clickNoteName() : undefined}>
+              {n.name}
+              {canSwitch ? <MarkUnderline seed={60 + n.district} /> : null}
+            </span>
+            <span class="stars" data-part="stars">
+              <Stars filled={n.star} label={starsText(n.star)} />
+            </span>
+            <span data-part="note-text">{n.rest}</span>
+          </div>
+        ) : null}
+        <button type="button" class="panel-close inline" data-part={expanded ? 'district-note-close' : 'district-note-open'}
+          aria-expanded={expanded} onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((open) => !open);
+          }}>{expanded ? copy.collapse : copy.expand}</button>
+      </div>
+      {expanded ? <DistrictNoteDetails d={d} /> : null}
+    </Sheet>
+  );
+}
+
+function DistrictNoteDetails({ d }: { d: UiData }) {
+  const n = d.note;
   const showingPadRoofs = buildMode.value && buildKind.value === 'buildLandingPad';
   return (
-    <Sheet kind="strip" seed={24} class="block paper note" part="district-note">
-      <div data-part="note-line">
-        <span class={canSwitch ? 'note-name switch' : 'note-name'} data-part="note-name" onClick={canSwitch ? () => actions.clickNoteName() : undefined}>
-          {n.name}
-          {canSwitch ? <MarkUnderline seed={60 + n.district} /> : null}
-        </span>
-        <span class="stars" data-part="stars">
-          <Stars filled={n.star} label={starsText(n.star)} />
-        </span>
-        <span data-part="note-text">{n.rest}</span>
-      </div>
+    <>
       {n.extra === null && !n.padRoofs ? null : (
         <div class="note-extra">
           {n.extra === null ? null : <span data-part="note-extra">{n.extra}</span>}
@@ -128,7 +149,7 @@ export function DistrictNote({ d }: { d: UiData }) {
           ) : null}
         </div>
       )}
-    </Sheet>
+    </>
   );
 }
 

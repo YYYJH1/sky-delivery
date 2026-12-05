@@ -670,6 +670,8 @@ export const STR = {
     },
     // 片区纸条
     districtNote: {
+      collapse: '收起',
+      expand: '片区状态',
       // 二星的准时率线由内容表给出（{needOnTime}），现在是 55%
       firstDay: '{district}　升二星需准时率不低于 {needOnTime}%　今日 {onTime}%',
       toTwoStars: '{district}　升二星需准时率不低于 {needOnTime}%　近两日 {onTime}%',
