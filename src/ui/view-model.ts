@@ -11,7 +11,7 @@ import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
 import { districtActivitiesView } from './district-activities.ts';
 import type { DistrictActivitiesView } from './district-activities.ts';
-import type { BoardView } from './board.ts';
+import type { BoardOffer, BoardView } from './board.ts';
 import { businessPanelView, endingBreakfastTrial } from './business.ts';
 import type { BusinessPanelView, BusinessView } from './business.ts';
 import { buyLines, stationRecent } from './card.ts';
@@ -186,8 +186,12 @@ export interface UiView {
   readonly boardPeak: PeakKey | null;
   /** 开班前预览即将生效的那套策略。 */
   readonly boardActivePeak?: PeakKey;
+  /** 调度台只列出的栏和卡，挑战里有的关卡才写。 */
+  readonly boardOffer?: BoardOffer;
   readonly dayEndOpen: boolean;
   readonly reportOpen?: boolean;
+  /** 挑战成绩里已经有通过的关：站点小卡上的信号旗选项放开。成绩不在经营档里，由页面启动时读到之后给。 */
+  readonly flagUnlocked?: boolean;
 }
 
 export const DEFAULT_VIEW: UiView = { noteDistrict: 0, boardPeak: null, dayEndOpen: false };
@@ -226,7 +230,7 @@ function takeoffAt(state: SimState, station: number): number {
   return n;
 }
 
-function stationCard(state: SimState, id: number): StationCard | null {
+function stationCard(state: SimState, id: number, flagUnlocked: boolean): StationCard | null {
   const campaign = state.campaign;
   if (campaign === null) return null;
   const station = state.stations[id];
@@ -242,7 +246,7 @@ function stationCard(state: SimState, id: number): StationCard | null {
     ? quoteFleetExpansion(state, id) : null;
   return {
     id,
-    decorations: decorationView(state, id),
+    decorations: decorationView(state, id, flagUnlocked),
     landingPad: isLandingPad(state, id),
     number: id + 1,
     bays: station.bays,
@@ -334,7 +338,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   if (campaign === null) return null;
   const stations: StationCard[] = [];
   for (const s of state.stations) {
-    const card = stationCard(state, s.id);
+    const card = stationCard(state, s.id, view.flagUnlocked === true);
     if (card !== null) stations.push(card);
   }
   const candidates = candidateRoofs(state);
@@ -354,7 +358,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   const canPlotDistrictPad = padCanEnter && pads.some((roof) =>
     roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney'),
   );
-  const board = computeBoard(state, view.boardPeak, view.boardActivePeak);
+  const board = computeBoard(state, view.boardPeak, view.boardActivePeak, view.boardOffer);
   const businessPanel = businessPanelView(state);
   const businessActionCount = businessPanel?.actionTabs.length ?? 0;
   const tripleBox = tripleBoxItem(state);

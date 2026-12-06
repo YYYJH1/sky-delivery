@@ -8,7 +8,8 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, isDistrictActivityDistrict, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import type { GroundState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Shape } from './validate.ts';
 
@@ -128,7 +129,7 @@ const ORDER: Check = obj({
     bool: 'early shared',
   }),
   line: boundedInt(-1, 6),
-}, { regular: bool, weekSupport: bool, southMarketFair: bool, districtActivity: ACTIVITY_DISTRICT, districtActivityCrew: bool });
+}, { regular: bool, weekSupport: bool, southMarketFair: bool, districtActivity: ACTIVITY_DISTRICT, districtActivityCrew: bool, vehicle: natural });
 
 const STATS: Check = obj({
   stranded: int,
@@ -396,11 +397,13 @@ const FAIR: Check = obj({
   })),
 });
 
+const ACTIVITY_MODES = Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes]);
+
 const ACTIVITY_SHAPE: Check = obj({
   day: natural,
   district: ACTIVITY_DISTRICT,
   shops: arr(SHOP_ID),
-  mode: oneOf(Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes])),
+  mode: oneOf(ACTIVITY_MODES),
   crew: nullable(obj({
     station: natural,
     drones(value, ctx) {
@@ -431,6 +434,36 @@ const DISTRICT_ACTIVITY: Check = (value, ctx) => {
   }
 };
 
+const ACTIVITY_BATCH: Check = (value, ctx) => {
+  obj({ shop: SHOP_ID, onTime: natural, total: natural })(value, ctx);
+  if (isRecord(value) && typeof value.onTime === 'number' && typeof value.total === 'number' && value.onTime > value.total) {
+    report(ctx, 'a batch cannot have more on-time orders than orders');
+  }
+};
+
+const ACTIVITY_RECORD_SHAPE: Check = obj({
+  ...fields({ natural: 'day onTime late cancelled' }),
+  district: ACTIVITY_DISTRICT,
+  mode: oneOf(ACTIVITY_MODES),
+  crew: nullable(obj({ station: natural, count: boundedInt(1, 2) })),
+  batches: arr(ACTIVITY_BATCH),
+  peakDistrict: DISTRICT_ID,
+  peakPct: nullable(boundedInt(0, 100)),
+});
+
+/** 活动记录：查类型、范围和有没有抽调。不查各项加起来是不是活动的单数，内容表改了单数之后旧记录照样能读。 */
+const ACTIVITY_RECORD: Check = (value, ctx) => {
+  ACTIVITY_RECORD_SHAPE(value, ctx);
+  if (isRecord(value) && typeof value.mode === 'string' && (value.crew !== null) !== reservesDistrictActivityCrew(value.mode)) {
+    report(ctx, 'district activity record crew must match the mode');
+  }
+};
+
+const ACTIVITY_LOG: Check = (value, ctx) => {
+  arr(ACTIVITY_RECORD)(value, ctx);
+  if (Array.isArray(value) && value.length > DISTRICT_ACTIVITY_LOG_LIMIT) report(ctx, 'too many district activity records');
+};
+
 const CAMPAIGN: Check = obj({
   ...fields({ int: 'contentVersion delivered', num: 'money spent refunded', bool: 'nearestOwned' }),
   income: arr(num),
@@ -441,7 +474,7 @@ const CAMPAIGN: Check = obj({
   stations: arr(obj({ ...fields({ int: 'roof gateLevel' }), built: PURCHASE, bays: arr(PURCHASE) }, {
     kind: oneOf(['landingPad']), gatePaid: natural,
     extension: obj({ roof: ROOF_ID, purchase: PURCHASE }),
-    decoration: oneOf(['plants', 'lantern', 'awning']),
+    decoration: oneOf(['plants', 'lantern', 'awning', 'flag']),
   })),
   drones: arr(PURCHASE),
   opening: obj({ orders: arr(int), done: bool }),
@@ -465,10 +498,101 @@ const CAMPAIGN: Check = obj({
   operatingWeek: OPERATING_WEEK,
   southMarketFair: FAIR,
   districtActivity: DISTRICT_ACTIVITY,
+  districtActivityLog: ACTIVITY_LOG,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
   })),
 });
+
+// ---- 地面配送（state.ground）----
+// 没有车的状态没有这个字段，所以它是可选的顶层字段，不在 SIM_STATE_SHAPE 里。
+// 除了类型，还检查各处的编号都在路网里、路段真的连着、车的位置落在路段上，免得读进来一份坏档之后，车在移动时才出错。
+
+const GROUND_SHAPE: Check = obj({
+  network: obj({
+    nodes: arr(obj({ ...fields({ num: 'x y' }), shops: arr(natural), buildings: arr(natural) })),
+    edges: arr(obj({ ...fields({ natural: 'a b' }), modes: arr(oneOf(ROAD_MODES)) })),
+  }),
+  mode: oneOf(['eta', 'reserveDuringRestriction']),
+  stations: arr(obj(fields({ natural: 'node' }))),
+  vehicles: arr(obj({
+    ...fields({ natural: 'id home at', int: 'capacity state tEnd load', num: 'offset' }),
+    path: arr(natural),
+    route: arr(obj(fields({ int: 'kind order' }))),
+    onboard: arr(int),
+  })),
+});
+
+const VEHICLE_STATES: readonly number[] = Object.values(VehicleState);
+const MOVING_STATES: readonly number[] = [VehicleState.ToShop, VehicleState.ToDoor, VehicleState.Return];
+const BUSY_STATES: readonly number[] = [VehicleState.ToShop, VehicleState.Prep, VehicleState.Pick, VehicleState.ToDoor, VehicleState.Drop];
+
+const GROUND: Check = (value, ctx) => {
+  const before = ctx.total;
+  GROUND_SHAPE(value, ctx);
+  if (ctx.total > before || !isRecord(value)) return; // 结构不对，不再做关联检查
+  const ground = value as unknown as GroundState;
+  const bad = (path: (string | number)[], message: string): void => {
+    ctx.path.push(...path);
+    report(ctx, message);
+    ctx.path.splice(ctx.path.length - path.length, path.length);
+  };
+  const { nodes, edges } = ground.network;
+  if (nodes.length === 0) bad(['network', 'nodes'], 'expected at least one road node');
+  const joined = new Map<string, number>();
+  edges.forEach((edge, i) => {
+    const from = nodes[edge.a];
+    const to = nodes[edge.b];
+    if (edge.a >= edge.b || to === undefined || from === undefined) {
+      bad(['network', 'edges', i], 'expected two different road nodes with the lower number first');
+      return;
+    }
+    if (joined.has(`${edge.a},${edge.b}`)) bad(['network', 'edges', i], 'the same road is listed twice');
+    if (from.x === to.x && from.y === to.y) bad(['network', 'edges', i], 'a road joins two nodes at the same position');
+    if (edge.modes.length === 0) bad(['network', 'edges', i], 'expected at least one way of travelling');
+    joined.set(`${edge.a},${edge.b}`, Math.sqrt((to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y)));
+  });
+  const seen = { shops: new Set<number>(), buildings: new Set<number>() };
+  nodes.forEach((node, i) => {
+    for (const kind of ['shops', 'buildings'] as const) {
+      for (const id of node[kind]) {
+        if (seen[kind].has(id)) bad(['network', 'nodes', i, kind], `${kind === 'shops' ? 'shop' : 'building'} ${id} is attached to more than one road node`);
+        seen[kind].add(id);
+      }
+    }
+  });
+  ground.stations.forEach((station, i) => {
+    if (station.node >= nodes.length) bad(['stations', i, 'node'], 'expected a road node');
+  });
+  const lengthOf = (a: number, b: number): number | undefined => joined.get(`${Math.min(a, b)},${Math.max(a, b)}`);
+  ground.vehicles.forEach((v, i) => {
+    const problem = (key: string, message: string): void => bad(['vehicles', i, key], message);
+    if (v.id !== i) problem('id', 'expected the vehicle number to equal its position');
+    if (v.home >= ground.stations.length) problem('home', 'expected a ground station');
+    if (v.capacity < 1) problem('capacity', 'expected a capacity of at least one portion');
+    if (!VEHICLE_STATES.includes(v.state)) problem('state', 'unknown vehicle state');
+    if (v.load < 0) problem('load', 'expected a non-negative load');
+    if (v.route.some((stop) => stop.kind !== 0 && stop.kind !== 1)) problem('route', 'expected pickup or drop stops');
+    if (v.at >= nodes.length || v.path.some((node) => node >= nodes.length)) {
+      problem('path', 'expected road nodes');
+      return;
+    }
+    let previous = v.at;
+    for (const node of v.path) {
+      if (lengthOf(previous, node) === undefined) {
+        problem('path', 'expected each step of the path to follow a road');
+        return;
+      }
+      previous = node;
+    }
+    const first = v.path[0];
+    const length = first === undefined ? 0 : (lengthOf(v.at, first) as number);
+    if (v.offset < 0 || v.offset > length) problem('offset', 'expected the position to lie on the road it is travelling');
+    if (MOVING_STATES.includes(v.state) && v.path.length === 0) problem('path', 'expected a moving vehicle to have a road ahead');
+    if (BUSY_STATES.includes(v.state) !== (v.route.length > 0)) problem('route', 'expected a route exactly when the vehicle has a task');
+  });
+  if (!isGroundDispatchMode(ground.mode)) bad(['mode'], 'unknown ground dispatch mode');
+};
 
 /** SimState 的顶层字段表。 */
 export const SIM_STATE_SHAPE: Shape = {
@@ -492,7 +616,7 @@ export const SIM_STATE_SHAPE: Shape = {
   campaign: nullable(CAMPAIGN),
 };
 
-const checkShape = obj(SIM_STATE_SHAPE);
+const checkShape = obj(SIM_STATE_SHAPE, { ground: GROUND });
 
 /** 默认的状态检查。按秒统计的起点不能晚于当前步。 */
 export const STATE_CHECK: Check = (value, ctx) => {

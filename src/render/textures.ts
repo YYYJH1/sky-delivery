@@ -1,10 +1,10 @@
-// 动态元素的纹理：飞机、影子、订单小票、名次数字、停机位、目的地、送达和退单的记号，都在启动时用 Canvas 2D 画一次，
+// 动态元素的纹理：飞机、影子、地面配送车、订单小票、名次数字、停机位、目的地、送达和退单的记号，都在启动时用 Canvas 2D 画一次，
 // 排进一张图集（原大的两倍分辨率），运行时精灵只是取其中一块。昼夜状态一换，整张图集重画一遍（色板不同）。
 // 站点屋顶、店的门面、等降落的圈、起降口的环随场景里有什么按需画，缓存起来。
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR } from '../content/strings.zh.ts';
-import { context2d, makeCanvas } from './draw/ctx.ts';
+import { context2d, fillWith, makeCanvas, polyline, rect, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
 import {
   TICKET_BOX,
@@ -19,10 +19,13 @@ import {
   drawOnTimeMark,
   drawRail,
   drawSlot,
+  drawStaffDot,
   drawStationRoof,
   drawTicket,
 } from './draw/objects.ts';
 import type { StationArt } from './draw/objects.ts';
+import { drawGroundDrop, drawGroundStation, drawVehicle } from './draw/ground.ts';
+import { MAX_CARGO_BOXES } from './ground.ts';
 import { GATE_MAX_LEVEL, gateExtent } from './layout.ts';
 import { mapStationColor, withAlpha } from './look.ts';
 import type { Theme } from './look.ts';
@@ -35,6 +38,11 @@ import type { Decoration } from '../core/index.ts';
 export const TEXTURE_RESOLUTION = 2;
 export const SPIN_FRAMES = 6;
 export const TICKET_BAR_MAX = 10;
+/** 人物状态一行的字号和底的高度，逻辑像素。 */
+const STATUS_FONT = 12;
+const STATUS_HEIGHT = 18;
+/** 最多留着多少条状态一行的纹理。 */
+const STATUS_KEEP = 24;
 const ATLAS_SIZE = 2048;
 const PAD = 2;
 
@@ -154,14 +162,15 @@ export class Atlas {
       ['dispatcher', STR.dispatchPlan.name, null],
       ['stationAttendant', STR.staff.stationAttendantName, STR.staff.stationAttendant],
       ['mealPacker', STR.staff.mealPackerName, STR.staff.mealPacker],
+      ['eastContact', STR.staff.eastContactName, STR.staff.eastContact],
     ] as const) {
       key(role, packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme, role)));
       const w = Math.max(44, Math.max(name.length, title?.length ?? 0) * 14 + 10);
       const h = title === null ? 22 : 38;
       key(`${role}:name`, packer.add(w, h, w / 2, h / 2, (ctx) => {
-        ctx.fillStyle = theme.pal.paper;
+        ctx.fillStyle = theme.plate;
         ctx.fillRect(2 - w / 2, 2 - h / 2, w - 4, h - 4);
-        ctx.fillStyle = theme.pal.ink;
+        ctx.fillStyle = theme.plateInk;
         ctx.font = `14px ${fonts.hand}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -172,6 +181,8 @@ export class Atlas {
         }
       }));
     }
+    // 全城总览里人物头上的小圆点：表示这个人物有事
+    key('staffDot', packer.add(14, 14, 7, 7, (ctx) => drawStaffDot(ctx, theme)));
     key('handover', packer.add(36, 36, 18, 18, (ctx) => {
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -189,6 +200,14 @@ export class Atlas {
     }));
     key('dest:0', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, false)));
     key('dest:1', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, true)));
+    // 地面配送车：站点颜色 × 车顶的货箱数。地面站和广场内收货点的小标记
+    for (let c = 0; c < colors.length; c++) {
+      for (let cargo = 0; cargo <= MAX_CARGO_BOXES; cargo++) {
+        key(`vehicle:${c}:${cargo}`, packer.add(30, 34, 15, 17, (ctx) => drawVehicle(ctx, theme, { color: colors[c] as string, cargo })));
+      }
+    }
+    key('groundStation', packer.add(22, 22, 11, 11, (ctx) => drawGroundStation(ctx, theme)));
+    key('groundDrop', packer.add(26, 26, 13, 13, (ctx) => drawGroundDrop(ctx, theme)));
     key('cancel', packer.add(14, 14, 7, 7, (ctx) => drawCancelMark(ctx, theme)));
     key('ontime', packer.add(18, 18, 9, 9, (ctx) => drawOnTimeMark(ctx, theme)));
     key('late', packer.add(18, 18, 9, 9, (ctx) => drawLateMark(ctx, theme)));
@@ -212,6 +231,11 @@ export class Atlas {
 
   shadow(cargo: number): Texture {
     return this.get(`shadow:${cargo}`);
+  }
+
+  /** 地面配送车：color 是站点颜色的序号，cargo 是车顶的货箱数。 */
+  vehicle(color: number, cargo: number): Texture {
+    return this.get(`vehicle:${color % MAP_STATION_COLOR_NAMES.length}:${Math.max(0, Math.min(MAX_CARGO_BOXES, cargo))}`);
   }
 
   ticket(state: 'ok' | 'urgent' | 'late', color: number, bar: number): Texture {
@@ -278,6 +302,23 @@ function standalone(w: number, h: number, ox: number, oy: number, draw: (ctx: Ct
   return new Texture({ source, defaultAnchor: { x: ox / w, y: oy / h } });
 }
 
+/**
+ * 信号旗：屋顶右上角一根旗杆，杆顶一面燕尾旗，白底中间一道琥珀色的条。
+ * 原点是装饰的左上角，和别的装饰在同一个位置，高度不超过停机位上方的空地。
+ */
+function drawFlagDecoration(ctx: Ctx, theme: Theme, x: number, y: number): void {
+  const { pal, slipInk } = theme;
+  rect(ctx, x + 1, y - 2, 2, 10);
+  fillWith(ctx, pal.ink);
+  rect(ctx, x, y + 6, 5, 2);
+  fillWith(ctx, pal.ink);
+  polyline(ctx, [[x + 3, y - 2], [x + 20, y - 2], [x + 16, y + 1.5], [x + 20, y + 5], [x + 3, y + 5]], true);
+  fillWith(ctx, pal.slip);
+  strokeWith(ctx, slipInk, 0.8);
+  rect(ctx, x + 3.4, y + 0.2, 11, 2.6);
+  fillWith(ctx, pal.amber);
+}
+
 export interface StationTextureKey {
   readonly w: number;
   readonly h: number;
@@ -293,6 +334,8 @@ export class DynamicTextures {
   readonly fonts: FontNames;
   private readonly mipmaps: boolean;
   private readonly cache = new Map<string, Texture>();
+  /** 人物状态一行的纹理，最近用过的排在后面，超过 STATUS_KEEP 条就丢最早的。 */
+  private readonly statuses = new Map<string, Texture>();
 
   constructor(theme: Theme, fonts: FontNames, mipmaps = false) {
     this.theme = theme;
@@ -320,6 +363,10 @@ export class DynamicTextures {
         const { pal } = this.theme;
         const x = k.w - 30;
         const y = 5;
+        if (k.decoration === 'flag') {
+          drawFlagDecoration(ctx, this.theme, x, y);
+          return;
+        }
         ctx.fillStyle = pal.ink;
         ctx.fillRect(x, y, 24, 8);
         if (k.decoration === 'plants') {
@@ -520,8 +567,51 @@ export class DynamicTextures {
     });
   }
 
+  /**
+   * 人物名牌下面的状态一行：和名牌同样的底色和字色（夜间用高对比的底），字居中，底的宽度按字量出来。原点在中心。
+   * 同样的字只画一次，最近用过的留 STATUS_KEEP 条，同一帧里最多画三个人物，不会丢掉正在用的。
+   */
+  staffStatus(text: string, font: string): Texture {
+    const key = `${font}:${text}`;
+    const known = this.statuses.get(key);
+    if (known !== undefined) {
+      this.statuses.delete(key);
+      this.statuses.set(key, known);
+      return known;
+    }
+    const probe = context2d(makeCanvas(8, 8));
+    probe.font = `${STATUS_FONT}px ${font}`;
+    const w = Math.max(44, Math.ceil(probe.measureText(text).width) + 16);
+    const h = STATUS_HEIGHT;
+    const made = standalone(
+      w,
+      h,
+      w / 2,
+      h / 2,
+      (ctx) => {
+        ctx.fillStyle = this.theme.plate;
+        ctx.fillRect(2 - w / 2, 2 - h / 2, w - 4, h - 4);
+        ctx.fillStyle = this.theme.plateInk;
+        ctx.font = `${STATUS_FONT}px ${font}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 0, 1);
+      },
+      this.mipmaps,
+    );
+    this.statuses.set(key, made);
+    while (this.statuses.size > STATUS_KEEP) {
+      const oldest = this.statuses.keys().next().value as string;
+      this.statuses.get(oldest)?.destroy(true);
+      this.statuses.delete(oldest);
+    }
+    return made;
+  }
+
   destroy(): void {
     for (const t of this.cache.values()) t.destroy(true);
     this.cache.clear();
+    for (const t of this.statuses.values()) t.destroy(true);
+    this.statuses.clear();
   }
 }

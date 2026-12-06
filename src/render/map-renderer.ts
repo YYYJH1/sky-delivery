@@ -5,7 +5,7 @@
 //   每种状态一套。整张地图放进窗口时分片区烘焙，片区的显示状态只换透明度。窗口大小变了、烘焙倍率跟着变时才重新烘焙，平时每帧不烘焙。
 //   昼夜渐变时两种状态的静态层叠在一起按比例混合，下一种状态在要用之前就一层一层提前烘焙好，烘焙好的纹理留着复用（setBlend、warmAhead）。
 // - 动态层：每帧更新的精灵和对象池：站点和停机位，起降口的环（围着屋顶上的起降圈），数据员（站在编号最小的站的屋顶上），选中的站，候选屋顶，店的门面和票杆上的小票，飞机和影子，航线（一个网格一次绘制），
-//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
+//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，地面配送（车能走的路段，地面站和收货点的小标记，车），雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
 //   两种色板混合出来的墨色和纸色会撞在一起，字和飞机的轮廓就看不清了。
 // 画板是屏幕朝向的：世界坐标先转一个固定的角度再摆放（geometry.ts），所以排线永远是 45°。镜头（camera.ts）把画板缩放平移到窗口里，
 // 缩放只作用在整个画板上，不影响烘焙。镜头缩放比 1 小时，会动的东西和字按 camera.ts 的 markerUnits 放大一些，才看得清。镜头在片区第一次显示时拉远，
@@ -27,6 +27,7 @@ import { dominantLook } from './daynight.ts';
 import type { LookBlend } from './daynight.ts';
 import { clipOutside, fromCenter, headingOf, inflate, lerp, moveClear, unionRect } from './geometry.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
+import { groundDropMarks, groundRoads, groundStationMarks, vehicleFrames } from './ground.ts';
 import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize, stationAttendantSpot } from './layout.ts';
 import { LOOK_NAMES, hexToInt, mapStationColor, mixColor, palFor, themeFor } from './look.ts';
 import type { Look, Theme } from './look.ts';
@@ -41,6 +42,8 @@ import {
   activeMarks,
   clerkStation,
   destinations,
+  eastContactSpot,
+  eastTrainActivity,
   firstOrderSince,
   frontDepth,
   frontPoint,
@@ -65,6 +68,7 @@ import {
   simplify,
   slotWorldPositions,
   stackLines,
+  staffMark,
   stationAttendantStation,
   stationPaletteIndex,
   stationRoofRect,
@@ -72,11 +76,12 @@ import {
   takeoffCounts,
   waitingTickets,
 } from './scene.ts';
-import type { LabelAnchor, TicketPoint } from './scene.ts';
+import type { LabelAnchor, StaffFrame, StaffId, StaffPoint, TicketPoint } from './scene.ts';
 import { MIN_MIX, StaticLayers } from './static-layers.ts';
 import type { StaticLayout } from './static-layers.ts';
 import { Atlas, DynamicTextures, SPIN_FRAMES, TEXTURE_RESOLUTION } from './textures.ts';
 import type { FontNames } from './textures.ts';
+import { Walkers } from './walk.ts';
 
 // ---- 对象池 ----
 class Pool<T extends Container> {
@@ -181,6 +186,8 @@ export interface RenderFrame {
   /** 上一步结束时各飞机的位置，按飞机编号。 */
   readonly prevX: ArrayLike<number>;
   readonly prevY: ArrayLike<number>;
+  /** 上一步结束时各地面配送车的位置，世界坐标，按车的编号。不给时车画在现在的位置。 */
+  readonly prevVehicles?: ArrayLike<Vec>;
   /** 画面时刻，步，可以带小数。 */
   readonly nowSteps: number;
   /** 派单名次：订单编号到名次（从 1 起）。只标 rankLimit 以内的。 */
@@ -194,6 +201,8 @@ export interface RenderFrame {
   readonly roofs?: readonly RoofFrame[];
   /** 界面物件盖着的地方，窗口坐标：等降落的字躲开它们，免得被小卡之类挡住。 */
   readonly reserved?: readonly Rect[];
+  /** 地图人物的状态：总览还是本区，被点开的人物，各人物的状态一行。不给就每个人物都画名牌，不画状态。 */
+  readonly staff?: StaffFrame;
 }
 
 export interface RenderStats {
@@ -231,7 +240,19 @@ export interface RenderStats {
   /** 当前帧人物所在的站点或店铺编号，未画出时为 -1。 */
   stationAttendantAt?: number;
   mealPackerAt?: number;
+  /** 当前帧东站联系人是否画出来（0 或 1）。 */
+  eastContacts?: number;
+  /** 当前帧画了几个名牌，几个名牌下面的状态一行，几个总览里的小圆点，几个人物正在走路。 */
+  staffTags?: number;
+  staffStatuses?: number;
+  staffDots?: number;
+  staffWalking?: number;
   handoverRings?: number;
+  /** 当前帧画了几辆地面配送车，几段车能走的路，几个地面站的标记，几个广场内收货点的标记。 */
+  vehicles?: number;
+  roads?: number;
+  groundStations?: number;
+  groundDrops?: number;
 }
 
 const PARKED_SCALE = 0.44;
@@ -248,6 +269,14 @@ const LEAD_WIDTH = 1.6;
 const TAIL_ALPHA: readonly number[] = [0.34, 0.64, 1];
 const LEAD_ALPHA = 0.8;
 const NO_MODES: readonly DistrictMode[] = [];
+/** 车能走的路段沿街画一条浅色的虚线：线宽，虚线的长度和间隔，不透明度。线用蓝黑，白天和夜间都看得清，和街道、飞机的航线分得开。 */
+const ROAD_WIDTH = 3;
+const ROAD_DASH = 11;
+const ROAD_GAP = 7;
+const ROAD_ALPHA = 0.46;
+const ROAD_CAPACITY = 2048;
+/** 地面配送车比纹理里的原大放大一点，放在街上才和旋翼撑开的飞机一样醒目。 */
+const VEHICLE_SCALE = 1.2;
 
 /** 一座站这一帧的几何：屋顶，站点中心，停机位，等降落的圈的半径，和起降口的环（画板坐标）。 */
 interface StationGeo {
@@ -263,6 +292,11 @@ interface StaffLabel {
   readonly role: StaffRole;
   readonly at: Vec;
   readonly scale: number;
+}
+
+/** 人物在地图上点选和状态一行的编号：只有这三个人物有，数据员、机务员之类没有。 */
+function staffIdOf(role: StaffRole): StaffId | null {
+  return role === 'stationAttendant' || role === 'mealPacker' || role === 'eastContact' ? role : null;
 }
 
 /** 站点旁要写的字：围着哪个圈，等降落和等起飞各几架。 */
@@ -285,12 +319,18 @@ export class MapRenderer {
   readonly nameBoxes: { shop: number; x: number; y: number; w: number; h: number }[] = [];
   /** 上一次 update 里画出来的数据员的外接框，画板坐标，没到岗时为空。给调试和截图检查用，看人物在不在屋顶里、有多大。 */
   readonly clerkBoxes: Rect[] = [];
+  /** 上一次 update 里画出来的可以点选的人物：画板坐标里的中心和大小，点人物和调试用。 */
+  readonly staffPoints: StaffPoint[] = [];
+  private readonly walkers = new Walkers();
+  /** 东站联系人站的地方（世界坐标），城市里没有站台时为 null。地图是固定的，算一次。 */
+  private readonly contactSpot: Vec | null;
   private readonly opts: MapRendererOptions;
   private readonly layout: StaticLayout;
   private readonly staticRoot = new Container();
   private readonly grainHolder = new Container();
   private readonly camera = new Container();
   private readonly layers = {
+    roads: new Container(),
     frames: new Container(),
     shops: new Container(),
     stations: new Container(),
@@ -299,8 +339,10 @@ export class MapRenderer {
     clerks: new Container(),
     links: new Container(),
     parked: new Container(),
+    ground: new Container(),
     dest: new Container(),
     routes: new Container(),
+    vehicles: new Container(),
     marks: new Container(),
     tickets: new Container(),
     shadows: new Container(),
@@ -325,6 +367,10 @@ export class MapRenderer {
   private readonly slotTracker = new SlotTracker();
   private readonly trails = new TrailTracker();
   private readonly headings = new Map<number, number>();
+  /** 地面配送车上一次的朝向：车停着没有前进方向时沿用它。 */
+  private readonly vehicleHeadings = new Map<number, number>();
+  /** 车能走的路段，一个网格一次绘制。 */
+  private roads!: QuadBatch;
   private readonly stationRoofs: Map<number, StationRoof>;
   private tail: QuadBatch[][] = [];
   private lead: QuadBatch[] = [];
@@ -339,8 +385,11 @@ export class MapRenderer {
     gates: Pool<Sprite>;
     staff: Pool<Sprite>;
     staffLabels: Pool<Sprite>;
+    staffStatuses: Pool<Sprite>;
+    staffDots: Pool<Sprite>;
     links: Pool<Sprite>;
     parked: Pool<Sprite>;
+    groundMarks: Pool<Sprite>;
     dest: Pool<Sprite>;
     handoverRings: Pool<Sprite>;
     rings: Pool<Sprite>;
@@ -350,6 +399,7 @@ export class MapRenderer {
     digits: Pool<Sprite>;
     shadows: Pool<Sprite>;
     drones: Pool<Sprite>;
+    vehicles: Pool<Sprite>;
     holdTexts: Pool<Text>;
     overflowTexts: Pool<Text>;
   };
@@ -385,6 +435,7 @@ export class MapRenderer {
     this.atlas = new Atlas(this.theme, opts.fonts, this.mipmaps);
     this.dyn = new DynamicTextures(this.theme, opts.fonts, this.mipmaps);
     for (const f of opts.city.shops) this.frontByShop.set(f.shop, f);
+    this.contactSpot = eastContactSpot(opts.city);
     this.stationRoofs = roofsByIndex(opts.city);
     if (this.layout.kind === 'districts') {
       this.nameWorld = { buildings: opts.city.buildings.map((b) => b.rect), roofs: opts.city.stations.map((r) => r.rect) };
@@ -457,8 +508,11 @@ export class MapRenderer {
       gates: mk(layers.gates, Texture.WHITE),
       staff: mk(layers.clerks, Texture.WHITE),
       staffLabels: mk(layers.labels, Texture.WHITE),
+      staffStatuses: mk(layers.labels, Texture.WHITE),
+      staffDots: mk(layers.labels, Texture.WHITE),
       links: mk(layers.links, Texture.WHITE),
       parked: mk(layers.parked, this.atlas.drone(0, 0, 0, false, false)),
+      groundMarks: mk(layers.ground, this.atlas.get('groundStation')),
       dest: mk(layers.dest, this.atlas.get('dest:0')),
       handoverRings: mk(layers.dest, this.atlas.get('handover')),
       rings: mk(layers.routes, Texture.WHITE),
@@ -468,6 +522,7 @@ export class MapRenderer {
       digits: mk(layers.labels, this.atlas.get('digit:1')),
       shadows: mk(layers.shadows, this.atlas.shadow(0)),
       drones: mk(layers.drones, this.atlas.drone(0, 0, 0, true, false)),
+      vehicles: mk(layers.vehicles, this.atlas.vehicle(0, 0)),
       holdTexts: new Pool<Text>(layers.labels, () => this.makeText(22, this.theme.pal.ink)),
       overflowTexts: new Pool<Text>(layers.labels, () => this.makeText(21, this.theme.pal.red)),
     };
@@ -485,6 +540,8 @@ export class MapRenderer {
       layers.routes.addChild(batch.mesh);
       return batch;
     });
+    this.roads = new QuadBatch(ROAD_CAPACITY, hexToInt(this.theme.pal.ink), ROAD_ALPHA, blend);
+    layers.roads.addChild(this.roads.mesh);
     this.buildRain();
   }
 
@@ -672,7 +729,8 @@ export class MapRenderer {
     this.atlas = new Atlas(this.theme, this.opts.fonts, this.mipmaps);
     this.dyn = new DynamicTextures(this.theme, this.opts.fonts, this.mipmaps);
     const mode = this.routeBlend();
-    for (const batch of [...this.tail.flat(), ...this.lead]) batch.setBlendMode(mode);
+    for (const batch of [...this.tail.flat(), ...this.lead, this.roads]) batch.setBlendMode(mode);
+    this.roads.mesh.tint = hexToInt(this.theme.pal.ink);
     this.rebuildTexts();
     this.buildGrain();
     this.updateRainVisibility();
@@ -795,6 +853,8 @@ export class MapRenderer {
     this.trails.reset();
     this.slotTracker.reset();
     this.headings.clear();
+    this.vehicleHeadings.clear();
+    this.walkers.reset();
   }
 
   // ---- 每帧 ----
@@ -811,8 +871,13 @@ export class MapRenderer {
     this.ticketPoints.length = 0;
     this.nameBoxes.length = 0;
     this.clerkBoxes.length = 0;
+    this.staffPoints.length = 0;
     this.stats.waiting = 0;
     this.stats.links = 0;
+    this.stats.staffTags = 0;
+    this.stats.staffStatuses = 0;
+    this.stats.staffDots = 0;
+    this.walkers.begin();
     const wallDt = this.lastWallMs === null ? Number.POSITIVE_INFINITY : Math.max(0, (t0 - this.lastWallMs) / 1000);
     this.lastWallMs = t0;
     this.statics.setModes(frame.districts ?? NO_MODES, wallDt);
@@ -939,12 +1004,12 @@ export class MapRenderer {
             y: role === 'procurement' ? spot.y : rect.h - spot.y,
           };
         }
-        const x = rect.x + local.x;
-        const y = rect.y + local.y;
-        const at = board.toBoard(x, y);
+        const target = board.toBoard(rect.x + local.x, rect.y + local.y);
+        // 换了站就从原来的位置走过去，站不变时位置跟着屋顶走
+        const at = this.walkers.place(role, `station:${st.id}`, target, t0);
         this.placeStaffMember(role, at, k);
         staffLabels.push({ role, at, scale: k });
-        const box = board.boundsOf(fromCenter(x, y, CLERK_WIDTH * k, CLERK_HEIGHT * k));
+        const box = this.personBox(at, k);
         occupied.push(box);
         if (role === 'clerk') this.clerkBoxes.push(box);
         if (role === 'stationAttendant') this.stats.stationAttendantAt = st.id;
@@ -1057,13 +1122,27 @@ export class MapRenderer {
       const candidates = mealPackerSpots(packerFront, U.ticket, U.mark).map(({ x, y }) => board.toBoard(x, y));
       const w = (CLERK_WIDTH + 3) * U.mark;
       const h = (CLERK_HEIGHT + 3) * U.mark;
-      const at = pickLabelSpot(candidates, w, h, occupied, [], this.content ?? this.visible());
+      const target = pickLabelSpot(candidates, w, h, occupied, [], this.content ?? this.visible());
+      // 换了出餐的店就走过去
+      const at = this.walkers.place('mealPacker', `shop:${packerFront.shop}`, target, t0);
       this.placeStaffMember('mealPacker', at, U.mark);
       staffLabels.push({ role: 'mealPacker', at, scale: U.mark });
       occupied.push(fromCenter(at.x, at.y, w, h));
       this.stats.mealPackerAt = packerFront.shop;
     }
-    this.placeStaffLabels(staffLabels, occupied);
+    // 东站联系人：有列车接驳的日子，从早上起站在站台南侧的站前交接点
+    this.stats.eastContacts = 0;
+    if (this.contactSpot !== null && eastTrainActivity(state) !== null) {
+      const target = board.toBoard(this.contactSpot.x, this.contactSpot.y);
+      const at = this.walkers.place('eastContact', 'east', target, t0);
+      this.placeStaffMember('eastContact', at, U.mark);
+      staffLabels.push({ role: 'eastContact', at, scale: U.mark });
+      occupied.push(this.personBox(at, U.mark));
+      this.stats.eastContacts = 1;
+    }
+    this.walkers.end();
+    this.stats.staffWalking = this.walkers.walking().length;
+    this.placeStaffLabels(staffLabels, occupied, frame.staff);
     let ticketCount = 0;
     let businessBadgeCount = 0;
     for (const group of shops) {
@@ -1156,6 +1235,7 @@ export class MapRenderer {
       droneCount += 1;
       this.placeDrone(frame, d, stationGeo, slotOf, holdSlot, seconds, roofRects, P);
     }
+    this.placeGround(frame, roofRects, P);
     this.stats.drones = droneCount;
     this.stats.handoverRings = P.handoverRings.active;
     let quads = 0;
@@ -1176,6 +1256,64 @@ export class MapRenderer {
     this.stats.updateMs = performance.now() - t0;
   }
 
+  /**
+   * 地面配送：车能走的路段沿街画成蓝黑的浅色虚线（被站点屋顶盖住的部分去掉），地面站和广场内收货点各一个小标记，
+   * 车按两步之间的插值位置画，朝着前进方向，载货时车顶有小箱，取餐和送达时外面转一圈。没有地面配送的状态什么也不画。
+   */
+  private placeGround(frame: RenderFrame, roofRects: readonly Rect[], P: MapRenderer['pools']): void {
+    const { state } = frame;
+    const board = this.opts.board;
+    const U = this.units;
+    this.roads.begin();
+    const roads = groundRoads(state);
+    for (const road of roads) {
+      for (const piece of this.clipRun([road.a, road.b], roofRects)) {
+        const flat = piece.flatMap((p) => {
+          const q = board.toBoard(p.x, p.y);
+          return [q.x, q.y];
+        });
+        this.roads.dashed(flat, ROAD_WIDTH * U.line, ROAD_DASH * U.line, ROAD_GAP * U.line, 0);
+      }
+    }
+    this.roads.end();
+    this.stats.roads = roads.length;
+    const stations = groundStationMarks(state);
+    const drops = groundDropMarks(state);
+    for (const [name, marks] of [['groundStation', stations], ['groundDrop', drops]] as const) {
+      for (const at of marks) {
+        const spr = P.groundMarks.next();
+        spr.texture = this.atlas.get(name);
+        spr.anchor.set(0.5, 0.5);
+        const p = board.toBoard(at.x, at.y);
+        spr.position.set(p.x, p.y);
+        spr.rotation = board.angle;
+        spr.scale.set(U.mark);
+      }
+    }
+    this.stats.groundStations = stations.length;
+    this.stats.groundDrops = drops.length;
+    const vehicles = vehicleFrames(state, frame.prevVehicles, frame.alpha, frame.nowSteps, this.vehicleHeadings);
+    for (const v of vehicles) {
+      this.vehicleHeadings.set(v.id, v.heading);
+      const p = board.toBoard(v.x, v.y);
+      if (v.handover !== null) {
+        const ring = P.handoverRings.next();
+        ring.texture = this.atlas.get('handover');
+        ring.anchor.set(0.5, 0.5);
+        ring.position.set(p.x, p.y);
+        ring.rotation = board.angle + v.handover * Math.PI * 2;
+        ring.scale.set(U.mark);
+      }
+      const spr = P.vehicles.next();
+      spr.texture = this.atlas.vehicle(v.color, v.cargo);
+      spr.anchor.set(0.5, 0.5);
+      spr.position.set(p.x, p.y);
+      spr.rotation = v.heading + board.angle;
+      spr.scale.set(U.drone * VEHICLE_SCALE);
+    }
+    this.stats.vehicles = vehicles.length;
+  }
+
   private placeStaffMember(role: StaffRole, at: Vec, scale: number): void {
     const person = this.pools.staff.next();
     person.texture = this.atlas.get(role);
@@ -1185,19 +1323,60 @@ export class MapRenderer {
     person.scale.set(scale);
   }
 
-  private placeStaffLabels(labels: readonly StaffLabel[], occupied: Rect[]): void {
+  /** 人物在画板上占的外接框：人物跟着画板转了角，所以比原来的 11 乘 16 稍大。 */
+  private personBox(at: Vec, scale: number): Rect {
+    const a = this.opts.board.angle;
+    const w = CLERK_WIDTH * scale;
+    const h = CLERK_HEIGHT * scale;
+    return fromCenter(at.x, at.y, Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a)));
+  }
+
+  /**
+   * 人物的名牌、状态一行和总览里的小圆点。每个人物这一帧画成什么样由 staffMark 定：
+   * 全城总览时只画人，有事的人头上加一个小圆点，查看本区或者人物被点开时画名牌，有状态的再在名牌旁边加一行。
+   * 名牌和状态叠成一块，名牌靠着人物，躲开已经占着的地方。三个可以点选的人物同时记下位置，点选用。
+   */
+  private placeStaffLabels(labels: readonly StaffLabel[], occupied: Rect[], staff: StaffFrame | undefined): void {
     const view = this.content ?? this.visible();
     const scale = this.units.mark;
+    const board = this.opts.board;
+    const overview = staff?.overview === true;
     const placed: Rect[] = [];
     for (const { role, at, scale: personScale } of labels) {
+      const id = staffIdOf(role);
+      const line = id === null ? null : staff?.lines[id] ?? null;
+      const mark = staffMark(overview, id !== null && staff?.opened === id, line !== null);
+      if (id !== null) this.staffPoints.push({ id, x: at.x, y: at.y, w: CLERK_WIDTH * personScale, h: CLERK_HEIGHT * personScale, mark, line });
+      if (mark === 'bare') continue;
+      if (mark === 'dot') {
+        // 小圆点在头顶，沿着人物自己的朝上方向（人物跟着画板转了角）
+        const rise = (CLERK_HEIGHT / 2 + 5) * personScale;
+        const dot = this.pools.staffDots.next();
+        dot.texture = this.atlas.get('staffDot');
+        dot.anchor.set(0.5, 0.5);
+        dot.position.set(at.x + rise * Math.sin(board.angle), at.y - rise * Math.cos(board.angle));
+        dot.rotation = 0;
+        dot.scale.set(personScale);
+        this.stats.staffDots = (this.stats.staffDots ?? 0) + 1;
+        continue;
+      }
       const label = this.pools.staffLabels.next();
       label.texture = this.atlas.get(`${role}:name`);
       label.anchor.set(0.5, 0.5);
       label.scale.set(scale);
-      const w = label.texture.width * scale;
-      const h = label.texture.height * scale;
-      const dx = w / 2 + (CLERK_WIDTH / 2 + 4) * personScale;
-      const dy = h / 2 + (CLERK_HEIGHT / 2 + 4) * personScale;
+      const tag = { w: label.texture.width * scale, h: label.texture.height * scale };
+      let status: Sprite | null = null;
+      let statusSize = { w: 0, h: 0 };
+      if (line !== null) {
+        status = this.pools.staffStatuses.next();
+        status.texture = this.dyn.staffStatus(line, this.opts.sansFont);
+        status.anchor.set(0.5, 0.5);
+        status.scale.set(scale);
+        statusSize = { w: status.texture.width * scale, h: status.texture.height * scale };
+      }
+      const block = stackLines(status === null ? [tag] : [tag, statusSize], LABEL_LINE_GAP);
+      const dx = block.w / 2 + (CLERK_WIDTH / 2 + 4) * personScale;
+      const dy = block.h / 2 + (CLERK_HEIGHT / 2 + 4) * personScale;
       const { x, y } = at;
       const spots = [
         { x, y: y - dy }, { x, y: y + dy },
@@ -1205,9 +1384,19 @@ export class MapRenderer {
         { x: x - dx, y: y - dy * 0.6 }, { x: x + dx, y: y - dy * 0.6 },
         { x: x - dx, y: y + dy * 0.6 }, { x: x + dx, y: y + dy * 0.6 },
       ];
-      const spot = pickLabelSpot(spots, w, h, occupied, placed, view);
-      label.position.set(spot.x, spot.y);
-      placed.push(fromCenter(spot.x, spot.y, w, h));
+      const spot = pickLabelSpot(spots, block.w, block.h, occupied, placed, view);
+      // 名牌靠着人物：这一块在人物上方时状态一行叠在名牌上面，其余时候叠在下面
+      const above = status !== null && spot.y < at.y;
+      const stacked = status === null ? block : stackLines(above ? [statusSize, tag] : [tag, statusSize], LABEL_LINE_GAP);
+      const tagAt = status === null ? stacked.centers[0] as Vec : stacked.centers[above ? 1 : 0] as Vec;
+      label.position.set(spot.x + tagAt.x, spot.y + tagAt.y);
+      this.stats.staffTags = (this.stats.staffTags ?? 0) + 1;
+      if (status !== null) {
+        const statusAt = stacked.centers[above ? 0 : 1] as Vec;
+        status.position.set(spot.x + statusAt.x, spot.y + statusAt.y);
+        this.stats.staffStatuses = (this.stats.staffStatuses ?? 0) + 1;
+      }
+      placed.push(fromCenter(spot.x, spot.y, block.w, block.h));
     }
     occupied.push(...placed);
   }

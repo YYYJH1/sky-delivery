@@ -19,7 +19,7 @@ import { MapRenderer } from '../render/map-renderer.ts';
 import type { RenderFrame, RenderStats } from '../render/map-renderer.ts';
 import { HELIPAD_NEAR, generateMapCity } from '../render/map-spec.ts';
 import { roofsByIndex } from '../render/scene.ts';
-import type { TicketPoint } from '../render/scene.ts';
+import type { StaffPoint, TicketPoint } from '../render/scene.ts';
 import type { Board } from '../render/geometry.ts';
 import type { Surface } from './map-hit.ts';
 import { parseGameParams } from './debug-params.ts';
@@ -55,6 +55,8 @@ export interface MapView {
   focusedDistrict(): number | null;
   /** 票杆上等待中的小票在画板上的位置，上一帧画出来的。不画地图时为空。 */
   ticketPoints(): readonly TicketPoint[];
+  /** 可以点选的人物在画板上的位置和大小，上一帧画出来的。不画地图时为空。 */
+  staffPoints(): readonly StaffPoint[];
   /** 店名在画板上的框，上一帧画出来的，调试用。不画地图时为空。 */
   nameBoxes(): readonly { readonly shop: number; readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
   /** 数据员在画板上的外接框，上一帧画出来的，调试用。没到岗，或者不画地图时为空。 */
@@ -183,6 +185,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
     focusDistrict: (district) => director.focusDistrict(district),
     focusedDistrict: () => director.focusedDistrict,
     ticketPoints: () => renderer?.ticketPoints ?? [],
+    staffPoints: () => renderer?.staffPoints ?? [],
     nameBoxes: () => renderer?.nameBoxes ?? [],
     clerkBoxes: () => renderer?.clerkBoxes ?? [],
     stats: () => ({ ...(renderer?.stats ?? NO_STATS), tiles: renderer?.staticTiles ?? 0 }),

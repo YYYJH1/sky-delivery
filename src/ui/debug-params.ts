@@ -13,6 +13,7 @@
 // 快进之后的顺序是：开通片区，星级，开放项，日结的次数，便签，飞机，余额。
 // 打开「合单策略」一栏（poolColumn，包括 unlock=all）时，这一栏同时从「单独配送」换成「顺路合并」，与买下双层货箱一样。
 // 只要给了上面任何一个参数，就用单独的存档位置，不读也不写正常的存档。
+// 网址带 KNOWN_PARAMS 里的任何一个参数（包括 challenge），页面也不显示标题画面，见 title.ts。
 // 纯函数，不碰 DOM。
 import { DroneState, UNLOCK_KEYS, applyCommand, autoPoolAfterDoubleBox, isUnlocked, markTipRead, orderById, refreshShops, refreshUnlocks, step, unlock } from '../core/index.ts';
 import type { SimState, UnlockKey } from '../core/index.ts';
@@ -48,7 +49,8 @@ export interface GameParams {
 /** 调试开局用的存档键前缀，和正常存档（sky-delivery.）分开。 */
 export const DEBUG_NAMESPACE = 'sky-delivery.debug.';
 
-const KNOWN = ['seed', 'ff', 'money', 'pause', 'unlock', 'open', 'stars', 'misses', 'readtips', 'drones', 'look', 'challenge'];
+/** 网址里认得的参数名。标题画面也看它：网址带其中任何一个，页面就不显示标题画面（title.ts）。 */
+export const KNOWN_PARAMS: readonly string[] = ['seed', 'ff', 'money', 'pause', 'unlock', 'open', 'stars', 'misses', 'readtips', 'drones', 'look', 'challenge'];
 
 /** 午晚两套策略不能直接打开：它在开通写字楼区时才出现，分成两套的同时开放。 */
 const ALL_UNLOCKS: readonly UnlockKey[] = UNLOCK_KEYS.filter((key) => key !== 'ruleSets');
@@ -77,7 +79,7 @@ export function parseGameParams(search: string): GameParams {
     }
     return items;
   };
-  for (const key of query.keys()) if (!KNOWN.includes(key)) errors.push(`unknown parameter ${key}`);
+  for (const key of query.keys()) if (!KNOWN_PARAMS.includes(key)) errors.push(`unknown parameter ${key}`);
   const seed = read('seed', Number.isInteger);
   const ff = read('ff', (n) => n >= 0 && n <= 20 * 360) ?? 0;
   const money = read('money', (n) => n >= 0);

@@ -436,7 +436,7 @@ export function drawLateMark(ctx: Ctx, theme: Theme): void {
 }
 
 // ---- 地图人物 ----
-export type StaffRole = 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' | 'stationAttendant' | 'mealPacker';
+export type StaffRole = 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' | 'stationAttendant' | 'mealPacker' | 'eastContact';
 /**
  * 人物的头在上，身体在下，工作人员穿着不同的制服，手上的道具表明岗位。
  * 外面一圈纸白的衬边，和飞机一样，压在站点颜色的屋顶上也看得清。
@@ -463,7 +463,7 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
   }
   // 人：身体和腿蓝黑，头纸白，蓝黑描边，身前一块纸白的记事板，板上两道线
   torso();
-  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel, stationAttendant: pal.pad, mealPacker: pal.paper };
+  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel, stationAttendant: pal.pad, mealPacker: pal.paper, eastContact: pal.steel };
   fillWith(ctx, uniform[role]);
   legs();
   fillWith(ctx, ink);
@@ -483,6 +483,19 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
     fillWith(ctx, paper);
     strokeWith(ctx, ink, 0.85);
     strokeLine(ctx, 0, 0.7, 0, 2.9, ink, 0.7);
+  } else if (role === 'eastContact') {
+    // 接驳员手里举着一面信号旗：旗杆从身侧伸到头顶，旗面是琥珀色，外面一圈纸白的衬边
+    strokeLine(ctx, 4.7, 4, 4.7, -8.6, paper, 2 * casing + 0.9, 1, 'round');
+    polyline(ctx, [[4.7, -8.6], [9.3, -7], [4.7, -5.4]], true);
+    strokeWith(ctx, paper, 2 * casing, 1, 'round');
+    strokeLine(ctx, 4.7, 4, 4.7, -8.6, ink, 0.9, 1, 'round');
+    polyline(ctx, [[4.7, -8.6], [9.3, -7], [4.7, -5.4]], true);
+    fillWith(ctx, pal.amber);
+    strokeWith(ctx, ink, 0.7);
+    rect(ctx, -2.7, 0.1, 5.4, 4.4);
+    fillWith(ctx, paper);
+    strokeWith(ctx, ink, 0.8);
+    strokeLine(ctx, -1.5, 1.6, 1.5, 1.6, ink, 0.7, 0.75);
   } else {
     rect(ctx, -2.7, 0.1, 5.4, 4.4);
     fillWith(ctx, paper);
@@ -502,5 +515,23 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
     roundRect(ctx, -3.1, -8.6, 6.2, 2.6, 1);
     fillWith(ctx, paper);
     strokeWith(ctx, ink, 0.8);
+  } else if (role === 'eastContact') {
+    roundRect(ctx, -3.1, -8.6, 6.2, 2.7, 1.25);
+    fillWith(ctx, pal.steel);
+    strokeWith(ctx, ink, 0.75);
+    strokeLine(ctx, -3.8, -6.3, 3.8, -6.3, ink, 0.85, 1, 'round');
   }
+}
+
+/**
+ * 全城总览里人物头上的小圆点，表示这个人物现在有事。蓝黑的实心圆，外面一圈纸白的衬边，和人物的画法一致，
+ * 压在屋顶和街区上都看得清。原点在圆心，实心圆半径 3.4，连衬边 5。
+ */
+export function drawStaffDot(ctx: Ctx, theme: Theme): void {
+  const { pal } = theme;
+  circle(ctx, 0, 0, 3.4);
+  fillWith(ctx, pal.paper);
+  strokeWith(ctx, pal.paper, 3.2, 1, 'round');
+  circle(ctx, 0, 0, 3.4);
+  fillWith(ctx, pal.ink);
 }

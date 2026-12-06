@@ -1,11 +1,14 @@
 import { SHOPS, STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityWaves, mapForCity } from '../core/index.ts';
-import type { Command, DistrictActivityDistrict, DistrictActivityMode, SimState } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, mapForCity } from '../core/index.ts';
+import type { Command, DistrictActivityDistrict, DistrictActivityMode, DistrictActivityRecord, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
+import { eastTrainFeedback } from './staff.ts';
 
 const TEXT = STR.districtActivities;
 const EVENTS = [0, 1, DISTRICT_CAMPUS, DISTRICT_EAST_STATION] as const;
+/** 活动纸条里每个片区列出最近几场。 */
+const RECENT_LIMIT = 3;
 
 export type DistrictActivityCommand = Extract<Command, { type: 'bookDistrictActivity' }>;
 
@@ -15,6 +18,25 @@ export function districtActivityName(district: DistrictActivityDistrict): string
 
 function waveTimes(district: DistrictActivityDistrict, mode: DistrictActivityMode): string {
   return districtActivityWaves({ district, mode }).map(({ tick }) => clockText(tick)).join(TEXT.timeJoin);
+}
+
+/** 一场已结算活动在纸条里的两行，何晴分批出餐时再加一行两批的成绩。晚高峰的准时率还没有时，第二行不写这一项。 */
+function recentRow(record: DistrictActivityRecord) {
+  const total = record.onTime + record.late + record.cancelled;
+  const head = { day: record.day + 1, mode: TEXT.modes[record.mode], onTime: record.onTime, total };
+  const [early, late] = record.batches;
+  return {
+    day: record.day,
+    first: record.crew === null ? fmt(TEXT.recentLine, head) : fmt(TEXT.recentCrewLine, {
+      ...head, station: stationNumeral(record.crew.station + 1), count: record.crew.count,
+    }),
+    second: record.peakPct === null ? fmt(TEXT.recentOutcome, { late: record.late, cancelled: record.cancelled }) : fmt(TEXT.recentOutcomePeak, {
+      late: record.late, cancelled: record.cancelled, district: districtName(record.peakDistrict as DistrictIndex), rate: record.peakPct,
+    }),
+    batches: record.mode !== 'split' || record.batches.length !== 2 || early === undefined || late === undefined ? null : fmt(STR.staff.status.packerSplitResult, {
+      firstOnTime: early.onTime, firstTotal: early.total, secondOnTime: late.onTime, secondTotal: late.total,
+    }),
+  };
 }
 
 function districtActivityCard(state: SimState, district: DistrictActivityDistrict) {
@@ -51,6 +73,8 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
     district,
     title: words.title,
     help: words.help,
+    /** 东站两班车都结算之后的反馈句，和孟川说的同一句，只在当天有，写在纸条最上面。 */
+    feedback: train ? eastTrainFeedback(state) : null,
     timetable: train ? fmt(STR.eastStation.trainTimetable, {
       times: waveTimes(district, 'trainShared'), count: districtActivityWaves({ district, mode: 'trainShared' })[0]!.count,
     }) : null,
@@ -67,6 +91,12 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
       day: booked.day + 1, onTime: booked.result.onTime, total: booked.result.total, bonus: booked.result.bonus,
     }),
     crewResult: booked?.result != null && booked.crew !== null ? fmt(train ? STR.eastStation.crewResult : TEXT.crewResult, { onTime: booked.result.crewOnTime }) : null,
+    /** 这个片区最近几场已结算的活动，新的在前。 */
+    recent: {
+      title: TEXT.recent,
+      empty: TEXT.noRecent,
+      rows: districtActivityRecords(state).filter((record) => record.district === district).slice(-RECENT_LIMIT).reverse().map(recentRow),
+    },
   };
 }
 

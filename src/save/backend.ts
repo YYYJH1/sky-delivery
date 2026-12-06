@@ -1,9 +1,11 @@
-// 网页版用哪种存储：优先 IndexedDB，打不开时退回 localStorage。
+// 网页版用哪种存储：优先 IndexedDB，打不开时退回 localStorage。桌面版（有桌面外壳的存档接口）直接用写成文件的存储。
 // 第一次用 IndexedDB 时，把 localStorage 里已有的存档（主存档、备份、坏档的副本）原样复制过去，
 // 复制成功之后给 IndexedDB 记一个已迁移的标记，原来的 localStorage 不删。
 // 标记放在 IndexedDB 里，不放在 localStorage 里：IndexedDB 被浏览器清掉时，标记和存档一起没了，
 // 下一次打开会再迁一次，玩家至少还能读到迁移之前的存档，不会什么也没有。
 // 这个文件不碰全局对象：IndexedDB 的工厂对象和 localStorage 由调用方传进来。
+import { DesktopStore } from './desktop-store.ts';
+import type { DesktopSaveBridge } from './desktop-store.ts';
 import { IndexedDbStore } from './indexed-db.ts';
 import type { IdbFactoryLike } from './indexed-db.ts';
 import { LocalStorageStore } from './local-storage.ts';
@@ -84,6 +86,8 @@ export const DENIED_STORAGE: StorageLike = {
 };
 
 export interface StoreEnv {
+  /** 桌面外壳的存档接口（window.skyDesktop）。给了就只用它，存档写成文件，不碰 IndexedDB 和 localStorage。网页里没有。 */
+  desktop?: DesktopSaveBridge | undefined;
   /** window.indexedDB。没有，或者读它就出错（浏览器禁用了存储）时不给。 */
   indexedDb?: IdbFactoryLike | undefined;
   /** window.localStorage。没有，或者读它就出错时不给。 */
@@ -94,11 +98,11 @@ export interface StoreEnv {
   dbName?: string;
 }
 
-export type StoreKind = 'indexeddb' | 'localstorage' | 'none';
+export type StoreKind = 'indexeddb' | 'localstorage' | 'desktop' | 'none';
 
 export interface OpenedStore {
   store: KeyValueStore;
-  /** 实际用的是哪一种。none 是两种都用不了，读写都会出错。 */
+  /** 实际用的是哪一种。none 是浏览器的两种都用不了，读写都会出错。 */
   kind: StoreKind;
   /** 从 localStorage 迁移的结果。没有用 IndexedDB，或者没有 localStorage 时为 null。 */
   migration: MigrationReport | null;
@@ -108,12 +112,14 @@ export interface OpenedStore {
 
 /**
  * 打开存档用的存储。
+ *   有桌面外壳的存档接口：用它，存档是用户数据目录里的文件。桌面版是新装的，没有 localStorage 里的旧存档要迁。
  *   IndexedDB 能打开：用它，并把 localStorage 里已有的存档迁过来。迁移在写 IndexedDB 时出错，说明它实际上用不了
  *   （例如某些浏览器的隐私模式能打开、不能写），这一次退回 localStorage，下一次再试。
  *   IndexedDB 打不开：退回 localStorage，已有的存档照常读。
  *   两种都没有：返回一个读写都出错的存储，页面照常运行，只是存不了档。
  */
 export async function openGameStore(env: StoreEnv): Promise<OpenedStore> {
+  if (env.desktop !== undefined) return { store: new DesktopStore(env.desktop), kind: 'desktop', migration: null };
   const local = env.storage === undefined ? null : new LocalStorageStore(env.storage);
   let fallback: string | undefined;
   if (env.indexedDb !== undefined) {

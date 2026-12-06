@@ -35,6 +35,9 @@ function isOffered(column: RuleColumnKey, id: string): boolean {
   return CAMPAIGN_RULES_V1[column].includes(id);
 }
 
+/** 一场挑战里调度台只列出的栏和卡，按这里写的顺序。没有写的栏整栏不显示，也不列没开放的卡。 */
+export type BoardOffer = Partial<Record<RuleColumnKey, readonly RuleId[]>>;
+
 export interface BoardCard {
   /** 在界面里的键：规则编号，三张「{片区}优先」合成的那一张是 prio。 */
   readonly key: string;
@@ -182,14 +185,14 @@ function columnLockOf(state: SimState, column: RuleColumnKey): UnlockKey | null 
   return column === 'select' || first === undefined ? null : ruleLock(state, column, first);
 }
 
-function columnOf(state: SimState, column: RuleColumnKey, selectedId: string, peak: PeakKey | null): BoardColumn {
+function columnOf(state: SimState, column: RuleColumnKey, selectedId: string, peak: PeakKey | null, offer?: BoardOffer): BoardColumn {
   const title = STR.board.columns[column];
   // 没开放时整栏只写条件
   const columnLock = columnLockOf(state, column);
   if (columnLock !== null) return { key: column, title, locked: true, lockText: lockText(columnLock), cards: [] };
   const cards: BoardCard[] = [];
   let prioDone = false;
-  for (const id of offeredRules(column)) {
+  for (const id of offer?.[column] ?? offeredRules(column)) {
     if (column === 'select' && PRIO_RULES.includes(id)) {
       if (!prioDone) cards.push(prioCardOf(state, selectedId));
       prioDone = true;
@@ -233,24 +236,26 @@ export function ticketLine(state: SimState, peak: PeakKey): string {
 /**
  * 调度台现在的样子。「调度策略」一栏开放之前没有白板，返回 null。
  * boardPeak 是展开后页签选的那一套，null 表示跟着现在生效的那一套。
+ * offer 给出时，只列它写明的栏和卡，别的栏不显示，这样界面列出的卡不依赖命令过滤。
  */
-export function computeBoard(state: SimState, boardPeak: PeakKey | null, inForce: PeakKey = ruleSetInForce(state)): BoardView | null {
+export function computeBoard(state: SimState, boardPeak: PeakKey | null, inForce: PeakKey = ruleSetInForce(state), offer?: BoardOffer): BoardView | null {
   const campaign = state.campaign;
   if (campaign === null || !isUnlocked(state, 'selectColumn')) return null;
   const dispatched = campaign.dispatcher !== undefined;
   const split = campaign.ruleSets !== null && !dispatched;
   const shownPeak: PeakKey | null = split ? (boardPeak ?? inForce) : null;
   const shown = setShown(state, shownPeak);
-  const columns = COLUMN_ORDER.map((column) => columnOf(state, column, shown[column], shownPeak));
+  const listed = COLUMN_ORDER.filter((column) => offer === undefined || offer[column] !== undefined);
+  const columns = listed.map((column) => columnOf(state, column, shown[column], shownPeak, offer));
 
   // 收起时列出现在生效的那一套，只列已经开放的栏，也只列调度台里有的卡：
   // 没买双层货箱时核心内部按单独配送运行，这一栏没开放，不写它
   const active = setShown(state, split ? inForce : null);
   const picked: string[] = [];
-  for (const column of COLUMN_ORDER) {
+  for (const column of listed) {
     if (columnLockOf(state, column) !== null) continue;
     const id = active[column];
-    if (isRuleId(id) && isOffered(column, id)) picked.push(ruleCard(id, state.config.city).name);
+    if (isRuleId(id) && isOffered(column, id) && (offer?.[column]?.includes(id) ?? true)) picked.push(ruleCard(id, state.config.city).name);
   }
   const sub = dispatched ? STR.dispatchPlan.current : !split ? STR.board.collapsed.all
     : inForce === 'noon' ? STR.board.collapsed.noon : STR.board.collapsed.evening;
@@ -264,7 +269,7 @@ export function computeBoard(state: SimState, boardPeak: PeakKey | null, inForce
     tabs,
     shownPeak,
     columns,
-    picker: pickerChoices(state, shown.select, shownPeak),
+    picker: offer !== undefined && !offer.select?.some((id) => PRIO_RULES.includes(id)) ? [] : pickerChoices(state, shown.select, shownPeak),
     pickPrompt: STR.board.pickDistrict,
     ticket: ticketLine(state, shownPeak ?? inForce),
   };

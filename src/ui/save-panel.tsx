@@ -3,11 +3,12 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { formatSavedAt } from './boot.ts';
+import { storageHint } from './desktop.ts';
 import { CHECKPOINT_NAME_LIMIT } from './save-panel-model.ts';
 import type { CareerCard, CareerSlot, ManualSaveSlot, SavePanelDetails, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { clockText, dayNumber } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
-import { actions } from './state.ts';
+import { actions, desktopShell } from './state.ts';
 
 const COPY = STR.savePanel;
 const NEW = COPY.newGame;
@@ -556,7 +557,7 @@ export function SavePanel({ view }: { view: SavePanelView }) {
                       {view.undo === null ? null : <button type="button" class="save-button" data-part="save-undo" disabled={disabled}
                         onClick={() => begin({ type: 'undo', details: view.undo! })}>{COPY.undo}</button>}
                     </div>
-                    <p class="save-info">{COPY.storageHint}</p>
+                    <p class="save-info" data-part="save-storage-hint">{storageHint(desktopShell.value)}</p>
                   </>
                 )}
               </div>

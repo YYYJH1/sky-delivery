@@ -14,6 +14,7 @@ import {
 import { fleetActionSteps, fleetBatteryCapacity, fleetStepDistance } from '../equipment.ts';
 import { flightExitPoint, flightSegmentAllowed, insideFlightRestriction, planFlightLeg } from '../flight-path.ts';
 import type { FlightPoint } from '../flight-path.ts';
+import { tickVehicles } from '../ground/vehicles.ts';
 import { orderById } from './orders.ts';
 import { creditOrder, deliverOrder } from './settlement.ts';
 import { hasFreeBay, nearestFreeStation, restrictedReturn } from './stations.ts';
@@ -128,7 +129,7 @@ function recordFlight(state: SimState, moved: number, loaded: boolean): void {
   if (loaded) flightLoaded[day] = (flightLoaded[day] as number) + moved;
 }
 
-function finalFlightTarget(state: SimState, d: Drone): FlightPoint | undefined {
+export function finalFlightTarget(state: SimState, d: Drone): FlightPoint | undefined {
   const stop = d.route[0];
   if (stop === undefined) return d.returning ? state.stations[d.target] : undefined;
   const order = orderOf(state, stop.order);
@@ -360,11 +361,12 @@ function tickDrone(state: SimState, d: Drone): void {
   }
 }
 
-/** 飞机阶段：按编号逐架推进，已退回的飞机不动。 */
+/** 飞机阶段：按编号逐架推进，已退回的飞机不动。有地面配送车时，车在飞机之后按编号推进。 */
 export function tickDrones(state: SimState): void {
   for (const d of state.drones) {
     if (!d.removed) tickDrone(state, d);
   }
+  if (state.ground !== undefined) tickVehicles(state);
 }
 
 /**

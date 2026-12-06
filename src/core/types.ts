@@ -3,6 +3,7 @@
 import type { RngState } from './rng.ts';
 import type { PeakName } from './systems/schedule.ts';
 import type { CityId } from '../content/cities_v1.ts';
+import type { GroundState } from './ground/types.ts';
 
 export type ScenarioId = 'oldStreet' | 'threeDistricts' | 'sparseOffice';
 export type LayoutId = 'default' | 'single' | 'three' | 'edge';
@@ -137,6 +138,8 @@ export interface Order {
   districtActivity?: DistrictActivityDistrict;
   /** 这张活动单曾由站务员安排的专班飞机接单。 */
   districtActivityCrew?: true;
+  /** 承运这张订单的地面配送车的编号。只有派给车的订单有这个字段，此时 drone 为 -1。 */
+  vehicle?: number;
   id: number;
   line: number; // 普通订单为 -1，业务订单为业务线编号
   tOrder: number;
@@ -796,6 +799,35 @@ export interface DistrictActivity {
   result: { onTime: number; total: number; bonus: number; crewOnTime: number } | null;
 }
 
+/** 一批出餐的成绩：同一刻从同一家店发出的订单。 */
+export interface DistrictActivityBatch {
+  shop: number;
+  onTime: number;
+  total: number;
+}
+
+/**
+ * 一场已结算活动的记录，结算时写入 campaign.districtActivityLog，只用于显示，不影响模拟。
+ * 准时、超时、取消加起来是这场活动发出的全部订单：没有结果的订单到结算时也已经过了承诺时间，算超时。
+ */
+export interface DistrictActivityRecord {
+  /** 出餐日，从 0 开始。 */
+  day: number;
+  district: DistrictActivityDistrict;
+  mode: DistrictActivityMode;
+  /** 林晓抽调的站和架数，没有抽调为 null。 */
+  crew: { station: number; count: number } | null;
+  onTime: number;
+  late: number;
+  cancelled: number;
+  /** 各批出餐的成绩，按出餐时刻排，同一刻的按活动里店的先后排。 */
+  batches: DistrictActivityBatch[];
+  /** 相邻片区：林晓从某座站抽调时是那座站所在的片区，没有抽调时是活动所在的片区。 */
+  peakDistrict: number;
+  /** 当天晚高峰里相邻片区的准时率，取自高峰小结，下取整的百分数。晚高峰的小结还没有生成，或这个片区在晚高峰没有订单时为 null。 */
+  peakPct: number | null;
+}
+
 export interface CampaignState {
   contentVersion: number; // 内容表的版本号，存档只记它，不记内容本身
   money: number; // 余额
@@ -833,9 +865,11 @@ export interface CampaignState {
   operatingWeek?: OperatingWeek;
   southMarketFair?: SouthMarketFair;
   districtActivity?: DistrictActivity;
+  /** 最近几场已结算的片区活动，按结算的先后，新预约不会覆盖它。第一场活动结算时才出现，没有这一项就是还没有记录。 */
+  districtActivityLog?: DistrictActivityRecord[];
 }
 
-export type Decoration = 'none' | 'plants' | 'lantern' | 'awning';
+export type Decoration = 'none' | 'plants' | 'lantern' | 'awning' | 'flag';
 
 export interface RegularCustomer {
   building: number;
@@ -868,6 +902,8 @@ export interface SimState {
   /** stats 里按秒记的三张表（landWait、bayEmpty、bayTotal）每一行里第一个数对应的秒：第 k 个数记的是第 secondBase + k 秒。 */
   secondBase: number;
   campaign: CampaignState | null; // 沙盒模式为 null
+  /** 地面配送：路网、地面站和车。没有车的状态没有这个字段，哈希和存档都与没有这个功能时相同；有这个字段但没有车时，哈希也相同。 */
+  ground?: GroundState;
 }
 
 export interface FleetEquipment {

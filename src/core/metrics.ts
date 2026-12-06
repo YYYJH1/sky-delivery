@@ -130,7 +130,8 @@ function summarizeWindow(state: SimState, start: number, end: number, cutoff: nu
     } else {
       nUnresolved++;
     }
-    if (o.tAssign >= 0 && o.tAssign < cut) {
+    // 由地面配送车承运的订单不是从站点起飞的，不计入「是否由离店最近的站配送」
+    if (o.tAssign >= 0 && o.tAssign < cut && o.vehicle === undefined) {
       nAssigned++;
       if (o.departed !== o.home) nNonNearest++;
     }

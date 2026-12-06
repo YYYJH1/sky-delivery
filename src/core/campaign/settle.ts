@@ -3,7 +3,7 @@
 // 日结做的事：
 // 1 统计今天下单、今天有结果、还没完成的订单数，今天的进账
 // 2 口碑：每个开通的片区按最近两天的统计升星或掉星，星级变了就重算开张的店
-// 3 记录，包括每个片区的一行、当天各时刻的运力占用和购买改装之后的效果
+// 3 记录，包括每个片区的一行、当天各时刻的运力占用和购买改装之后的效果，以及当天片区活动的记录里相邻片区晚高峰的准时率
 // 4 靠日结判断的开放项：「调度策略」一栏最晚在第二天的日结时开放，片区的显示，「短程优先」，「{片区}优先」，价签
 // 5 结局：三个片区都到了四星
 import { mapForCity } from '../cities.ts';
@@ -14,6 +14,7 @@ import { orderPromiseSteps } from '../business-conditions.ts';
 import type { DayDistrictRecord, DayRecord, Order, SimState } from '../types.ts';
 import { DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { settleBusiness } from './business.ts';
+import { recordDistrictActivityPeaks } from './district-activities.ts';
 import { settleEffects } from './effects.ts';
 import { takeDayBusy } from './fleet.ts';
 import { expandEastStation, expandSouthMarket, refreshShops } from './map.ts';
@@ -22,6 +23,7 @@ import { newShopAt } from './places.ts';
 import { recordServiceDay } from './progress.ts';
 import { MAX_ORDER_LIFE, decideStar, emptyCounts, pct, resultStep, tallyResults, windowOfDay } from './rating.ts';
 import type { ResultCounts } from './rating.ts';
+import { peakRecord } from './summary.ts';
 import { refreshUnlocks, showKeyOf, unlock } from './unlocks.ts';
 
 /** 今天下单的数量、今天有结果的数量（分准时送达、超时送达、退单）、还没有结果的数量。 */
@@ -115,6 +117,7 @@ export function settleDay(state: SimState, day: number): DayRecord {
   };
   campaign.days.push(record);
   settleOperatingWeekDay(state, day, record.business);
+  recordDistrictActivityPeaks(state, day, peakRecord(state, day, 'evening'));
   recordServiceDay(campaign, record, state.config.city);
 
   // 靠日结判断的开放项。便签随开放项一起放出，顺序是：调度台、价签、写字楼区

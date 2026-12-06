@@ -2,6 +2,7 @@ import { DAY_STEPS } from '../constants.ts';
 import { addOrder } from '../systems/orders.ts';
 import type { Decoration, Order, SimState } from '../types.ts';
 
+/** 按片区星级解锁的装饰，下标决定星级门槛：第 i 种要 3 + i 星。信号旗不在里面。 */
 export const DECORATIONS = ['plants', 'lantern', 'awning'] as const;
 export const REGULAR_TARGET = 8;
 const REPEAT_TICK = 420;
@@ -16,7 +17,8 @@ export function canDecorate(state: SimState, station: number, decoration: Decora
   if (!neighborhoodAvailable(state) || building === undefined || building.removed) return false;
   const district = state.world.districts.findIndex((area) =>
     building.x >= area.x0 && building.x <= area.x1 && building.y >= area.y0 && building.y <= area.y1);
-  if (decoration === 'none') return true;
+  // 信号旗不看星级：核心只要求装饰功能已开放，什么时候可以选由界面按挑战成绩决定
+  if (decoration === 'none' || decoration === 'flag') return true;
   const threshold = 3 + DECORATIONS.indexOf(decoration);
   const stars = state.campaign?.districts[district]?.star ?? 0;
   return stars >= threshold || state.campaign?.days.some((day) =>

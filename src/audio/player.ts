@@ -1,4 +1,4 @@
-// 浏览器里的播放器：管理 AudioContext、总音量、环境声的循环和白天夜间的交替、窗口焦点和页面可见性。
+// 浏览器里的播放器：管理 AudioContext、总音量和音效、环境声、背景音乐三路分组音量、环境声和背景音乐的循环以及白天夜间的交替、窗口焦点和页面可见性。
 // 这个文件不直接碰浏览器的全局对象，需要的东西都由调用方通过 PlayerEnv 传入，测试里传假的。
 // 真实的环境由 browser.ts 的 browserAudioEnv() 提供。用到的 Web Audio 接口只写了几个结构类型，
 // 所以在没有 DOM 类型的配置下也能通过类型检查。
@@ -7,15 +7,17 @@
 //   浏览器要求用户操作之后才能出声，所以 AudioContext 在第一次点击或按键时才创建。创建之前观察状态不出声。
 //   页面不可见时静音并挂起 AudioContext，不播任何声音。
 //   窗口失去焦点但还看得见时音量降低，设置里可以改成静音。
-//   环境声按游戏内时刻在白天和夜间两条之间用淡入淡出切换。
+//   环境声和背景音乐都按游戏内时刻在白天和夜间两条之间用淡入淡出切换。背景音乐的合成比环境声重，第一次放环境声之后隔一会儿才合成并淡入。
 //   AudioContext 没有在运行时不播音效，也不攒着，恢复运行之后不会把错过的声音一起放出来。
+//   音效、环境声和背景音乐各有一路分组音量，三路都接到总音量上。音效先经过音效这一路，环境声和背景音乐先经过各层自己的音量，再分别经过环境声和音乐这一路。
 import type { SimState } from '../core/index.ts';
 import { AMBIENT_RATE } from './ambient.ts';
-import { AMBIENT_IDS, SOUND_IDS, SOUND_INFO, renderAmbient, renderSound } from './catalog.ts';
-import type { AmbientId, SoundId } from './catalog.ts';
+import { AMBIENT_IDS, MUSIC_IDS, SOUND_IDS, SOUND_INFO, renderAmbient, renderMusic, renderSound } from './catalog.ts';
+import type { AmbientId, MusicId, SoundId } from './catalog.ts';
 import { makeRandom } from './dsp.ts';
 import { createLimiter } from './limiter.ts';
-import { loadSettings, masterGain, mergeSettings, saveSettings } from './settings.ts';
+import { MUSIC_RATE } from './music.ts';
+import { groupGain, loadSettings, masterGain, mergeSettings, saveSettings } from './settings.ts';
 import type { AudioSettings, StorageLike } from './settings.ts';
 import { soundsBetween, takeSnapshot } from './triggers.ts';
 import type { AudioSnapshot } from './triggers.ts';
@@ -88,6 +90,10 @@ export interface PlayerEnv {
 
 /** 环境声淡入淡出的秒数。 */
 export const AMBIENT_FADE_SECONDS = 4;
+/** 背景音乐淡入淡出的秒数，比环境声长一点，白天和夜间的音乐速度不同，慢慢交替更柔和。 */
+export const MUSIC_FADE_SECONDS = 6;
+/** 第一条环境声放起来之后，等这么久（毫秒）再合成背景音乐并淡入，合成不和第一次点击挤在同一帧里。 */
+export const MUSIC_START_DELAY_MS = 1200;
 /** 总增益变化的时间常数（秒）。音量、焦点、可见性变化时用它平滑过渡，避免杂音。 */
 const GAIN_SMOOTHING = 0.05;
 /** 不再需要出声之后，等这么久（毫秒）再挂起 AudioContext，让增益先降到 0。 */
@@ -110,7 +116,7 @@ export interface AudioPlayer {
   reset(): void;
   /** 现在的设置，是一份拷贝。 */
   settings(): AudioSettings;
-  /** 改设置：检查、存进本地存储、立刻生效。返回改完之后的设置。 */
+  /** 改设置：检查、存进本地存储、立刻生效，总音量和三路分组音量都平滑过渡。返回改完之后的设置。 */
   setSettings(patch: Partial<AudioSettings>): AudioSettings;
   /**
    * 立刻放一个音效试听，不经过限频。设置里拖动音量滑块之后放一个，玩家就能听到现在的音量。
@@ -137,26 +143,45 @@ interface Layer {
   fadingOut: boolean;
 }
 
+/** 循环播放的声音：环境声和背景音乐，各有白天和夜间两条。 */
+type LoopId = AmbientId | MusicId;
+type LoopGroup = 'ambient' | 'music';
+
+/** 每一类循环的白天和夜间两条，以及交替时淡入淡出的秒数。 */
+const LOOPS: Readonly<Record<LoopGroup, { readonly day: LoopId; readonly night: LoopId; readonly fade: number }>> = {
+  ambient: { day: 'ambientDay', night: 'ambientNight', fade: AMBIENT_FADE_SECONDS },
+  music: { day: 'musicDay', night: 'musicNight', fade: MUSIC_FADE_SECONDS },
+};
+
+function isMusicId(id: LoopId): id is MusicId {
+  return id === 'musicDay' || id === 'musicNight';
+}
+
 export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
   let settings: AudioSettings = loadSettings(env.storage);
   let focused = true;
   let visible = true;
   let ctx: AudioContextLike | null = null;
   let master: GainNodeLike | null = null;
+  let effectsBus: GainNodeLike | null = null;
+  let ambientBus: GainNodeLike | null = null;
+  let musicBus: GainNodeLike | null = null;
   let unavailable = false;
   let disposed = false;
   let night = false;
   let clockKnown = false;
-  let current: AmbientId | null = null;
+  const current: Record<LoopGroup, LoopId | null> = { ambient: null, music: null };
+  let musicArmed = false;
   let previous: AudioSnapshot | null = null;
   let suspendTimer: number | null = null;
   let prepareTimer: number | null = null;
+  let musicTimer: number | null = null;
   let preparing = false;
   let listening = false;
   let detachEvents: (() => void) | null = null;
   const limiter = createLimiter();
   const buffers = new Map<string, AudioBufferLike>();
-  const layers = new Map<AmbientId, Layer>();
+  const layers = new Map<LoopId, Layer>();
   const pitch = makeRandom(0x706c6179);
 
   const wanted = (): boolean => settings.enabled && visible && (focused || !settings.muteOnBlur);
@@ -165,6 +190,14 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
   function applyGain(): void {
     if (ctx === null || master === null) return;
     master.gain.setTargetAtTime(masterGain(settings, focused, visible), ctx.currentTime, GAIN_SMOOTHING);
+  }
+
+  /** 三路分组的音量跟着设置走，过渡同样平滑。 */
+  function applyGroups(): void {
+    if (ctx === null || effectsBus === null || ambientBus === null || musicBus === null) return;
+    effectsBus.gain.setTargetAtTime(groupGain(settings, 'effects'), ctx.currentTime, GAIN_SMOOTHING);
+    ambientBus.gain.setTargetAtTime(groupGain(settings, 'ambient'), ctx.currentTime, GAIN_SMOOTHING);
+    musicBus.gain.setTargetAtTime(groupGain(settings, 'music'), ctx.currentTime, GAIN_SMOOTHING);
   }
 
   /** 缓存里没有就合成一次，放进 AudioBuffer。 */
@@ -180,24 +213,24 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
 
   function play(id: SoundId): void {
     const context = ctx;
-    if (context === null || master === null) return;
+    if (context === null || effectsBus === null) return;
     const source = context.createBufferSource();
     source.buffer = bufferFor(id, context.sampleRate, () => renderSound(id, context.sampleRate));
     // 常有的声音每次的音高有 2% 以内的小变化，重复听到时不那么机械
     if (SOUND_INFO[id].kind === 'frequent') source.playbackRate.value = 1 + (pitch() - 0.5) * 0.04;
-    source.connect(master);
+    source.connect(effectsBus);
     source.onended = () => source.disconnect();
     source.start();
   }
 
-  // ---- 环境声 ----
-  function startLayer(id: AmbientId): Layer {
+  // ---- 环境声和背景音乐 ----
+  function startLayer(id: LoopId): Layer {
     const context = ctx as AudioContextLike;
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.connect(master as GainNodeLike);
+    gain.connect((isMusicId(id) ? musicBus : ambientBus) as GainNodeLike);
     const source = context.createBufferSource();
-    source.buffer = bufferFor(id, AMBIENT_RATE, () => renderAmbient(id));
+    source.buffer = isMusicId(id) ? bufferFor(id, MUSIC_RATE, () => renderMusic(id)) : bufferFor(id, AMBIENT_RATE, () => renderAmbient(id));
     source.loop = true;
     source.connect(gain);
     source.start();
@@ -206,53 +239,79 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
     return layer;
   }
 
-  function fade(layer: Layer, target: number): void {
+  function fade(layer: Layer, target: number, seconds: number): void {
     const now = (ctx as AudioContextLike).currentTime;
     const param = layer.gain.gain;
     param.cancelScheduledValues(now);
     param.setValueAtTime(param.value, now);
-    param.linearRampToValueAtTime(target, now + AMBIENT_FADE_SECONDS);
+    param.linearRampToValueAtTime(target, now + seconds);
   }
 
-  function stopWhenFaded(id: AmbientId, layer: Layer): void {
+  function stopWhenFaded(id: LoopId, layer: Layer, seconds: number): void {
     env.setTimeout(() => {
       if (layers.get(id) !== layer || !layer.fadingOut) return;
       layers.delete(id);
       layer.source.stop();
       layer.source.disconnect();
       layer.gain.disconnect();
-    }, (AMBIENT_FADE_SECONDS + 0.3) * 1000);
+    }, (seconds + 0.3) * 1000);
   }
 
-  /** 让环境声是现在这个时刻该有的那一条：新的淡入，旧的淡出。 */
-  function syncAmbient(): void {
-    if (!running() || !clockKnown) return;
-    const target: AmbientId = night ? 'ambientNight' : 'ambientDay';
-    if (current === target) return;
-    const other: AmbientId = night ? 'ambientDay' : 'ambientNight';
+  /** 让一类循环是现在这个时刻该有的那一条：新的淡入，旧的淡出。 */
+  function crossfade(group: LoopGroup): void {
+    const loops = LOOPS[group];
+    const target = night ? loops.night : loops.day;
+    if (current[group] === target) return;
+    const other = night ? loops.day : loops.night;
     const incoming = layers.get(target) ?? startLayer(target);
     incoming.fadingOut = false;
-    fade(incoming, 1);
+    fade(incoming, 1, loops.fade);
     const outgoing = layers.get(other);
     if (outgoing !== undefined) {
       outgoing.fadingOut = true;
-      fade(outgoing, 0);
-      stopWhenFaded(other, outgoing);
+      fade(outgoing, 0, loops.fade);
+      stopWhenFaded(other, outgoing, loops.fade);
     }
-    current = target;
+    current[group] = target;
+  }
+
+  /** 背景音乐跟着时刻交替。第一次要先合成，合成比环境声重，所以等 MUSIC_START_DELAY_MS 之后再开始。 */
+  function syncMusic(): void {
+    const loops = LOOPS.music;
+    if (current.music === (night ? loops.night : loops.day)) return;
+    if (!musicArmed) {
+      if (musicTimer === null) {
+        musicTimer = env.setTimeout(() => {
+          musicTimer = null;
+          if (disposed) return;
+          musicArmed = true;
+          syncLoops();
+        }, MUSIC_START_DELAY_MS);
+      }
+      return;
+    }
+    crossfade('music');
+  }
+
+  /** 让环境声和背景音乐都是现在这个时刻该有的那一条。 */
+  function syncLoops(): void {
+    if (!running() || !clockKnown) return;
+    crossfade('ambient');
+    syncMusic();
     if (!preparing) {
       preparing = true;
       prepareTimer = env.setTimeout(prepareNext, PREPARE_DELAY_MS);
     }
   }
 
-  /** 把还没合成的声音一个一个合成好，以后第一次用到时不会卡一下。另一条环境声最重，排在最前面。 */
+  /** 把还没合成的声音一个一个合成好，以后第一次用到时不会卡一下。另一条环境声和两段背景音乐较重，排在音效前面。 */
   function prepareNext(): void {
     prepareTimer = null;
     if (disposed || ctx === null) return;
     const context = ctx;
     const jobs: { key: string; rate: number; render: () => Float32Array }[] = [
       ...AMBIENT_IDS.map((id) => ({ key: id, rate: AMBIENT_RATE, render: () => renderAmbient(id) })),
+      ...MUSIC_IDS.map((id) => ({ key: id, rate: MUSIC_RATE, render: () => renderMusic(id) })),
       ...SOUND_IDS.map((id) => ({ key: id, rate: context.sampleRate, render: () => renderSound(id, context.sampleRate) })),
     ];
     const job = jobs.find((j) => !buffers.has(j.key));
@@ -271,7 +330,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
   function afterRunning(): void {
     if (disposed || !running() || !wanted()) return;
     applyGain();
-    syncAmbient();
+    syncLoops();
     stopListeningForGestures();
   }
 
@@ -309,6 +368,15 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       master = created.createGain();
       master.gain.value = 0;
       master.connect(created.destination);
+      effectsBus = created.createGain();
+      effectsBus.gain.value = groupGain(settings, 'effects');
+      effectsBus.connect(master);
+      ambientBus = created.createGain();
+      ambientBus.gain.value = groupGain(settings, 'ambient');
+      ambientBus.connect(master);
+      musicBus = created.createGain();
+      musicBus.gain.value = groupGain(settings, 'music');
+      musicBus.connect(master);
     }
     syncRunState();
   }
@@ -340,7 +408,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       previous = snapshot;
       night = snapshot.night;
       clockKnown = true;
-      syncAmbient();
+      syncLoops();
       for (const id of limiter.admit(candidates, env.now())) play(id);
     },
 
@@ -361,6 +429,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       if (!wasEnabled && settings.enabled) unlock();
       else syncRunState();
       applyGain();
+      applyGroups();
       return { ...settings };
     },
 
@@ -405,6 +474,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       detachEvents?.();
       if (suspendTimer !== null) env.clearTimeout(suspendTimer);
       if (prepareTimer !== null) env.clearTimeout(prepareTimer);
+      if (musicTimer !== null) env.clearTimeout(musicTimer);
       for (const layer of layers.values()) {
         layer.source.stop();
         layer.source.disconnect();
@@ -415,6 +485,9 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       if (ctx !== null) ctx.close().catch(() => undefined);
       ctx = null;
       master = null;
+      effectsBus = null;
+      ambientBus = null;
+      musicBus = null;
     },
   };
 }

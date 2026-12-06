@@ -11,6 +11,7 @@ import {
   renderSummary,
   renderTakeoff,
 } from './effects.ts';
+import { MUSIC_RATE, renderMusicDay, renderMusicNight } from './music.ts';
 
 /** 九个音效。名字对应游戏里发生的事：起飞，准时送达，大单送达，退单，换策略卡，高峰小结，高峰开始，升星，便签读过收起。 */
 export const SOUND_IDS = ['takeoff', 'onTime', 'bigOrder', 'cancel', 'rule', 'summary', 'peakStart', 'starUp', 'noteRead'] as const;
@@ -19,6 +20,10 @@ export type SoundId = (typeof SOUND_IDS)[number];
 /** 两条环境声，各自无缝循环。 */
 export const AMBIENT_IDS = ['ambientDay', 'ambientNight'] as const;
 export type AmbientId = (typeof AMBIENT_IDS)[number];
+
+/** 两段背景音乐，各自无缝循环，白天一段，夜间一段。 */
+export const MUSIC_IDS = ['musicDay', 'musicNight'] as const;
+export type MusicId = (typeof MUSIC_IDS)[number];
 
 const EFFECT_RENDERERS: Readonly<Record<SoundId, (sampleRate: number) => Float32Array>> = {
   takeoff: renderTakeoff,
@@ -37,11 +42,19 @@ const AMBIENT_RENDERERS: Readonly<Record<AmbientId, (sampleRate: number, seconds
   ambientNight: renderAmbientNight,
 };
 
+const MUSIC_RENDERERS: Readonly<Record<MusicId, (sampleRate: number) => Float32Array>> = {
+  musicDay: renderMusicDay,
+  musicNight: renderMusicNight,
+};
+
 /** 音效的峰值上限（线性幅度，约 -6 分贝）。每个音效的峰值都在它之下，见 EFFECT_PEAKS。 */
 export const EFFECT_PEAK_LIMIT = 0.5;
 
 /** 环境声的峰值上限（线性幅度，约 -14 分贝）。 */
 export const AMBIENT_PEAK_LIMIT = 0.2;
+
+/** 背景音乐的峰值上限（线性幅度，约 -10 分贝）。放进游戏时再乘音乐这一路的增益，缺省设置下比任何音效的峰值都低至少 6 分贝。 */
+export const MUSIC_PEAK_LIMIT = 0.3;
 
 /** 合成一个音效，返回单声道的采样。 */
 export function renderSound(id: SoundId, sampleRate: number): Float32Array {
@@ -54,6 +67,14 @@ export function renderSound(id: SoundId, sampleRate: number): Float32Array {
  */
 export function renderAmbient(id: AmbientId, sampleRate: number = AMBIENT_RATE, seconds?: number): Float32Array {
   return AMBIENT_RENDERERS[id](sampleRate, seconds ?? (id === 'ambientDay' ? AMBIENT_SECONDS.day : AMBIENT_SECONDS.night));
+}
+
+/**
+ * 合成一段背景音乐，返回单声道的采样。不给采样率时用 MUSIC_RATE。
+ * 播放时把它设为循环，首尾可以直接相接。
+ */
+export function renderMusic(id: MusicId, sampleRate: number = MUSIC_RATE): Float32Array {
+  return MUSIC_RENDERERS[id](sampleRate);
 }
 
 /**

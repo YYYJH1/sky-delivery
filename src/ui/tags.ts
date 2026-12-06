@@ -1,7 +1,7 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, dronePrice, eastStationShown, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, dronePrice, eastStationShown, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
@@ -248,9 +248,18 @@ export interface OpenDistrictTag {
   readonly reason: CommandFailure | null;
   readonly command: Command;
   readonly startupBudget?: number;
+  /** 大学城可以「开通并配齐」时才有：合计价和余额离它还差多少。没有时价签只有「开通」一个按钮。 */
+  readonly bundle?: CampusBundle;
   readonly southMarketBudget?: number;
   readonly eastStationBudget?: number;
   readonly office?: OfficePreview;
+}
+
+/** 大学城「开通并配齐」：开通、最便宜的屋顶上的起降点、配满无人机的合计，与 startupBudget 相同。 */
+export interface CampusBundle {
+  readonly total: number;
+  /** 余额不够配齐时还差的钱，够时为 0。余额按显示的整数算。 */
+  readonly shortfall: number;
 }
 
 export interface OfficePreview {
@@ -309,11 +318,13 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
     const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
+    const bundle: CampusBundle | undefined = startupBudget === undefined ? undefined
+      : { total: startupBudget, shortfall: Math.max(0, startupBudget - wholeMoney(money)) };
     const office = key === 'showOffice' && state.config.city !== 'waterTown' ? officePreview(state, district, quote.price) : undefined;
     const localRoof = southMarket || eastStation ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
     const localBudget = quote.price + localRoof + OFFICE_STARTER_FLEET_PRICE;
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
-      ...(startupBudget === undefined ? {} : { startupBudget }), ...(office === undefined ? {} : { office }),
+      ...(startupBudget === undefined ? {} : { startupBudget }), ...(bundle === undefined ? {} : { bundle }), ...(office === undefined ? {} : { office }),
       ...(Number.isFinite(localBudget) ? eastStation ? { eastStationBudget: localBudget } : { southMarketBudget: localBudget } : {}) });
   });
   return out;
@@ -322,4 +333,72 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
 /** 开通价签上的字，词表 hud.price.openDistrict 的「开通{片区} ¥{价格}」。 */
 export function openDistrictLabel(district: number, price: number, city?: CityId): string {
   return fmt(STR.hud.price.openDistrict, { district: districtName(district as DistrictIndex, city), price });
+}
+
+/** 大学城开通价签组上的文字。 */
+export interface CampusGroupText {
+  /** 主按钮「开通并配齐 ¥{合计}」。 */
+  readonly open: string;
+  /** 次要按钮「只开通 ¥{开通费}」。 */
+  readonly openOnly: string;
+  /** 余额不够配齐时，主按钮旁边写还差多少，够时为 null。 */
+  readonly shortfall: string | null;
+  /** 最下面一行只说「配齐」指什么，不再重复价格，价格已经写在主按钮上。 */
+  readonly note: string;
+}
+
+/** 大学城开通价签组上的文字：bundle 是「开通并配齐」的合计和还差多少，openingPrice 是只开通的价。 */
+export function campusGroupText(bundle: CampusBundle, openingPrice: number): CampusGroupText {
+  const text = STR.hud.campus;
+  return {
+    open: fmt(text.open, { total: bundle.total }),
+    openOnly: fmt(text.openOnly, { price: openingPrice }),
+    shortfall: bundle.shortfall > 0 ? fmt(text.shortfall, { amount: bundle.shortfall }) : null,
+    note: text.bundleNote,
+  };
+}
+
+// ---- 起降点连同无人机一起买 ----
+
+/** 在一块屋顶上建起降点并配满无人机的合计价：起降点的价加上配满无人机和停机位的价。 */
+export function padBundlePrice(roofPrice: number): number {
+  return roofPrice + landingPadFleetPrice();
+}
+
+/** 余额够不够在这块屋顶上建起降点并配满无人机。余额按显示的整数算。 */
+export function padBundleAffordable(roofPrice: number, money: number): boolean {
+  return wholeMoney(money) >= padBundlePrice(roofPrice);
+}
+
+/**
+ * 新起降点配满无人机要依次发的命令。建点时自带 baysAtBuild 个停机位，
+ * 第几架无人机超出自带的停机位，就在买它之前先加一个停机位。价格合计与核心的 landingPadFleetPrice 相同。
+ */
+export function padFleetCommands(station: number): Command[] {
+  const commands: Command[] = [];
+  for (let n = 1; n <= LANDING_PADS_V1.bayLimit; n++) {
+    if (n > LANDING_PADS_V1.baysAtBuild) commands.push({ type: 'buyBay', station });
+    commands.push({ type: 'buyDrone', station });
+  }
+  return commands;
+}
+
+/** 执行一条命令，成功时给出新建的站或飞机的编号。 */
+export type RunCommand = (command: Command) => { readonly ok: true; readonly id: number } | { readonly ok: false };
+
+export interface PadBundleResult {
+  /** 起降点建成并且配满了无人机。 */
+  readonly done: boolean;
+  /** 建成的起降点，没建成时为 null。 */
+  readonly station: number | null;
+}
+
+/** 建起降点，再配满无人机。中途有一条命令不成功就停下，已经买下的留着。 */
+export function buildPadWithFleet(run: RunCommand, roof: number): PadBundleResult {
+  const built = run({ type: 'buildLandingPad', roof });
+  if (!built.ok) return { done: false, station: null };
+  for (const command of padFleetCommands(built.id)) {
+    if (!run(command).ok) return { done: false, station: built.id };
+  }
+  return { done: true, station: built.id };
 }

@@ -4,7 +4,7 @@
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
 import { STR } from '../content/strings.zh.ts';
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
-import { actions, boardOpen, dayEndOpen, dispatcherOpen, summaryPhase } from './state.ts';
+import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
 import type { CompareBlock, FleetBlock, RecordNote, SummaryDistrictLine, TicketRow } from './tickets.ts';
 import type { UiData } from './view-model.ts';
@@ -349,6 +349,11 @@ export function DayEndTicket({ d }: { d: UiData }) {
               {e.officeReview.action}
             </button>
           )}
+          {firstShiftOffer.value ? (
+            <button type="button" class="link" data-part="dayend-first-shift" onClick={() => actions.clickDayEndFirstShift()}>
+              {STR.challenge.firstShiftEntry}
+            </button>
+          ) : null}
           <button type="button" class="link" data-part="dayend-continue" onClick={actions.clickDayEndContinue}>
             {e.next}
           </button>

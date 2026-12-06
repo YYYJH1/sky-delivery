@@ -110,6 +110,7 @@ describe('界面层的源文件都在', () => {
       'map-view.ts',
       'map-hit.ts',
       'map-layout.ts',
+      'staff.ts',
       'boot.ts',
       'lock.ts',
       'debug-params.ts',
@@ -121,8 +122,10 @@ describe('界面层的源文件都在', () => {
 
 describe('引用关系', () => {
   const PACKAGES = ['preact', 'preact/hooks', '@preact/signals'];
+  /** 制作人员页的许可全文：构建时用 ?raw 把这两份说明打进游戏（credits-text.ts），界面只能这样引用它们。 */
+  const LICENSE_TEXTS = [join(ROOT, 'licenses', 'third-party_zh.md?raw'), join(ROOT, 'public', 'fonts', 'SOURCES_zh.md?raw')];
 
-  it('src/ui 只引用自己的文件、src/core/index.ts、src/app/index.ts、src/save/index.ts、src/audio/index.ts、内容表、渲染模块，以及 preact 和 signals', () => {
+  it('src/ui 只引用自己的文件、src/core/index.ts、src/app/index.ts、src/save/index.ts、src/audio/index.ts、内容表、渲染模块、许可文本，以及 preact 和 signals', () => {
     const bad: string[] = [];
     for (const file of UI_FILES) {
       for (const imp of importsOf(file)) {
@@ -134,7 +137,7 @@ describe('引用关系', () => {
         const inUi = target.startsWith(`${UI}/`) && /\.tsx?$/.test(target);
         const inContent = target.startsWith(`${join(SRC, 'content')}/`) && target.endsWith('.ts');
         const inRender = target.startsWith(`${join(SRC, 'render')}/`) && target.endsWith('.ts');
-        const allowed = inUi || inContent || inRender || target === CORE_INDEX || target === APP_INDEX || target === SAVE_INDEX || target === AUDIO_INDEX;
+        const allowed = inUi || inContent || inRender || LICENSE_TEXTS.includes(target) || target === CORE_INDEX || target === APP_INDEX || target === SAVE_INDEX || target === AUDIO_INDEX;
         if (!allowed) bad.push(`${name(file)}: ${imp.specifier}`);
       }
     }
@@ -220,7 +223,7 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'tutorial-panel.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'credits-panel.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'title-screen.tsx', 'tutorial-panel.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
@@ -241,7 +244,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts'];
+  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'credits-panel.tsx', 'title-screen.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts', 'fullscreen.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];
@@ -272,7 +275,7 @@ describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   });
 
   it('不读系统时钟、不用随机数的地方：地图场景和界面数据只由状态和参数决定', () => {
-    for (const f of ['map-state.ts', 'view-model.ts', 'tags.ts', 'card.ts', 'roofs.ts', 'schedule.ts', 'reasons.ts', 'names.ts', 'map-layout.ts', 'map-hit.ts', 'board.ts', 'note.ts', 'tickets.ts', 'tips.ts', 'notices.ts', 'money.ts', 'forecast.ts', 'forecast-flow.ts']) {
+    for (const f of ['map-state.ts', 'view-model.ts', 'tags.ts', 'card.ts', 'roofs.ts', 'schedule.ts', 'reasons.ts', 'names.ts', 'map-layout.ts', 'map-hit.ts', 'staff.ts', 'board.ts', 'note.ts', 'tickets.ts', 'tips.ts', 'notices.ts', 'money.ts', 'forecast.ts', 'forecast-flow.ts']) {
       const code = bareCodeOf(join(UI, f));
       expect(code, f).not.toMatch(/\bDate\b|\bMath\.random\b|\bperformance\b/);
     }

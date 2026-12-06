@@ -4,15 +4,41 @@ import {
   DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
-  activeWeekSupport, dayOf, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus,
-  operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
+  activeWeekSupport, dayOf, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
+  operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
-import type { Command, SimState } from '../core/index.ts';
+import type { Command, OperatingWeek, SimState } from '../core/index.ts';
+import { districtActivityName } from './district-activities.ts';
 import { clockText } from './schedule.ts';
 
 const TEXT = STR.operatingWeek;
 
 export type OperatingWeekCommand = Extract<Command, { type: 'startOperatingWeek' | 'setWeekSupport' | 'setWeekMealPlan' }>;
+
+/**
+ * 这一周（经营周的七天）里安排过的片区活动：已结算的取自活动记录，已安排还没结算的取自当前的预约，按日期排。
+ * 明天的重点片区能约活动时给一个预约入口，能不能约由 districtActivityOffer 判断，经营周页不另设规则。
+ */
+function weekActivities(state: SimState, week: OperatingWeek) {
+  const inWeek = (day: number): boolean => day >= week.startDay && day < week.startDay + OPERATING_WEEK_DAYS;
+  const booked = state.campaign?.districtActivity;
+  const rows = [
+    ...districtActivityRecords(state).filter((record) => inWeek(record.day)).map((record) => ({
+      day: record.day,
+      settled: true,
+      text: fmt(TEXT.activityResult, {
+        day: record.day + 1, name: districtActivityName(record.district), onTime: record.onTime, total: record.onTime + record.late + record.cancelled,
+      }),
+    })),
+    ...(booked?.result === null && inWeek(booked.day)
+      ? [{ day: booked.day, settled: false, text: fmt(TEXT.activityBooked, { day: booked.day + 1, name: districtActivityName(booked.district) }) }] : []),
+  ].sort((a, b) => a.day - b.day);
+  const tomorrow = operatingWeekFocus(state, dayOf(state.step) + 1);
+  const district = tomorrow?.district;
+  const offer = district !== undefined && isDistrictActivityDistrict(district) && districtActivityOffer(state, district) !== null
+    ? { district, label: fmt(TEXT.bookActivity, { activity: districtActivityName(district) }) } : null;
+  return { title: TEXT.activities, empty: TEXT.noActivities, rows, offer };
+}
 
 export function operatingWeekView(state: SimState) {
   if (!operatingWeekAvailable(state)) return null;
@@ -65,6 +91,7 @@ export function operatingWeekView(state: SimState) {
       number: week.number, start: week.startDay, waiting: day < week.startDay, done, met, left, complete, roster,
       support: { editable, active, stationPlan, stationOptions, previousPlan },
       meal: { plan: mealPlan, signed: mealShop !== undefined, editable: mealDay !== null },
+      activities: weekActivities(state, week),
     },
   };
 }

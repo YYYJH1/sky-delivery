@@ -60,6 +60,12 @@ export interface Theme {
   readonly dark: boolean;
   /** 画在小票白和货箱上的线：始终是白天的蓝黑，因为它们的底是小票白。 */
   readonly slipInk: string;
+  /**
+   * 人物名牌和状态一行的底色和字色。白天、傍晚、下雨跟着纸面和线条走，夜间纸面是深色，名牌融进地图里看不清，
+   * 所以夜间改用白天的纸白做底、白天的蓝黑做字，对比最高。
+   */
+  readonly plate: string;
+  readonly plateInk: string;
   /** 建筑和树的排线阴影的不透明度。 */
   readonly hatchAlpha: number;
   /** 飞机影子的颜色和不透明度：白天是蓝黑 16%，夜间用比纸面更深的街区色。 */
@@ -75,6 +81,8 @@ export function themeFor(look: Look): Theme {
     pal,
     dark,
     slipInk: BASE_COLORS.ink,
+    plate: dark ? BASE_COLORS.paper : pal.paper,
+    plateInk: dark ? BASE_COLORS.ink : pal.ink,
     hatchAlpha: dark ? 0.14 : look === 'dusk' ? 0.34 : 0.3,
     shadowColor: dark ? pal.block : pal.ink,
     shadowAlpha: dark ? 0.9 : 0.16,

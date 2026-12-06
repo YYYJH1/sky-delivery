@@ -4,9 +4,12 @@ import type { CityId } from '../content/cities_v1.ts';
 import { EAST_STATION_MAP } from '../content/map_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
-import { challengeMapCards, challengeUnlocked, mealShopIds } from './challenge-mode.ts';
+import { mealShopIds, stageEntries } from './challenge-mode.ts';
+import type { StageEntry } from './challenge-mode.ts';
+import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
+import { bestScoreText } from './shift-records.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
-import { actions, challengeAvailable, challengeRecords, cityTravel, uiData } from './state.ts';
+import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, uiData } from './state.ts';
 
 const COPY = STR.mapPicker;
 const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP };
@@ -27,13 +30,15 @@ function previewArea(map: MapV1, focus: readonly number[]): MapArea {
   };
 }
 
-function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = [], airspace, shops = [], part }: {
+function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = [], airspace, shops = [], ground, part }: {
   city: CityId;
   focus?: readonly number[];
   stationRoofs?: readonly number[];
   deliveryHotspots?: readonly number[];
   airspace?: MapArea;
   shops?: readonly MapPointV1[];
+  /** 地面配送：车能走的环路和广场内收货点，世界坐标。 */
+  ground?: ChallengeMapGround;
   part?: string;
 }) {
   const map = MAPS[city];
@@ -58,8 +63,16 @@ function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = []
           width: `calc(${Math.hypot(dx, dy) * 100}% + 2px)`, transform: `translateY(-50%) rotate(${Math.atan2(dy, dx)}rad)`,
         }} />;
       })}
-      {map.roofs.map(({ x, y, opening }, index) => {
-        const isStation = focus.length > 0 && (opening || stationRoofs.includes(index));
+      {ground === undefined ? null : ground.roads.map(([x0, y0, x1, y1], index) => {
+        const dx = (x1 - x0) / width;
+        const dy = (y1 - y0) / height / PREVIEW_ASPECT;
+        return <span key={`road-${index}`} class="map-preview-road" data-road={index} style={{
+          ...position(x0, y0),
+          width: `calc(${Math.hypot(dx, dy) * 100}% + 2px)`, transform: `translateY(-50%) rotate(${Math.atan2(dy, dx)}rad)`,
+        }} />;
+      })}
+      {map.roofs.map(({ x, y }, index) => {
+        const isStation = focus.length > 0 && stationRoofs.includes(index);
         return <span key={index} class={isStation ? 'map-preview-roof map-preview-station' : 'map-preview-roof'}
           data-roof={isStation ? index : undefined} style={position(x, y)} />;
       })}
@@ -67,6 +80,7 @@ function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = []
         const { x, y } = map.buildings[building]!;
         return <span key={building} class="map-preview-delivery" data-building={building} style={position(x, y)} />;
       })}
+      {ground === undefined ? null : <span class="map-preview-drop" data-ground-drop style={position(ground.drop.x, ground.drop.y)} />}
       {shops.map(({ x, y }) => <span key={`${x}-${y}`} class="map-preview-meal-shop" style={position(x, y)} />)}
       {airspace === undefined ? null : <span class="map-preview-airspace" style={rectangle(airspace)} />}
     </div>
@@ -111,46 +125,58 @@ function CityCards() {
   );
 }
 
+/** 地图册里的一张题面卡：地图预览，题目，最佳成绩，进入的按钮。没开放时按钮写开放的条件。 */
+export function StageCard({ entry: { card, record, unlocked, lockedText, part } }: { entry: StageEntry }) {
+  const { id, city, airspace, focusDistricts, stationRoofs, deliveryHotspots, shopIds, ground } = card;
+  const text = STR.challenge.stages[id];
+  // 团餐交接画两家团餐店，双渡口画两岸渡口取件的两家店
+  const shops = id === 'meal-rush' ? mealShops : shopIds?.map((shop) => MAPS[city].shops[shop]!);
+  return (
+    <article class="map-album-card" data-part={`map-stage-${id}`}>
+      <MapPreview city={city} focus={focusDistricts} stationRoofs={stationRoofs} deliveryHotspots={deliveryHotspots}
+        part={`map-stage-preview-${id}`}
+        airspace={airspace} shops={shops} ground={ground} />
+      <div class="map-album-card-body">
+        <div class="map-album-card-heading">
+          <strong>{text.title}</strong>
+        </div>
+        <p class="map-challenge-area">{text.area}</p>
+        <p class="map-album-brief">{text.brief}</p>
+        {record === undefined ? null : <p class="map-album-day" data-part={`${part}-best`}>{bestScoreText(id, record)}</p>}
+        <button type="button" class="business-action map-album-action" data-part={part} disabled={!unlocked} onClick={() => actions.openChallenge(id)}>
+          {unlocked ? record === undefined ? COPY.startChallenge : COPY.replayChallenge : lockedText}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * 老街首班单独放在六关前面：它的开放只看原城有没有日结过，六关按顺序解锁。双渡口单独放在六关后面，只看「渡口下午场」有没有成绩。
+ * 广场地面配送接在双渡口后面，也单独一格，只看「广场接驳」有没有成绩。
+ */
 function ChallengeCards() {
-  const records = challengeRecords.value;
   const available = challengeAvailable.value;
+  const { firstShift, sequence, twinFerries, plazaGround } = stageEntries(challengeRecords.value, firstShiftOpen.value, available);
   return (
     <div data-part="map-challenges">
-      {available ? null : <p class="map-album-unlock map-album-tab-note">{COPY.unlock}</p>}
       <p class="map-album-legend map-album-tab-note" data-part="map-challenge-legend">
         <span><i class="map-legend-station" aria-hidden="true" />{COPY.stationLegend}</span>
         <span><i class="map-legend-delivery" aria-hidden="true" />{COPY.deliveryLegend}</span>
         <span><i class="map-legend-meal-shop" aria-hidden="true" />{COPY.mealShopLegend}</span>
       </p>
+      <div class="map-album-grid" data-part="map-first-shift">
+        <StageCard entry={firstShift} />
+      </div>
+      {available ? null : <p class="map-album-unlock map-album-tab-note map-album-sequence-note">{COPY.unlock}</p>}
       <div class="map-album-grid">
-        {challengeMapCards.map(({ id, city, airspace, focusDistricts, stationRoofs, deliveryHotspots }, index) => {
-          const text = STR.challenge.stages[id];
-          const unlocked = available && challengeUnlocked(records, id);
-          const record = records[id];
-          const part = index === 0 ? 'menu-challenge' : `menu-challenge-${id}`;
-          return (
-            <article key={id} class="map-album-card" data-part={`map-stage-${id}`}>
-              <MapPreview city={city} focus={focusDistricts} stationRoofs={stationRoofs} deliveryHotspots={deliveryHotspots}
-                part={`map-stage-preview-${id}`}
-                airspace={airspace} shops={id === 'meal-rush' ? mealShops : undefined} />
-              <div class="map-album-card-body">
-                <div class="map-album-card-heading">
-                  <strong>{text.title}</strong>
-                </div>
-                <p class="map-challenge-area">{text.area}</p>
-                <p class="map-album-brief">{text.brief}</p>
-                {record === undefined ? null : <p class="map-album-day" data-part={`${part}-best`}>
-                  {record.previousVersion ? fmt(STR.challenge.previousBest, { first: record.rates[0], second: record.rates[1] })
-                    : id === 'double-peak' ? fmt(STR.challenge.best, { noon: record.rates[0], evening: record.rates[1] })
-                    : fmt(STR.challenge.bestRates, { first: record.rates[0], second: record.rates[1] })}
-                </p>}
-                <button type="button" class="business-action map-album-action" data-part={part} disabled={!unlocked} onClick={() => actions.openChallenge(id)}>
-                  {unlocked ? record === undefined ? COPY.startChallenge : COPY.replayChallenge : available ? STR.challenge.locked : COPY.locked}
-                </button>
-              </div>
-            </article>
-          );
-        })}
+        {sequence.map((entry) => <StageCard key={entry.card.id} entry={entry} />)}
+      </div>
+      <div class="map-album-grid" data-part="map-twin-ferries">
+        <StageCard entry={twinFerries} />
+      </div>
+      <div class="map-album-grid" data-part="map-plaza-ground">
+        <StageCard entry={plazaGround} />
       </div>
     </div>
   );

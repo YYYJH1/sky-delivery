@@ -1,0 +1,389 @@
+/* 游戏外壳的样式：标题画面、设置页和制作人员页。
+   颜色取自 style.css 里的变量（它们来自色表），压暗用的是蓝黑加透明度。界面物件按 1920×1080 的尺寸写，--s 是窗口的缩放，由 game.ts 设置。 */
+
+/* ---- 标题画面 ---- */
+.title-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  outline: none;
+}
+
+/* 压暗的一层：盖住静止的地图，也挡住对地图的点击 */
+.title-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(34, 48, 74, 0.66);
+  pointer-events: auto;
+}
+
+/* 游戏名、小票、按钮排成一列，整列在窗口正中，按窗口缩放 */
+.title-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+  transform-origin: 50% 50%;
+  transform: translate(-50%, -50%) scale(var(--s));
+  pointer-events: none;
+}
+
+.title-stage > * {
+  pointer-events: auto;
+}
+
+/* 设置页、地图面板、新开一局面板、制作人员页开着时，游戏名、小票和按钮都藏起来，只留压暗的地图和面板。
+   用 visibility 而不是拿掉节点：小票的纸留着量好的大小，面板关上之后马上恢复，不闪 */
+.title-layer.covered .title-stage {
+  visibility: hidden;
+}
+
+/* 游戏名：宋体粗体，字距拉开约 0.4 字宽，纸白描边，不加底板，水平放置。
+   描边画在字的下面，字压在描边上，描边只露出字的外侧那一半。text-indent 补上最后一个字后面的字距，让整行居中 */
+.title-name {
+  margin: 0;
+  color: var(--ink);
+  font: 700 132px/1.2 SkySerif, "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  white-space: nowrap;
+  -webkit-text-stroke: 16px var(--paper);
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+}
+
+.title-receipt {
+  min-width: 300px;
+}
+
+.title-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+/* 按钮是文字本身，选中的一项下面画一道手写的线 */
+.title-button {
+  position: relative;
+  padding: 8px 40px;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  font: 400 36px/1.35 var(--font);
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  outline: none;
+}
+
+.title-label {
+  position: relative;
+  display: inline-block;
+}
+
+.title-button .mark {
+  stroke: var(--paper);
+  stroke-width: 2.6;
+}
+
+.title-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---- 设置页 ---- */
+.settings-corner {
+  padding-top: 100px;
+}
+
+.settings-panel {
+  width: 480px;
+  background: var(--paper);
+  overflow: visible;
+}
+
+.settings-body {
+  display: grid;
+  gap: 16px;
+  padding: 18px 26px 24px;
+  font-size: 21px;
+}
+
+/* 一行三格：名称、滑杆或控件、数值 */
+.settings-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-name {
+  white-space: nowrap;
+}
+
+.settings-control {
+  grid-column: 2 / 4;
+  display: flex;
+  align-items: center;
+}
+
+.settings-check {
+  gap: 10px;
+  cursor: pointer;
+}
+
+.settings-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--ink);
+}
+
+.settings-slider::-moz-range-track {
+  height: 2px;
+  background: var(--ink);
+}
+
+.settings-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 24px;
+  margin-top: -11px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+}
+
+.settings-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 24px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+}
+
+.settings-slider:focus-visible,
+.settings-box:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* 勾选框：直角的小方框，勾上之后里面填满蓝黑 */
+.settings-box {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.settings-box:checked::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: var(--ink);
+}
+
+.settings-button {
+  margin-top: 0;
+  padding: 3px 14px;
+  font-size: 20px;
+}
+
+/* ---- 制作人员页 ----
+   面板宽 840：许可证原文是 80 列左右的等宽排版，框里放得下一整行，不会在行中间折断。
+   面板自己不滚动（overflow 和设置页一样改回 visible，菜单样式的 auto 会让纸的投影多出 5 像素的滚动高度），
+   只有许可全文的框滚动，框的最大高度按窗口高度留出上面的清单和标题。 */
+.credits-panel {
+  width: 840px;
+  background: var(--paper);
+  overflow: visible;
+}
+
+.credits-body {
+  display: grid;
+  gap: 14px;
+  padding: 14px 26px 18px;
+  font-size: 20px;
+}
+
+.credits-section h3 {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.credits-author {
+  margin: 0;
+}
+
+/* 字体和程序库的清单：两列，每项左边是名称，右边是许可证 */
+.credits-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 18px;
+}
+
+.credits-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-top: 1px solid var(--shade);
+}
+
+.credits-kind {
+  flex: none;
+  font-size: 16px;
+  opacity: 0.72;
+}
+
+.credits-toggle {
+  margin-top: 2px;
+  padding: 3px 14px;
+  font-size: 20px;
+}
+
+/* 许可全文的框：自己滚动，Tab 能选中它，选中之后方向键、翻页键、Home 和 End 滚动。文字可以选中复制 */
+.credits-license-text {
+  box-sizing: border-box;
+  max-height: max(220px, calc(max(100vh, 720px) / var(--s) - 700px));
+  margin-top: 10px;
+  padding: 10px 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--faint);
+  background: var(--ticket);
+  font-size: 17px;
+  line-height: 1.5;
+  scrollbar-color: var(--frame) transparent;
+  scrollbar-width: thin;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.credits-license-text:focus-visible,
+.credits-toggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.credits-doc-heading {
+  margin: 14px 0 4px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.credits-doc-heading.level-1 {
+  margin-top: 0;
+  font-size: 22px;
+}
+
+.credits-doc-heading.level-2 {
+  padding-top: 10px;
+  border-top: 1px solid var(--faint);
+  font-size: 20px;
+}
+
+.credits-doc-heading.level-3 {
+  font-size: 18px;
+}
+
+.credits-doc-heading.level-4 {
+  font-size: 17px;
+}
+
+.credits-doc-text {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.credits-doc-list {
+  margin: 4px 0 8px;
+  padding-left: 1.4em;
+}
+
+.credits-doc-list li {
+  overflow-wrap: anywhere;
+}
+
+/* 许可证原文：等宽，保留原来的换行和缩进。一行放不下时才折行（只有 xmldom 的版权行和正文是不换行的长行） */
+.credits-doc-code {
+  margin: 6px 0 12px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--frame);
+  background: var(--paper);
+  font: 14.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.credits-license-text code {
+  font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  overflow-wrap: anywhere;
+}
+
+/* 表格的每一行排成一小条：第一格是名称，其余各格是「列名 内容」 */
+.credits-doc-record {
+  margin: 6px 0 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--shade);
+  font-size: 16px;
+}
+
+.credits-doc-record-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.credits-doc-record-line {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  gap: 0 10px;
+}
+
+.credits-doc-record-key {
+  opacity: 0.66;
+}
+
+.credits-doc-record-value {
+  overflow-wrap: anywhere;
+}
+
+.credits-doc-rule {
+  margin: 20px 0 14px;
+  border: 0;
+  border-top: 2px solid var(--ink);
+}

@@ -2,26 +2,37 @@
 // 接上运行循环和自动保存，离开期间的进账，每帧画地图（PixiJS，见 map-view.ts），每秒最多十次从状态算出界面数据，处理鼠标和键盘，
 // 把部件的点击变成核心的命令。
 // 高峰小结和日结小票的出现、暂停和收起也在这里：核心生成记录，这里发现多了一条，就让界面送出小票。
+// 每次打开游戏先显示标题画面（title.ts），它和菜单、展开的小结一样是暂停的一个来源，点第一个按钮之后时钟才开始走。
 // 游戏状态只在这里被读写。部件通过 state.ts 里的 signals 和 actions 与这里通信。
-import { CHALLENGES, attachBrowser, browserEnv, createChallenge, createPlay, createSession, requestForecast, requestRoofForecast } from '../app/index.ts';
+import { CHALLENGES, attachBrowser, browserEnv, createChallenge, createFirstShiftChallenge, createPlay, createPlazaGroundChallenge, createSession, createTwinFerriesChallenge, requestForecast, requestRoofForecast } from '../app/index.ts';
 import { createBrowserAudio } from '../audio/index.ts';
 import type { Attached, BrowserEnv, RoofForecastHandle, SaveReport } from '../app/index.ts';
 import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, mapForCity, orderById, orderPromiseSteps, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, mapForCity, orderById, orderPromiseSteps, orderReason, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
-import type { Rect } from '../render/geometry.ts';
+import type { Rect, Vec } from '../render/geometry.ts';
+import { vehiclePositions } from '../render/ground.ts';
 import { districtModes, ticketState } from '../render/scene.ts';
+import type { StaffId } from '../render/scene.ts';
 import { encodeSaveText, lastCareerSlot, openGameStore, readCareerCatalog, readCareerProgress, rememberCareer, unpackSaveText } from '../save/index.ts';
-import type { CareerSlot, IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
+import type { CareerSlot, DesktopSaveBridge, IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
 import { computeBoard, ruleCommand } from './board.ts';
-import { bootCity, bootNotes, newCampaign, randomSeed } from './boot.ts';
+import { bootCity, bootNotes, formatSavedAt, newCampaign, randomSeed } from './boot.ts';
 import { endingBreakfastTrial } from './business.ts';
-import { canEnterChallenge, challengeUnlocked, challengeUrl, readChallengeRecords, saveChallengeRecord } from './challenge-mode.ts';
+import {
+  FIRST_SHIFT_BOARD, FIRST_SHIFT_ID, PLAZA_GROUND_ID, TWIN_FERRIES_ID, atDayEnd, canEnterChallenge, challengeUnlocked, challengeUrl, firstShiftCardLine, flagUnlocked,
+  hasDayEnd, isFirstClear, plazaGroundUnlocked, readChallengeRecords, resolveFirstShiftAccess, saveChallengeRecord, shiftUnlocked, twinFerriesUnlocked,
+  writeFirstShiftAccess,
+} from './challenge-mode.ts';
+import { orderReasonText, plazaGroundReasonCounts } from './challenge-plaza-ground.ts';
+import { twinFerriesBuild, twinFerriesCard, twinFerriesRefusal, twinFerriesTagStation } from './challenge-twin-ferries.ts';
 import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from './cities.ts';
 import { DEBUG_NAMESPACE, applyDebug, forceHolding, padDrones, parseGameParams } from './debug-params.ts';
+import { quitDesktop } from './desktop.ts';
 import { createForecastFlow } from './forecast-flow.ts';
+import { browserFullscreenDocument, fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { acquireRunLock } from './lock.ts';
 import type { LockManagerLike } from './lock.ts';
 import { CARD_WIDTH, cardPlacement, estimateWidth, layoutRoofLabels, roofLabelFontPx, tooltipPlacement } from './map-layout.ts';
@@ -30,6 +41,7 @@ import { hitTest, pickDistrict, ticketReach } from './map-hit.ts';
 import type { Hit, MapTargets } from './map-hit.ts';
 import { districtAnchor, districtBoxes, districtLabelRects, roofBoxes, stationAnchor, stationBoxes } from './map-state.ts';
 import { createMapView } from './map-view.ts';
+import { miniStatus } from './mini-status.ts';
 import { openMiniWindow, supportsMiniWindow } from './mini-window.ts';
 import type { MiniWindow } from './mini-window.ts';
 import type { MapView } from './map-view.ts';
@@ -37,14 +49,19 @@ import { wholeMoney } from './money.ts';
 import { orderHoverText } from './names.ts';
 import { nextNoteDistrict, noteDistrictFor } from './note.ts';
 import { freshSince, seenOf } from './notices.ts';
+import { assignPage, reloadPage, replacePage, takeTitleSkip } from './page-leave.ts';
+import type { LeaveEnv, TabStorage } from './page-leave.ts';
 import { failureContext, failureText, hintText } from './reasons.ts';
 import { affordablePadFleet, roofLabelLines } from './roofs.ts';
 import { createSavePanelFlow } from './save-panel-flow.ts';
 import type { SavePanelView } from './save-panel-model.ts';
 import { activePeak, clockText, dayFraction, dayNumber } from './schedule.ts';
-import { OFFICE_STARTER_FLEET_PRICE, buildTag } from './tags.ts';
+import { staffFrame, staffOverview, staffPaper, staffPaperOpen } from './staff.ts';
+import type { StaffPaper } from './staff.ts';
+import { OFFICE_STARTER_FLEET_PRICE, buildPadWithFleet, buildTag, padBundleAffordable, padBundlePrice } from './tags.ts';
 import { orderSpot, sameSpot, tipSpot, tipTarget } from './tip-anchor.ts';
 import type { TipSpot } from './tip-anchor.ts';
+import { careerLabel, showsTitle, titleReceipt } from './title.ts';
 import { TUTORIAL_BASICS, completeTutorialTopic, createTutorialView, parseTutorialProgress, seedTutorialProgress } from './tutorial.ts';
 import type { TutorialTopicId } from './tutorial.ts';
 import {
@@ -64,10 +81,16 @@ import {
   challengePanel,
   challengeRecords,
   cityTravel,
+  creditsOpen,
   dayEndOpen,
+  desktopShell,
   dispatcherOpen,
   districtAnchors,
   endingOpen,
+  firstShiftOffer,
+  firstShiftOpen,
+  fullscreenAvailable,
+  fullscreenOn,
   forecastReviewAvailable,
   forecastOptionsVisible,
   forecastSheet,
@@ -80,6 +103,7 @@ import {
   noteDistrict,
   officeRoofPreview,
   operatingWeekOpen,
+  padBundle,
   pickingDistrict,
   procurementOpen,
   roofForecast,
@@ -88,9 +112,12 @@ import {
   run,
   savePanel,
   selected,
-  soundOn,
+  settingsOpen,
+  soundSettings,
   activityDistrict,
   summaryPhase,
+  titleOpen,
+  titleView,
   toast,
   tooltip,
   tutorialView,
@@ -127,6 +154,8 @@ export interface SkyDebug {
   names(): { shop: number; x: number; y: number; w: number; h: number }[];
   /** 数据员在窗口里的框，中心加宽高，上一帧画出来的。没到岗时为 null。 */
   clerk(): { x: number; y: number; w: number; h: number } | null;
+  /** 林晓、何晴、孟川在窗口里的框，中心加宽高，上一帧画出来的，附带画成了什么样（bare 只有人，dot 人加小圆点，tag 人加名牌）和状态一行。没出现的人物不在里面。 */
+  staff(): { id: string; x: number; y: number; w: number; h: number; mark: string; line: string | null }[];
   /** 地图渲染器的统计：飞机、小票、站、航线的段数，上一帧更新花的毫秒，静态层烘焙了几次和花的毫秒，窗口大小和设备像素比，镜头的缩放，镜头是否在挪动（moving），地图是否画出来了（drawn）。 */
   stats(): Record<string, number>;
   /** 把飞机补到 total 架，平分给各站，只给性能测试用。会改游戏状态。 */
@@ -155,9 +184,18 @@ export interface SkyDebug {
   unlock(key: string): boolean;
 }
 
+/** 桌面外壳经预加载脚本放在 window 上的接口，只有桌面版有。存档读写交给外壳写成文件，退出由外壳关闭程序。 */
+export interface SkyDesktop extends DesktopSaveBridge {
+  /** 外壳的版本号。 */
+  readonly version: string;
+  /** 退出程序，在途的存档写完之后再退出。 */
+  quit(): Promise<void>;
+}
+
 declare global {
   interface Window {
     __sky?: SkyDebug;
+    skyDesktop?: SkyDesktop;
   }
 }
 
@@ -182,6 +220,29 @@ function pickStorage(): StorageLike | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** 取桌面外壳的接口，网页里没有，按没有处理。 */
+function pickDesktop(): SkyDesktop | undefined {
+  try {
+    return window.skyDesktop ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 取这个标签页的 sessionStorage，浏览器禁用了存储时读它会抛错，按没有处理。一次性的跳过标题画面标记放在这里（page-leave.ts）。 */
+function pickTabStorage(): TabStorage | undefined {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 游戏自己让页面跳转或重新载入时用的标签页存储和页面位置。跳转一律经过 page-leave.ts，它先写一次性标记。 */
+function leaveEnv(): LeaveEnv {
+  return { tab: pickTabStorage(), location: window.location };
 }
 
 let toastSerial = 0;
@@ -222,6 +283,9 @@ async function copyText(text: string): Promise<boolean> {
 
 export async function startGame(els: GameElements, search: string): Promise<void> {
   const { canvas, hud } = els;
+  // 上一个页面是游戏自己让页面跳转或重新载入的，就写了一次性标记，这次载入读到它就不显示标题画面。
+  // 每次载入都读并删掉它，不管这次页面本来显不显示标题画面，免得它留到下一次载入
+  const skipTitle = takeTitleSkip(pickTabStorage());
   const query = new URLSearchParams(search);
   const fromCheckpoint = query.get('fromCheckpoint') === '1';
   const requestedCareer = careerFromSearch(search);
@@ -265,19 +329,31 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
 
   // ---- 读档 ----
-  // 存档放在 IndexedDB 里，打不开时退回 localStorage。第一次用 IndexedDB 时，localStorage 里已有的存档会被复制过去
-  const opened = await openGameStore({ indexedDb: pickIndexedDb(), storage: pickStorage(), nowMs: Date.now() });
+  // 存档放在 IndexedDB 里，打不开时退回 localStorage。第一次用 IndexedDB 时，localStorage 里已有的存档会被复制过去。
+  // 桌面版有外壳的存档接口，存档改写成用户数据目录里的文件
+  const desktop = pickDesktop();
+  desktopShell.value = desktop !== undefined;
+  const opened = await openGameStore({ desktop, indexedDb: pickIndexedDb(), storage: pickStorage(), nowMs: Date.now() });
   const store: KeyValueStore = opened.store;
   const namespace = params.debug ? DEBUG_NAMESPACE : undefined;
   const requested = cityFromSearch(query.toString());
   const challengeId = query.get('challenge');
   const requestedStage = CHALLENGES.find((stage) => stage.id === challengeId);
   const records = await readChallengeRecords(store, namespace);
+  // 老街首班的开放状态存在经营档之外，原城任一经营档日结过就开放，换经营档和重新载入页面之后仍然开放
+  let shiftAccess = await resolveFirstShiftAccess(store, namespace);
   const challenge = requestedStage !== undefined && challengeUnlocked(records, requestedStage.id) && await canEnterChallenge(store, namespace)
     ? createChallenge(requestedStage.id)
-    : null;
+    : challengeId === FIRST_SHIFT_ID && shiftAccess.open ? createFirstShiftChallenge()
+      // 双渡口只看「渡口下午场」有没有成绩，广场地面配送只看「广场接驳」有没有成绩
+      : challengeId === TWIN_FERRIES_ID && twinFerriesUnlocked(records) ? createTwinFerriesChallenge()
+        : challengeId === PLAZA_GROUND_ID && plazaGroundUnlocked(records) ? createPlazaGroundChallenge() : null;
   const stage = challenge?.definition;
-  const nextStage = stage === undefined ? undefined : CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1];
+  // 每次打开游戏先显示标题画面。网址带调试参数、一次性标记说这是游戏自己的跳转、以及进入挑战时不显示（title.ts）
+  const titleWanted = challenge === null && showsTitle(search, skipTitle);
+  // 老街首班、双渡口和广场地面配送不在六关的顺序里，没有下一关
+  const nextStage = stage === undefined || stage.id === FIRST_SHIFT_ID || stage.id === TWIN_FERRIES_ID || stage.id === PLAZA_GROUND_ID
+    ? undefined : CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1];
   const career = challenge === null
     ? await bootCity(store, Date.now(), params.seed ?? randomSeed(Math.random), requested, namespace, fromCheckpoint, requestedCareer) : null;
   const city = stage?.city ?? career?.city ?? 'original';
@@ -337,6 +413,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
   if (stage !== undefined) boardTab.value = ruleSetAt(stage.previewStep % DAY_STEPS);
   challengeRecords.value = records;
+  // 这一局的经营档已经日结过，而存储里还没有记下（调试参数快进过的局面）时，老街首班在这里开放
+  if (challenge === null && !shiftAccess.open && hasDayEnd(game)) {
+    shiftAccess = { ...shiftAccess, open: true };
+    void writeFirstShiftAccess(store, shiftAccess, namespace).catch(() => undefined);
+  }
+  firstShiftOpen.value = shiftAccess.open;
   fit();
   // 地图：等字体载入完，生成城市，起 PixiJS，烘焙静态层。这一段要一两秒，界面在地图准备好之后才出现
   const mapView: MapView = await createMapView({ canvas, city, look: params.look ?? 'day', step: stage?.previewStep ?? game.step, view: { width, height, dpr, uiScale: windowView.peek().scale }, modes: districtModes(game) });
@@ -344,14 +426,21 @@ export async function startGame(els: GameElements, search: string): Promise<void
   if (!mapView.drawn) mapFailed.value = true;
   // 载入期间窗口大小可能变过
   fit();
-  // 读到备份的提示、离开期间的进账和删掉效果跟踪的提示，各是一句话，同时有时接在一起显示
+  // 读到备份的提示、离开期间的进账和删掉效果跟踪的提示，各是一句话，同时有时接在一起显示。有标题画面时，等玩家进入经营之后再显示
   const notes = booted === undefined ? [] : bootNotes(booted);
   if (career?.save === null) notes.push(STR.system.saveFailed);
-  if (notes.length > 0) showToast(notes.join(''));
+  let pendingNotes = titleWanted ? notes.join('') : '';
+  if (!titleWanted && notes.length > 0) showToast(notes.join(''));
+  // 标题画面小票上的经营档名：打开页面时读到了存档才有。改过名的写改的名字
+  const openingName = titleWanted && booted?.savedStep != null
+    ? careerLabel((await readCareerCatalog(store, city, namespace).catch(() => null))?.slots.find((entry) => entry.slot === activeCareer)?.name ?? '', activeCareer)
+    : '';
 
   // ---- 运行循环和自动保存 ----
   let prevX: number[] = game.drones.map((d) => d.x);
   let prevY: number[] = game.drones.map((d) => d.y);
+  // 地面配送车上一步结束时的位置，画面在两步之间插值用，和飞机一样
+  let prevVehicles: Vec[] = vehiclePositions(game);
   // 小票边上的派单名次：核心按现在的策略算出等待中的订单的派单先后。状态变了（走了一步，玩家点了订单、换了策略）才重新算
   let ranks: ReadonlyMap<number, number> = new Map();
   function refreshRanks(): void {
@@ -380,11 +469,16 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // 推进状态和执行命令都经过 play：高峰里它另外持有一份按开局的卡运行的副本，小结里写与开局策略的对照
   const play = challenge ?? createPlay(game, { onProcurement: () => session.noteChange() });
   let pendingScore: Promise<boolean> | null = null;
+  /** 这一班是第一次通过：通过之前没有任何一关的成绩。结算纸条多一行，说解锁了信号旗。 */
+  let firstClear = false;
 
   async function recordChallenge(): Promise<boolean> {
     if (challenge === null) return false;
+    const view = challenge.view();
+    // 先判是不是第一次通过，再保存成绩：成绩一存，成绩记录里就有这一关了
+    firstClear = isFirstClear(challengeRecords.peek(), view.passed);
     try {
-      await saveChallengeRecord(store, challenge.view(), namespace);
+      await saveChallengeRecord(store, view, namespace, formatSavedAt(Date.now()).slice(0, 10));
       return true;
     } catch {
       showToast(STR.system.saveFailed);
@@ -399,6 +493,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       if (i === steps - 1) {
         prevX = game.drones.map((d) => d.x);
         prevY = game.drones.map((d) => d.y);
+        prevVehicles = vehiclePositions(game);
       }
       play.step();
       mapView.recordStep(game);
@@ -406,6 +501,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         loop.setPaused(true);
         prevX = game.drones.map((d) => d.x);
         prevY = game.drones.map((d) => d.y);
+        prevVehicles = vehiclePositions(game);
         pendingScore = recordChallenge();
         refreshUi();
         break;
@@ -425,6 +521,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
       advance: advanceSteps,
       // 网页不可见超过一分钟，回来时结算离开期间的进账。核心只管算，界面这里提示
       away(seconds) {
+        // 停在标题画面的时间不算离开期间的进账
+        if (titleOpen.peek()) return;
         const record = settleAway(game, seconds);
         if (record !== null) showToast(fmt(STR.system.awayIncome, { amount: record.amount }));
       },
@@ -436,9 +534,20 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // ---- 声音：第一次点击或按键之后才出声，每帧按状态的变化放音效，窗口失去焦点时调低 ----
   const audio = createBrowserAudio();
   audio.attach();
-  soundOn.value = audio.settings().enabled;
-  actions.toggleSound = () => {
-    soundOn.value = audio.setSettings({ enabled: !audio.settings().enabled }).enabled;
+  soundSettings.value = audio.settings();
+  actions.setSound = (patch) => {
+    soundSettings.value = audio.setSettings(patch);
+  };
+  actions.previewSound = () => audio.preview('rule');
+  // 设置页里的全屏按钮。浏览器不支持全屏时设置页不显示这一项
+  const fullscreenPage = browserFullscreenDocument();
+  fullscreenAvailable.value = fullscreenSupported(fullscreenPage);
+  fullscreenOn.value = isFullscreen(fullscreenPage);
+  onFullscreenChange(fullscreenPage, () => {
+    fullscreenOn.value = isFullscreen(fullscreenPage);
+  });
+  actions.toggleFullscreen = () => {
+    void toggleFullscreen(fullscreenPage);
   };
   // 读档时结算过离开期间的进账、删掉过效果跟踪，状态和存档里的不一样了，让会话记一次改变，过一小会儿就存
   if (booted !== undefined && (booted.away !== null || booted.effectsDropped > 0)) session.noteChange();
@@ -449,9 +558,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
   let mini: MiniWindow | null = null;
   let openingMini = false;
 
-  // ---- 暂停的几个来源：菜单、展开的高峰小结 ----
+  // ---- 暂停的几个来源：菜单、展开的高峰小结、标题画面 ----
   // 玩家自己按的暂停不算在里面。第一个来源出现时记下游戏是不是本来就停着的，最后一个来源放开时按它恢复。
-  type HoldReason = 'menu' | 'summary';
+  type HoldReason = 'menu' | 'summary' | 'title';
   const holds = new Set<HoldReason>();
   let pausedBeforeHolds = false;
 
@@ -488,6 +597,20 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }, PEEK_MS);
   }
 
+  /**
+   * 原城的经营档有了日结，老街首班开放并记在存储里。这个经营档的第一个日结小票上给出「试试老街首班」，全局只给一次。
+   */
+  function reachDayEnd(): void {
+    const next = atDayEnd(shiftAccess, game);
+    if (next.access.open !== shiftAccess.open || next.access.offered !== shiftAccess.offered) {
+      shiftAccess = next.access;
+      firstShiftOpen.value = shiftAccess.open;
+      void writeFirstShiftAccess(store, shiftAccess, namespace).catch(() => undefined);
+    }
+    // 入口只跟着第一个日结的小票，小票开着时又来了第二个日结，就不再给
+    firstShiftOffer.value = next.offer;
+  }
+
   function checkNotices(): void {
     const fresh = freshSince(seen, game);
     if (fresh.peaks === 0 && fresh.days === 0 && !fresh.ending) return;
@@ -499,6 +622,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       clearRoofForecast();
       summaryPhase.value = 'closed';
       dayEndOpen.value = true;
+      reachDayEnd();
     } else if (fresh.peaks > 0 && summaryPhase.peek() !== 'open') {
       startPeek();
     }
@@ -511,7 +635,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const purchase = challenge.phase() !== 'setup' && (command.type === 'buyBay' || command.type === 'buyDrone'
         || command.type === 'upgradeGate' || command.type === 'hireDispatcher' || command.type === 'buildLandingPad'
         || command.type === 'buyNearestLanding');
-      showToast(purchase ? STR.challenge.purchaseClosed : STR.challenge.actionUnavailable);
+      // 双渡口开班前点了买不了的项：停机位或合计上限用满时写它的原因
+      const twin = stage?.id === TWIN_FERRIES_ID && challenge.phase() === 'setup' ? challenge.view().twinFerries : null;
+      const refusal = twin === null ? null : twinFerriesRefusal(command, twin);
+      showToast(refusal ?? (purchase ? STR.challenge.purchaseClosed : STR.challenge.actionUnavailable));
       return { ok: false };
     }
     const result = play.command(command);
@@ -601,6 +728,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function cancelBuild(): void {
     buildMode.value = false;
     buildDistrict.value = null;
+    padBundle.value = false;
     if (focusedTopic === 'buildPad') focusTutorial(null);
     clearRoofForecast();
     updateRoofLabels();
@@ -636,6 +764,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     officeRoofPreview.value = false;
     buildKind.value = kind;
     buildDistrict.value = district;
+    padBundle.value = false;
     buildMode.value = true;
     serviceOpen.value = false;
     upgradesOpen.value = false;
@@ -650,7 +779,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
   };
 
   const stationCommand = (type: 'buyBay' | 'buyDrone'): void => {
-    const station = selected.peek();
+    // 老街首班只有一座站，没选中站点时价签写的就是这座站，点价签直接买。东站两班车没选中站点时价签写的是东站
+    const single = stage?.id === FIRST_SHIFT_ID || stage?.id === 'east-trains';
+    // 双渡口只建了一座站时，没选中站点也买这一座，参照的站由界面数据按这一关的规则算好
+    const station = selected.peek() ?? (single || stage?.id === TWIN_FERRIES_ID ? uiData.peek()?.fallbackStation ?? null : null);
     if (station === null) {
       showToast(hintText('noStationSelected'));
       return;
@@ -826,6 +958,40 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (execute(command).ok) refreshUi();
   };
 
+  /** 点开的人物和它打开的那张纸条。纸条收起，或者换成别的纸条，人物就不再算被点开。 */
+  let staffOpened: { readonly id: StaffId; readonly paper: StaffPaper } | null = null;
+
+  /** 点人物：打开他当前事情对应的纸条，并让他的名牌和状态在总览里也显示。 */
+  function openStaff(id: StaffId): void {
+    const paper = staffPaper(id, game);
+    if (paper === null || challenge !== null) return;
+    switch (paper.kind) {
+      case 'activity':
+        actions.openDistrictActivities(paper.district);
+        break;
+      case 'week':
+        if (!operatingWeekOpen.peek()) actions.clickOperatingWeek();
+        break;
+      case 'business':
+        if (uiData.peek()?.businessPanel != null) openBusinessPanel(paper.line);
+        break;
+      case 'station':
+        if (selected.peek() !== paper.station) selectStation(paper.station);
+        break;
+    }
+    staffOpened = { id, paper };
+  }
+
+  /** 界面上现在开着哪些纸条，人物点开之后用它判断纸条是不是还开着。 */
+  function openPapers() {
+    return {
+      activityDistrict: activityDistrict.peek(),
+      operatingWeek: operatingWeekOpen.peek(),
+      business: businessOpen.peek(),
+      station: selected.peek(),
+    };
+  }
+
   actions.openMiniWindow = () => {
     if (openingMini || !miniWindowAvailable.peek()) return;
     if (mini !== null) {
@@ -996,6 +1162,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     menuSaveRequest++;
     mapPickerOpen.value = false;
     guideOpen.value = false;
+    settingsOpen.value = false;
+    creditsOpen.value = false;
     saveFlow.close();
     menuOpen.value = false;
     release('menu', stayPaused);
@@ -1022,6 +1190,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.closeMapPicker = () => {
     menuSaveRequest++;
     mapPickerOpen.value = false;
+    // 从标题画面打开的面板，关上之后回到标题画面，不留下菜单
+    if (titleOpen.peek()) closeMenu();
   };
   actions.openGuide = () => {
     if (challenge !== null || mapPickerOpen.peek() || savePanel.peek() !== null) return;
@@ -1041,6 +1211,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     await session.flush();
     if (!saveCurrent || lastSaveOk !== false) return true;
     attached = attachBrowser(frameEnv(), session);
+    // 这是玩家点的切换：自动存档的失败提示只说一次，可能早就消失了，这里总要说明为什么没有切过去
+    showToast(STR.system.saveFailed);
     return false;
   }
   const canVisitWaterTown = () => city === 'waterTown' || waterTownReached || game.campaign?.ending != null;
@@ -1065,7 +1237,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     enterCity(target, slot) {
       const url = careerUrl(window.location.href, target, slot);
       url.searchParams.set('fromCheckpoint', '1');
-      window.location.replace(url);
+      replacePage(leaveEnv(), url);
     },
     continueCity: (target, slot) => actions.switchCity(target, slot),
     copyCode: copyText,
@@ -1075,7 +1247,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
   }
   actions.openSavePanel = () => openCareerPanel('saves');
   actions.openNewGame = () => openCareerPanel('new');
-  actions.closeSavePanel = saveFlow.close;
+  actions.closeSavePanel = () => {
+    saveFlow.close();
+    if (titleOpen.peek() && savePanel.peek() === null) closeMenu();
+  };
   actions.runSavePanel = (command) => {
     if (changingCityOrSave) return;
     if (command.type === 'write' && career?.save == null) {
@@ -1085,11 +1260,13 @@ export async function startGame(els: GameElements, search: string): Promise<void
     saveFlow.command(command);
   };
   actions.openChallenge = (id) => {
-    if (changingCityOrSave || !challengeAvailable.peek() || !challengeUnlocked(records, id)) return;
+    // 六关要先完成原城再按顺序解锁，老街首班只看它自己开放了没有，双渡口只看「渡口下午场」有没有成绩，广场地面配送只看「广场接驳」有没有成绩
+    const reachable = id === FIRST_SHIFT_ID || id === TWIN_FERRIES_ID || id === PLAZA_GROUND_ID || challengeAvailable.peek();
+    if (changingCityOrSave || !reachable || !shiftUnlocked(records, firstShiftOpen.peek(), id)) return;
     changingCityOrSave = true;
     void (async () => {
       if (await prepareSaveChange(true)) {
-        window.location.assign(challengeUrl(window.location.href, id, city, activeCareer));
+        assignPage(leaveEnv(), challengeUrl(window.location.href, id, city, activeCareer));
       } else {
         changingCityOrSave = false;
       }
@@ -1099,9 +1276,15 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (challenge?.phase() !== 'setup' || holds.size > 0) return;
     cancelBuild();
     if (stage?.id !== 'plaza-relay') actions.focusChallengeDistrict(null);
+    // 老街首班开班后不能再换策略，调度台随开班收起
+    if (stage?.id === FIRST_SHIFT_ID) {
+      boardOpen.value = false;
+      pickingDistrict.value = false;
+    }
     challenge.start();
     prevX = game.drones.map((d) => d.x);
     prevY = game.drones.map((d) => d.y);
+    prevVehicles = vehiclePositions(game);
     mapView.recordStep(game);
     refreshRanks();
     upgradesOpen.value = false;
@@ -1110,7 +1293,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     refreshUi();
   };
   actions.planChallenge = (peak) => {
-    if (challenge?.phase() === 'complete' || (stage?.id !== 'double-peak' && stage?.id !== 'plaza-relay')) return;
+    if (challenge?.phase() === 'complete' || (stage?.id !== 'double-peak' && stage?.id !== 'plaza-relay' && stage?.id !== FIRST_SHIFT_ID)) return;
     if (stage.id === 'double-peak') actions.clickBoardTab(peak);
     boardOpen.value = true;
     refreshUi();
@@ -1137,6 +1320,18 @@ export async function startGame(els: GameElements, search: string): Promise<void
     refreshRanks();
     refreshUi();
   };
+  // 东站两班车开班前的选择交给核心，核心只在开班前接受。选择不改变游戏里的东西，开班时才按它安排留机和借机
+  actions.setEastTrainsPlan = (change) => {
+    const controls = challenge !== null && 'eastTrains' in challenge ? challenge.eastTrains : null;
+    if (controls === null || changingCityOrSave || !controls.setPlan(change)) return;
+    refreshUi();
+  };
+  // 广场地面配送开班前的选择交给关卡，关卡只在开班前接受。选择不改变游戏里的东西，开班时才按它设派单方式、买补的那一架
+  actions.setPlazaGroundPlan = (change) => {
+    const controls = challenge !== null && 'plazaGround' in challenge ? challenge.plazaGround : null;
+    if (controls === null || changingCityOrSave || !controls.setPlan(change)) return;
+    refreshUi();
+  };
   function leaveChallenge(action: 'retry' | 'next' | 'return'): void {
     if (challenge === null || changingCityOrSave) return;
     if (action === 'next' && (nextStage === undefined || !challenge.view().passed)) return;
@@ -1144,14 +1339,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
     loop.setPaused(true);
     void (async () => {
       const saved = await pendingScore;
-      if (action === 'retry') window.location.reload();
+      if (action === 'retry') reloadPage(leaveEnv());
       else if (action === 'next' && nextStage !== undefined) {
         if (saved === true || await recordChallenge()) {
-          window.location.replace(challengeUrl(window.location.href, nextStage.id));
+          replacePage(leaveEnv(), challengeUrl(window.location.href, nextStage.id));
         } else {
           changingCityOrSave = false;
         }
-      } else window.location.replace(challengeUrl(window.location.href, null));
+      } else replacePage(leaveEnv(), challengeUrl(window.location.href, null));
     })();
   }
   actions.retryChallenge = () => leaveChallenge('retry');
@@ -1177,7 +1372,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
         changingCityOrSave = false;
         return;
       }
-      window.location.assign(slot === undefined ? cityUrl(window.location.href, target) : careerUrl(window.location.href, target, slot));
+      // 没指定档位时用那座城最近玩的一档，网址带上它的 career，新页面读的就是这一档
+      const entry = slot ?? await lastCareerSlot(store, target, namespace).catch(() => undefined);
+      assignPage(leaveEnv(), entry === undefined ? cityUrl(window.location.href, target) : careerUrl(window.location.href, target, entry));
     })();
   };
   actions.quit = () => {
@@ -1189,6 +1386,86 @@ export async function startGame(els: GameElements, search: string): Promise<void
       closeMenu(true);
       if (lastSaveOk !== false) showToast(STR.system.saved);
     })();
+  };
+
+  // ---- 标题画面和设置页 ----
+  // 标题画面是暂停的一个来源，开着时游戏停着。小票上写这时的经营档。没有经营档时只写一行，第一个按钮是「开始经营」
+  function openTitle(hasCareer: boolean, name: string): void {
+    titleView.value = {
+      hasCareer,
+      lines: titleReceipt(hasCareer ? { city, name, step: game.step, money: game.campaign?.money ?? 0 } : null),
+    };
+    hold('title');
+    titleOpen.value = true;
+  }
+  const titlePanelFree = (): boolean => titleOpen.peek() && !menuOpen.peek() && !settingsOpen.peek() && !creditsOpen.peek() && !changingCityOrSave;
+  // 第一个按钮：继续经营或开始经营。标题画面收起，时钟开始走，打开页面时攒着的提示这时才显示
+  actions.titleEnter = () => {
+    if (!titlePanelFree()) return;
+    titleOpen.value = false;
+    release('title');
+    if (pendingNotes !== '') {
+      showToast(pendingNotes);
+      pendingNotes = '';
+    }
+  };
+  // 新开一局和地图与挑战用现有的面板：菜单开着，面板盖在标题画面上，关上之后回到标题画面。面板没能打开时把菜单关上，标题画面不留下半开的菜单
+  actions.titleNewGame = () => {
+    if (!titlePanelFree()) return;
+    actions.openMenu();
+    actions.openNewGame();
+    if (savePanel.peek() === null) closeMenu();
+  };
+  actions.titleMaps = () => {
+    if (!titlePanelFree()) return;
+    actions.openMenu();
+    actions.openMapPicker();
+    if (!mapPickerOpen.peek()) closeMenu();
+  };
+  // 桌面版的「退出」：先收尾存档，存好了才请外壳关闭程序。存档没写成时留在标题画面，提示保存失败，玩家可以先导出存档再退出
+  actions.titleQuit = () => {
+    if (!titlePanelFree()) return;
+    void quitDesktop(desktop, async () => {
+      session.close(Date.now());
+      await session.flush();
+      return lastSaveOk !== false;
+    }).then((outcome) => {
+      if (outcome === 'unsaved') showToast(STR.system.saveFailed);
+    }).catch(() => undefined);
+  };
+  // 制作人员页：标题画面和结局纸条都从这里打开。借用菜单的暂停和互斥，菜单开着，制作人员页代替菜单，关上时一起收起
+  actions.openCredits = () => {
+    if (challenge !== null || changingCityOrSave || creditsOpen.peek()) return;
+    if (titleOpen.peek() ? !titlePanelFree() : menuOpen.peek()) return;
+    actions.openMenu();
+    creditsOpen.value = true;
+  };
+  actions.closeCredits = () => {
+    if (!creditsOpen.peek()) return;
+    creditsOpen.value = false;
+    closeMenu();
+  };
+  // 菜单里的「返回标题画面」：先保存，再显示标题画面。保存没成功时 onSaved 已经提示过，仍然回到标题画面
+  let returningToTitle = false;
+  actions.backToTitle = () => {
+    if (challenge !== null || changingCityOrSave || titleOpen.peek() || returningToTitle) return;
+    returningToTitle = true;
+    void (async () => {
+      try {
+        await session.saveNow(Date.now());
+        const catalog = await readCareerCatalog(store, city, namespace).catch(() => null);
+        openTitle(true, careerLabel(catalog?.slots.find((entry) => entry.slot === activeCareer)?.name ?? '', activeCareer));
+        closeMenu();
+      } finally {
+        returningToTitle = false;
+      }
+    })();
+  };
+  actions.openSettings = () => {
+    settingsOpen.value = true;
+  };
+  actions.closeSettings = () => {
+    settingsOpen.value = false;
   };
 
   // ---- 调度台、片区纸条、开通片区、便签 ----
@@ -1272,14 +1549,44 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (setup?.kind === 'fleet' && execute({ type: 'buyDrone', station: setup.station }).ok) refreshUi();
   };
 
-  actions.clickOpenDistrict = (district) => {
+  actions.clickOpenDistrict = (district, bundle = false) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
-      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET || district === DISTRICT_EAST_STATION)) noteDistrict.value = district;
+      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET || district === DISTRICT_EAST_STATION || bundle)) noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
+      if (bundle) enterPadBundle(district);
     }
   };
+
+  /** 「开通并配齐」开通之后，直接进入这个片区的起降点选址。选中屋顶时连无人机一起买，取消选址时片区保持已开通。 */
+  function enterPadBundle(district: number): void {
+    actions.clickBuild('buildLandingPad', district);
+    if (!buildMode.peek() || buildKind.peek() !== 'buildLandingPad' || buildDistrict.peek() !== district) return;
+    padBundle.value = true;
+    updateRoofLabels();
+  }
+
+  /** 这块候选屋顶现在能不能选：「开通并配齐」的选址里，余额要够起降点加配满无人机。 */
+  function roofSelectable(roof: { readonly price: number; readonly ok: boolean }): boolean {
+    if (!padBundle.peek() || buildKind.peek() !== 'buildLandingPad') return roof.ok;
+    return roof.ok && padBundleAffordable(roof.price, game.campaign?.money ?? 0);
+  }
+
+  /** 在选中的屋顶上建起降点并配满无人机。余额不够配齐时不买，提示还差多少。 */
+  function buyPadBundle(roof: number): void {
+    const price = quoteCommand(game, { type: 'buildLandingPad', roof }).price;
+    const money = game.campaign?.money ?? 0;
+    if (!padBundleAffordable(price, money)) {
+      showToast(failureText('notEnoughMoney', { shortfall: Math.max(1, Math.ceil(padBundlePrice(price) - money)) }));
+      return;
+    }
+    const bought = buildPadWithFleet(execute, roof);
+    // 起降点没建成时，execute 已经提示了原因。建成了但没配满，也留在选址之外，让玩家看到已经买下的
+    if (bought.station === null) return;
+    cancelBuild();
+    selected.value = bought.station;
+  }
 
   actions.focusMapDistrict = (district) => {
     if (challenge !== null || uiData.peek()?.canFocusDistricts !== true) return;
@@ -1340,6 +1647,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickDayEndContinue = () => {
     if (!dayEndOpen.peek()) return;
     dayEndOpen.value = false;
+    firstShiftOffer.value = false;
+  };
+  // 首个日结小票上的「试试老街首班」：和地图册里的入口走同一条路，先保存经营档，再进入老街首班
+  actions.clickDayEndFirstShift = () => {
+    if (!dayEndOpen.peek() || !firstShiftOffer.peek()) return;
+    actions.openChallenge(FIRST_SHIFT_ID);
   };
   actions.clickDayEndInspectOffice = () => {
     const office = uiData.peek()?.dayEnd?.officeReview;
@@ -1355,6 +1668,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (uiData.peek()?.ending == null) return;
     serviceOpen.value = false;
     dayEndOpen.value = false;
+    firstShiftOffer.value = false;
     endingOpen.value = true;
   };
   actions.clickEndingBreakfast = () => {
@@ -1445,7 +1759,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   /** 候选屋顶的标注避开调度台和选址说明。 */
   function boardObstacles(): Rect[] {
-    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"], [data-part="office-preparation"], [data-part="open-tag-1"]')].flatMap((element) => {
+    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"], [data-part="office-preparation"], [data-part="open-tag-1"], [data-part="challenge-prep"]')].flatMap((element) => {
       const r = element.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, w: r.width, h: r.height }] : [];
     });
@@ -1484,6 +1798,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const officeTag = preview ? data?.openTags.find((tag) => tag.office !== undefined) : undefined;
     const officeBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
     const localBuild = !preview && buildKind.peek() === 'buildStation' && (buildDistrict.peek() === DISTRICT_SOUTH_MARKET || buildDistrict.peek() === DISTRICT_EAST_STATION);
+    const bundleBuild = !preview && padBundle.peek() && buildKind.peek() === 'buildLandingPad';
     const assessment = roofForecast.peek();
     let next: typeof roofLabels.value = [];
     if (candidates.length > 0) {
@@ -1500,13 +1815,15 @@ export async function startGame(els: GameElements, search: string): Promise<void
           lines.splice(1, 0, fmt(STR.hud.office.buildTotal, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
         } else if (localBuild) {
           lines.splice(1, 0, fmt(STR.southMarket.roofBudget, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
+        } else if (bundleBuild) {
+          lines.splice(1, 0, fmt(STR.hud.campus.buildTotal, { price: padBundlePrice(c.price) }));
         }
         if (stage?.id === 'water-market') {
           lines.splice(1, 0, fmt(STR.challenge.padFleet, { count: affordablePadFleet(c, game.campaign?.money ?? 0) }));
         }
         const quality = assessment !== null && assessment !== 'running' ? assessment.find((item) => item.roof === c.roof)?.quality : undefined;
         if (quality === 'better' || quality === 'middle' || quality === 'worse') lines.push(STR.hud.pad.quality[quality]);
-        return [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines, ok: preview || c.ok }];
+        return [{ roof: b.roof, box: worldRectToScreen(board, camera, b.rect), lines, ok: preview || roofSelectable(c) }];
       });
       const stations = stationBoxes(game, mapView.roofs).map((b) => worldRectToScreen(board, camera, b.rect));
       next = layoutRoofLabels(inputs, [...stations, ...boardObstacles()], labelBounds(), roofLabelFontPx(windowView.peek().scale), mapTextObstacles());
@@ -1526,8 +1843,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
       noteDistrict: noteDistrict.peek(),
       boardPeak: boardTab.peek(),
       boardActivePeak: stage !== undefined && game.step === stage.startStep ? ruleSetAt(stage.previewStep % DAY_STEPS) : undefined,
+      ...(stage?.id === FIRST_SHIFT_ID ? { boardOffer: FIRST_SHIFT_BOARD } : {}),
       dayEndOpen: dayEndOpen.peek(),
       reportOpen: serviceOpen.peek(),
+      flagUnlocked: flagUnlocked(challengeRecords.peek()),
     };
   }
 
@@ -1540,6 +1859,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const dayEnd = challenge.phase() === 'complete' && step % DAY_STEPS === 0;
       const pad = data.padBuild;
       const roofs = pad?.candidates.filter(({ roof }) => challenge.commandAllowed({ type: 'buildLandingPad', roof })) ?? [];
+      // 双渡口：选屋顶只列这一关现在允许的屋顶，小卡和价签只列这一关能买的项，没选站点时参照的站也按这一关算
+      const twin = view.twinFerries;
+      const twinBuildInfo = twin === null ? null : twinFerriesBuild(game, data.build.candidates, (command) => challenge.commandAllowed(command));
       uiData.value = {
         ...data,
         day: 1,
@@ -1551,14 +1873,26 @@ export async function startGame(els: GameElements, search: string): Promise<void
         padBuild: pad !== null && roofs.length > 0
           ? { ...pad, candidates: roofs, tag: buildTag(game, roofs, 'buildLandingPad') }
           : null,
+        ...(twin === null || twinBuildInfo === null ? {} : {
+          build: twinBuildInfo,
+          lastStationSlot: false,
+          stations: data.stations.map((card) => twinFerriesCard(card, twin)),
+          fallbackStation: twinFerriesTagStation(null, twin),
+        }),
       };
       challengePanel.value = {
         ...view,
-        stations: game.stations.length,
-        drones: game.drones.length,
+        // 退回的站点和它的飞机不算，东站两班车里开局自带的站点是退回的。广场地面配送选了补机，开班时才买，开班之前就把这一架算进去
+        stations: game.stations.filter((station) => !station.removed).length,
+        drones: game.drones.filter((drone) => !drone.removed).length + (view.phase === 'setup' && view.plazaGround?.plan.extraDrone === true ? 1 : 0),
         mealOrdinaryPending: view.id === 'meal-rush'
           ? game.pending.filter((id) => orderById(game, id)?.line === -1).length
           : null,
+        dispatchLine: view.id === FIRST_SHIFT_ID ? firstShiftCardLine(game) : null,
+        firstClear,
+        twinBuild: twinBuildInfo === null || twinBuildInfo.candidates.length === 0 ? null : { price: twinBuildInfo.tag.price, dim: twinBuildInfo.tag.dim },
+        // 广场地面配送开班后、结算前，值班纸条上数各原因的单数
+        plazaReasons: view.id === PLAZA_GROUND_ID && view.phase === 'running' ? plazaGroundReasonCounts(game) : null,
       };
     }
     challengeAvailable.value = challenge === null && (originalCompleted || (city === 'original' && game.campaign?.ending != null));
@@ -1575,8 +1909,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   // ---- 地图 ----
   let pointer: { x: number; y: number } | null = null;
   let cursor = 'default';
-  /** 点击和悬停要看的东西，每帧换新：站、选屋顶时的候选屋顶、票杆上的小票。 */
-  let targets: MapTargets = { stations: [], roofs: [], tickets: [] };
+  /** 点击和悬停要看的东西，每帧换新：站、选屋顶时的候选屋顶、票杆上的小票、林晓何晴孟川三个人物。 */
+  let targets: MapTargets = { stations: [], roofs: [], tickets: [], staff: [] };
   let airspaceCamera: ReturnType<MapView['camera']> | null = null;
 
   function updateAirspaceMap(): void {
@@ -1613,7 +1947,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const nowSteps = challenge?.phase() === 'setup' ? challenge.definition.previewStep : Math.max(0, game.step - 1) + alpha;
     const building = buildMode.peek();
     const candidates = activeBuildCandidates();
-    targets = { stations: stationBoxes(game, mapView.roofs), roofs: roofBoxes(candidates, mapView.roofs), tickets: mapView.ticketPoints() };
+    // 点开人物的那张纸条收起之后，人物回到远近的显示规则。挑战里没有可点的人物
+    if (staffOpened !== null && !staffPaperOpen(staffOpened.paper, openPapers())) staffOpened = null;
+    const staff = staffFrame(game, { overview: staffOverview(focused, uiData.peek()?.canFocusDistricts === true), opened: staffOpened?.id ?? null });
+    targets = { stations: stationBoxes(game, mapView.roofs), roofs: roofBoxes(candidates, mapView.roofs), tickets: mapView.ticketPoints(), staff: challenge === null ? mapView.staffPoints() : [] };
     const surface = mapView.surface();
     // 选中站的小卡盖着的地方：等降落的字不摆在那里
     const reserved: Rect[] = [];
@@ -1632,13 +1969,15 @@ export async function startGame(els: GameElements, search: string): Promise<void
       alpha,
       prevX,
       prevY,
+      prevVehicles,
       nowSteps,
       ranks,
       rankLimit: RANK_LIMIT,
       districts: modes,
       selected: selected.peek(),
-      roofs: candidates.map((c) => ({ roof: c.roof, hovered: hover !== null && hover.kind === 'roof' && hover.roof === c.roof, ok: c.ok })),
+      roofs: candidates.map((c) => ({ roof: c.roof, hovered: hover !== null && hover.kind === 'roof' && hover.roof === c.roof, ok: roofSelectable(c) })),
       reserved,
+      staff,
     });
     mini?.draw(canvas);
     if (challenge === null) syncTipSpot(nowSteps);
@@ -1647,7 +1986,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (hover !== null && hover.kind === 'ticket' && pointer !== null) {
       const order = orderById(game, hover.orderId);
       if (order !== undefined) {
-        const text = orderHoverText(order, nowSteps, city);
+        // 地面配送、等待解禁、绕飞中：有原因才写
+        const text = orderHoverText(order, nowSteps, city, orderReasonText(orderReason(game, order.id)));
         const px = Math.max(12, Math.min(16, 16 * windowView.peek().scale));
         const at = tooltipPlacement(pointer, width, height, estimateWidth(text, px) + 16, px * 1.4 + 10);
         tip = { left: at.left, top: at.top, text, px };
@@ -1667,6 +2007,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       refreshUi();
     }
     renderFrame();
+    mini?.status(() => miniStatus(game), nowMs);
     audio.observe(game);
   }
 
@@ -1700,6 +2041,10 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
     if (hit.kind === 'roof') {
       const type = buildKind.peek();
+      if (type === 'buildLandingPad' && padBundle.peek()) {
+        buyPadBundle(hit.roof);
+        return;
+      }
       const station = selected.peek();
       const command: Command | null = type === 'extendStation'
         ? station === null ? null : { type, station, roof: hit.roof }
@@ -1712,6 +2057,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
         selected.value = result.id; // 小卡在下一次算界面数据时出现，不为这一次点击多算一次
         if (scoped) refreshUi();
       }
+    } else if (hit.kind === 'staff') {
+      openStaff(hit.id);
     } else if (hit.kind === 'station') {
       selectStation(selected.peek() === hit.id ? null : hit.id);
     } else {
@@ -1725,7 +2072,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
   });
 
-  /** 右键和 Esc：一层一层取消，菜单，日结和小结（等于点「继续」），推演单，选片区，选屋顶，改装面板，调度台，选中的站。 */
+  /** 右键和 Esc：一层一层取消，制作人员页，设置页，菜单，日结和小结（等于点「继续」），推演单，选片区，选屋顶，改装面板，调度台，选中的站。标题画面开着时，只取消从它打开的面板。 */
   function cancelOne(): void {
     const panel = savePanel.peek();
     if (panel?.preview != null) actions.runSavePanel({ type: 'cancelImport' });
@@ -1733,6 +2080,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
     else if (panel !== null) actions.closeSavePanel();
     else if (mapPickerOpen.peek()) actions.closeMapPicker();
     else if (guideOpen.peek()) actions.closeGuide();
+    else if (creditsOpen.peek()) actions.closeCredits();
+    else if (settingsOpen.peek()) actions.closeSettings();
+    else if (titleOpen.peek()) return;
     else if (menuOpen.peek()) actions.closeMenu();
     else if (endingOpen.peek()) actions.clickEnding();
     else if (dayEndOpen.peek()) actions.clickDayEndContinue();
@@ -1797,6 +2147,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       }),
     };
   }
+  if (titleWanted) openTitle(booted?.savedStep != null, openingName);
   syncRun();
   refreshUi();
   renderFrame();
@@ -1844,6 +2195,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
         const z = boardToScreen(mapView.camera(), b.x + b.w, b.y + b.h);
         return { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2, w: z.x - a.x, h: z.y - a.y };
       },
+      staff: () =>
+        mapView.staffPoints().map((p) => {
+          const c = boardToScreen(mapView.camera(), p.x, p.y);
+          return { id: p.id, x: c.x, y: c.y, w: p.w * mapView.camera().scale, h: p.h * mapView.camera().scale, mark: p.mark, line: p.line };
+        }),
       stats: () => ({ ...mapView.stats(), width, height, dpr, scale: mapView.camera().scale, moving: mapView.moving() ? 1 : 0, drawn: mapView.drawn ? 1 : 0, cityMs: mapView.boot.cityMs, createMs: mapView.boot.createMs }),
       pad: (total) => {
         if (!('drop' in play)) return 0;

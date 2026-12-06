@@ -1,14 +1,17 @@
-// 界面自己的状态：选中了哪座站，是不是在选屋顶，改装、菜单、调度台开着没有，高峰小结和日结小票处在哪一步，提示，窗口的缩放。
+// 界面自己的状态：选中了哪座站，是不是在选屋顶，改装、菜单、调度台开着没有，高峰小结和日结小票处在哪一步，标题画面和设置页开着没有，提示，窗口的缩放。
 // 这些都不是游戏状态，不进存档。用 signals 放着，部件读到值就会在值变化时刷新。
 // 游戏状态算出来的界面数据（uiData）也放在这里，由 game.ts 每秒最多更新十次。
 // 部件的点击通过 actions 交给 game.ts 去做，部件自己不碰游戏状态，也不引用核心。
 import { signal } from '@preact/signals';
-import type { ChallengeId, ChallengeView, RoofForecastResult } from '../app/index.ts';
+import type { ChallengeView, EastTrainsPlan, FirstShiftDefinition, PlazaGroundDefinition, PlazaGroundPlan, RoofForecastResult, TwinFerriesDefinition } from '../app/index.ts';
+import { DEFAULT_SETTINGS } from '../audio/index.ts';
+import type { AudioSettings } from '../audio/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { RuleId } from '../content/strings.zh.ts';
 import type { CareerSlot } from '../save/index.ts';
 import type { BoardCard } from './board.ts';
-import type { ChallengeRecords } from './challenge-mode.ts';
+import type { ChallengeRecords, ShiftId } from './challenge-mode.ts';
+import type { PlazaGroundReasons } from './challenge-plaza-ground.ts';
 import type { SavePanelCommand, SavePanelView } from './save-panel-model.ts';
 import type { BusinessCommand } from './business.ts';
 import type { ProcurementCommand } from './procurement.ts';
@@ -92,6 +95,8 @@ export const anchor = signal<StationAnchor | null>(null);
 export const buildMode = signal(false);
 export const buildKind = signal<BuildKind>('buildStation');
 export const buildDistrict = signal<number | null>(null);
+/** 选起降点的屋顶时，选中之后连无人机一起买：大学城「开通并配齐」之后进入的选址。 */
+export const padBundle = signal(false);
 export const officeRoofPreview = signal(false);
 export const roofForecast = signal<'running' | readonly RoofForecastResult[] | null>(null);
 export const upgradesOpen = signal(false);
@@ -110,10 +115,18 @@ export const guideOpen = signal(false);
 export const forecastOptionsVisible = signal(false);
 export const tutorialView = signal<TutorialView | null>(null);
 export type ChallengeAirspace = NonNullable<ChallengeView['airspace']>;
-export const challengePanel = signal<(ChallengeView & {
+export const challengePanel = signal<((ChallengeView | ChallengeView<FirstShiftDefinition> | ChallengeView<TwinFerriesDefinition> | ChallengeView<PlazaGroundDefinition>) & {
   readonly stations: number;
   readonly drones: number;
   readonly mealOrdinaryPending: number | null;
+  /** 老街首班值班纸条和结算纸条上只读的一行「调度策略　{卡名}」，开班后调度台收起，玩家靠它看自己选了哪张卡。别的挑战为 null。 */
+  readonly dispatchLine: string | null;
+  /** 这一班是第一次通过：通过之前没有任何一关的成绩。结算纸条多一行，说解锁了信号旗。 */
+  readonly firstClear: boolean;
+  /** 双渡口开班前建站的入口：现在允许的屋顶里最低的价格，以及余额够不够。没有能建的屋顶，或者不是双渡口时为 null。 */
+  readonly twinBuild: { readonly price: number; readonly dim: boolean } | null;
+  /** 广场地面配送开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。 */
+  readonly plazaReasons: PlazaGroundReasons | null;
 }) | null>(null);
 export const airspaceMap = signal<{
   readonly phase: 'upcoming' | 'active';
@@ -121,6 +134,10 @@ export const airspaceMap = signal<{
 } | null>(null);
 export const challengeAvailable = signal(false);
 export const challengeRecords = signal<ChallengeRecords>({});
+/** 老街首班已经开放：原城任一经营档第一次日结之后。它和六关的顺序解锁无关。 */
+export const firstShiftOpen = signal(false);
+/** 日结小票上给出「试试老街首班」。只在首个日结的小票开着时有，小票收起就取消。 */
+export const firstShiftOffer = signal(false);
 export const cityTravel = signal<{
   readonly current: CityId;
   readonly waterTownReached: boolean;
@@ -132,8 +149,28 @@ export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_
 export const blocked = signal(false);
 /** 地图画不出来（浏览器没有 WebGL）：页面上写一句话，界面其余部分照常显示。 */
 export const mapFailed = signal(false);
-/** 声音开着没有，菜单里的开关按它写字。 */
-export const soundOn = signal(true);
+/** 设置页开着。从游戏菜单和从标题画面都能打开。 */
+export const settingsOpen = signal(false);
+/** 制作人员页开着。从标题画面和结局纸条打开，开着时游戏停着（借用菜单的暂停）。 */
+export const creditsOpen = signal(false);
+/** 桌面版：外壳在页面里放了 window.skyDesktop。标题画面据此显示「退出」，存档页据此换提示。网页版为 false。 */
+export const desktopShell = signal(false);
+/** 声音设置现在的值，设置页按它画滑杆和勾选框。改设置由 game.ts 经过 actions.setSound 做，这里只放一份给界面读。 */
+export const soundSettings = signal<AudioSettings>({ ...DEFAULT_SETTINGS });
+/** 浏览器允许全屏。不允许时设置页不显示全屏一项。 */
+export const fullscreenAvailable = signal(false);
+/** 现在是不是全屏，全屏按钮按它写「进入全屏」还是「退出全屏」。 */
+export const fullscreenOn = signal(false);
+/** 标题画面开着。开着时界面只有标题画面和从它打开的面板，游戏停着。 */
+export const titleOpen = signal(false);
+
+/** 标题画面要写的内容：小票上的几行字，和有没有经营档（决定按钮是哪几个）。 */
+export interface TitleView {
+  readonly lines: readonly string[];
+  readonly hasCareer: boolean;
+}
+
+export const titleView = signal<TitleView>({ lines: [], hasCareer: false });
 /** 调度台是展开的白板，不是收起的一小块。 */
 export const boardOpen = signal(false);
 /** 调度台展开后看哪一套，null 是跟着现在生效的那一套。只有分成午晚两套之后才有页签。 */
@@ -211,17 +248,40 @@ export interface Actions {
   toggleTutorial(): void;
   skipTutorial(): void;
   closeStation(): void;
-  openChallenge(id: ChallengeId): void;
+  openChallenge(id: ShiftId): void;
   startChallenge(): void;
   planChallenge(peak: PeakKey): void;
   focusAirspace(): void;
   focusChallengeDistrict(district: number | null): void;
   prioritizeChallengeMeal(batchNumber: 1 | 2): void;
+  /** 东站两班车开班前改选择，只在开班前有效。 */
+  setEastTrainsPlan(change: Partial<EastTrainsPlan>): void;
+  /** 广场地面配送开班前改选择：派单方式，是否给写字楼站补一架无人机。只在开班前有效。 */
+  setPlazaGroundPlan(change: Partial<PlazaGroundPlan>): void;
   retryChallenge(): void;
   nextChallenge(): void;
   returnFromChallenge(): void;
-  /** 点菜单里的声音开关。 */
-  toggleSound(): void;
+  /** 标题画面的第一个按钮：继续经营或开始经营。标题画面收起，游戏的时钟开始走。 */
+  titleEnter(): void;
+  /** 标题画面的「新开一局」：打开新开一局面板。 */
+  titleNewGame(): void;
+  /** 标题画面的「地图与挑战」：打开地图面板。 */
+  titleMaps(): void;
+  /** 标题画面的「退出」，只有桌面版有：先把存档写完，写成功了才请外壳关闭程序。 */
+  titleQuit(): void;
+  /** 游戏菜单里的「返回标题画面」：先保存，再显示标题画面，游戏停着。 */
+  backToTitle(): void;
+  /** 打开制作人员页。标题画面和结局纸条的按钮都调它。 */
+  openCredits(): void;
+  closeCredits(): void;
+  openSettings(): void;
+  closeSettings(): void;
+  /** 改声音设置的几项，立刻生效并保存，不合格的值被丢掉。 */
+  setSound(patch: Partial<AudioSettings>): void;
+  /** 放一声音效试听，拖完音量滑杆之后用。 */
+  previewSound(): void;
+  /** 进入或退出全屏。 */
+  toggleFullscreen(): void;
   switchCity(city: CityId, slot?: CareerSlot): void;
   quit(): void;
   /** 点调度台的标题：收起和展开。 */
@@ -237,7 +297,8 @@ export interface Actions {
   clickCampusStation(): void;
   clickOfficeStation(): void;
   clickOfficeDrone(): void;
-  clickOpenDistrict(district: number): void;
+  /** 点开通价签。bundle 为真时是大学城的「开通并配齐」：开通之后直接进入起降点选址，选中屋顶时连无人机一起买。 */
+  clickOpenDistrict(district: number, bundle?: boolean): void;
   toggleOfficeRoofPreview(): void;
   closeOfficeRoofPreview(): void;
   /** 点便签：标成已读，下一张才贴出来。 */
@@ -247,6 +308,8 @@ export interface Actions {
   clickSummaryContinue(): void;
   clickSummaryBoard(): void;
   openDayEnd(): void;
+  /** 日结小票上的「试试老街首班」：保存经营档，进入老街首班。 */
+  clickDayEndFirstShift(): void;
   clickDayEndContinue(): void;
   clickDayEndInspectOffice(): void;
   clickEnding(): void;
@@ -313,10 +376,23 @@ export const actions: Actions = {
   focusAirspace: none,
   focusChallengeDistrict: none,
   prioritizeChallengeMeal: none,
+  setEastTrainsPlan: none,
+  setPlazaGroundPlan: none,
   retryChallenge: none,
   nextChallenge: none,
   returnFromChallenge: none,
-  toggleSound: none,
+  titleEnter: none,
+  titleNewGame: none,
+  titleMaps: none,
+  titleQuit: none,
+  backToTitle: none,
+  openCredits: none,
+  closeCredits: none,
+  openSettings: none,
+  closeSettings: none,
+  setSound: none,
+  previewSound: none,
+  toggleFullscreen: none,
   switchCity: none,
   quit: none,
   clickBoard: none,
@@ -336,6 +412,7 @@ export const actions: Actions = {
   clickSummaryContinue: none,
   clickSummaryBoard: none,
   openDayEnd: none,
+  clickDayEndFirstShift: none,
   clickDayEndContinue: none,
   clickDayEndInspectOffice: none,
   clickEnding: none,

@@ -219,7 +219,7 @@ describe('雨中晚班', () => {
   ])('$label 保持真实雨况、预案与结算分母', ({ upgrade, backlog, cost, trigger, scores, passed }) => {
     const challenge = createChallenge('rain-shift');
     const { state } = challenge;
-    expect(CHALLENGES.map(({ id }) => id)).toEqual(['double-peak', 'water-market', 'rain-shift', 'meal-rush', 'plaza-relay']);
+    expect(CHALLENGES.map(({ id }) => id)).toEqual(['double-peak', 'water-market', 'rain-shift', 'meal-rush', 'plaza-relay', 'east-trains']);
     expect(state.campaign?.dispatcher?.periods[3]?.rules.select).toBe('prioCampus');
     expect(challenge.commandAllowed({ type: 'hireDispatcher' })).toBe(false);
     expect(challenge.commandAllowed({ type: 'buyDrone', station: 0 })).toBe(false);

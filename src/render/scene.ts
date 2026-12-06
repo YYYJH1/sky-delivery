@@ -2,13 +2,13 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, businessSchedule, dayOf, eastStationShown, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
-import type { Drone, Order, SimState, Station } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, VehicleState, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, businessSchedule, dayOf, districtActivityRecords, districtActivityWaves, eastStationShown, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
+import type { DistrictActivity, DistrictActivityDistrict, DistrictActivityRecord, Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
 import { modeOf } from './districts.ts';
 import type { DistrictMode } from './districts.ts';
-import { overlapArea } from './geometry.ts';
+import { overlapArea, overlaps } from './geometry.ts';
 import type { Rect, Vec } from './geometry.ts';
 import { GATE_MAX_LEVEL, bayPositions } from './layout.ts';
 
@@ -385,12 +385,30 @@ export function specialistStation(state: SimState): number | null {
   return (live[3] ?? live[live.length - 1])?.id ?? null;
 }
 
+/**
+ * 东站两班车的站前留机在两班之间断开二十步，放回日常派单。这一小段里站务员仍留在东站，不走回去再走回来。
+ * 只管人画在哪里，留机的飞机怎么派由核心定。不在这一小段里，或者留机已经办完时为 null。
+ */
+function eastGapStation(state: SimState): number | null {
+  const activity = eastTrainActivity(state)?.activity;
+  const crew = activity?.crew;
+  if (activity == null || crew == null || activity.mode !== 'trainStaged' || activity.result !== null) return null;
+  const [first, second] = districtActivityWaves(activity);
+  if (first === undefined || second === undefined) return null;
+  const { crewLead, crewTail } = DISTRICT_ACTIVITIES[DISTRICT_EAST_STATION];
+  const tick = state.step % DAY_STEPS;
+  if (tick <= first.tick + crewTail || tick >= second.tick - crewLead || state.stations[crew.station]?.removed !== false) return null;
+  return crew.drones.some((id) => state.drones[id]?.removed === false && state.drones[id]?.home === crew.station) ? crew.station : null;
+}
+
 /** 支援期间站务员在出机站，平时在写字楼区最早建成且仍营业的普通站。 */
 export function stationAttendantStation(state: SimState): number | null {
   const campaign = state.campaign;
   if (campaign === null || state.config.city === 'waterTown' || campaign.districts[1]?.open !== true) return null;
   const crew = activeDistrictActivityCrew(state);
   if (crew !== null) return crew.station;
+  const gap = eastGapStation(state);
+  if (gap !== null) return gap;
   const support = activeWeekSupport(state);
   if (support !== null) return support.station;
   const roofs = mapForCity(state.config.city).roofs;
@@ -401,14 +419,168 @@ export function stationAttendantStation(state: SimState): number | null {
   return station?.id ?? null;
 }
 
-/** 试单和已签约团餐都使用今天日程里的实际出餐店。 */
-export function mealPackerShop(state: SimState): number | null {
+/** 打包员这一刻为什么站在这家店：片区活动，南岸赶集，还是团餐。 */
+export type MealPackerSource = 'activity' | 'fair' | 'meal';
+
+/** 何晴留在店里的那场活动：片区、做法、日子、活动的店和已经发出的订单编号。 */
+export type PackerActivity = Pick<DistrictActivity, 'district' | 'mode' | 'day' | 'shops' | 'orderIds'>;
+
+/**
+ * 今天已经办完的老街或写字楼区活动。当天没有别的出餐安排时，何晴办完之后仍留在活动的店里，状态一行写成绩。
+ * campaign.districtActivity 里是今天的活动就取它。玩家在活动结算之后马上预约了明天的活动，槽里已经换成明天的预约时，
+ * 改取活动记录里今天的那一条：活动的店取记录各批里出现的店，第一家就是她站的那一家，和槽里的 shops[0] 是同一家。
+ * 这时订单编号是空的，成绩只能读记录。今天的活动不在这两个片区，还没有结算，
+ * 或者槽里换了预约又没有记录（旧存档）时为 null。
+ */
+export function settledPackerActivity(state: SimState): PackerActivity | null {
+  const day = dayOf(state.step);
+  const activity = state.campaign?.districtActivity;
+  if (activity !== undefined && activity.day === day) return activity.result !== null && activity.district < 2 ? activity : null;
+  const record = activityRecordOn(state, day);
+  if (record === null || record.district >= 2) return null;
+  const shops = [...new Set(record.batches.map(({ shop }) => shop))];
+  return shops.length === 0 ? null : { district: record.district, mode: record.mode, day, shops, orderIds: [] };
+}
+
+/**
+ * 打包员站在哪家店，以及为什么站在那里。试单和已签约团餐都使用今天日程里的实际出餐店，
+ * 片区活动和赶集出餐期间改站在活动店，活动办完之后当天没有别的出餐安排时仍留在活动店，
+ * 办完之后预约了明天的活动也一样。没有出餐、店没有开张时为 null。
+ */
+export function mealPackerPost(state: SimState): { readonly shop: number; readonly source: MealPackerSource } | null {
   const activity = activeDistrictActivity(state);
   const fair = state.campaign?.southMarketFair;
   const activityShop = activity !== null && activity.district < 2 ? activity.shops[0] : undefined;
   const fairShop = fair?.day === dayOf(state.step) && fair.result === null && fair.orderIds.length > 0 ? fair.shop : undefined;
-  const shop = activityShop ?? fairShop ?? businessSchedule(state, GROUP_MEAL_LINE)?.shop;
-  return shop != null && state.campaign?.shopOpen[shop] === true ? shop : null;
+  let shop: number | null | undefined = activityShop;
+  let source: MealPackerSource = 'activity';
+  if (shop == null) {
+    shop = fairShop;
+    source = 'fair';
+  }
+  if (shop == null) {
+    shop = businessSchedule(state, GROUP_MEAL_LINE)?.shop;
+    source = 'meal';
+  }
+  if (shop == null) {
+    shop = settledPackerActivity(state)?.shops[0];
+    source = 'activity';
+  }
+  return shop != null && state.campaign?.shopOpen[shop] === true ? { shop, source } : null;
+}
+
+/** 试单和已签约团餐都使用今天日程里的实际出餐店。 */
+export function mealPackerShop(state: SimState): number | null {
+  return mealPackerPost(state)?.shop ?? null;
+}
+
+/**
+ * 第 day 天结算的片区活动在活动记录里的那一条，没有时为 null。给出 district 时只看这个片区的活动。
+ * 活动结算之后玩家可以马上预约明天的活动，新预约会换掉 campaign.districtActivity 里今天的这一场，今天的结果就只剩这一条。
+ */
+export function activityRecordOn(state: SimState, day: number, district?: DistrictActivityDistrict): DistrictActivityRecord | null {
+  return districtActivityRecords(state).find((record) => record.day === day && (district === undefined || record.district === district)) ?? null;
+}
+
+/** 今天的东站列车接驳：东站联系人、他的状态一行、点他打开的纸条和活动纸条最上面的反馈句都按它。 */
+export interface EastTrainDay extends Pick<DistrictActivity, 'district' | 'mode'> {
+  /** 两班车都已结算。 */
+  readonly settled: boolean;
+  /** campaign.districtActivity 里今天的预约。槽里已经换成明天的预约时为 null。 */
+  readonly activity: DistrictActivity | null;
+  /** 活动结算时写下的记录。还没有结算，或者存档里没有这一条（旧存档）时为 null。 */
+  readonly record: DistrictActivityRecord | null;
+}
+
+/**
+ * 今天有列车接驳：东站联系人从早上起站在站前交接点，到当天结束。水乡没有东站。
+ * 预约的活动当天留在 campaign.districtActivity 里，结算之后也还在。玩家结算之后马上预约了明天的活动时，
+ * 这个槽换成了明天的预约，今天这一场改取活动记录里的那一条。两处都没有时为 null。
+ */
+export function eastTrainActivity(state: SimState): EastTrainDay | null {
+  if (state.config.city === 'waterTown') return null;
+  const day = dayOf(state.step);
+  const activity = state.campaign?.districtActivity;
+  if (activity !== undefined && activity.day === day) {
+    if (activity.district !== DISTRICT_EAST_STATION) return null;
+    const settled = activity.result !== null;
+    return { district: activity.district, mode: activity.mode, settled, activity, record: settled ? activityRecordOn(state, day, DISTRICT_EAST_STATION) : null };
+  }
+  const record = activityRecordOn(state, day, DISTRICT_EAST_STATION);
+  return record === null ? null : { district: record.district, mode: record.mode, settled: true, activity: null, record };
+}
+
+/** 联系人的交接点在站台南边再往南多远，世界单位：站台的南边和站前街区之间有一条窄带，人站在这条带的下沿。 */
+export const CONTACT_DROP = 13;
+/** 交接点被占着时向两侧找空位，每次挪这么远，最多挪几次。 */
+const CONTACT_STEP = 28;
+const CONTACT_TRIES = 6;
+/** 按最大的放大倍数算人物占的地方，再多留一点：人物原大是 11 乘 16，镜头缩小时最大放大两倍。 */
+const CONTACT_BOX = { w: 2 * 11 + 4, h: 2 * 16 + 4 } as const;
+
+/** 街占着的矩形，世界坐标。 */
+function streetRect(street: City['streets'][number]): Rect {
+  const half = street.w / 2;
+  return street.orient === 'v'
+    ? { x: street.c - half, y: street.a, w: street.w, h: street.b - street.a }
+    : { x: street.a, y: street.c - half, w: street.b - street.a, h: street.w };
+}
+
+/**
+ * 东站联系人站的地方（世界坐标）：站台南边的中点再往南 CONTACT_DROP，站前广场上。
+ * 那里被楼、屋顶或街占着时（地图改了之后），向东西两侧找最近的空位。城市里没有站台时为 null。
+ */
+export function eastContactSpot(city: City): Vec | null {
+  const terminal = city.landmarks?.find(({ kind }) => kind === 'railTerminal');
+  if (terminal === undefined) return null;
+  const { rect } = terminal;
+  const baseX = rect.x + rect.w / 2;
+  const y = rect.y + rect.h + CONTACT_DROP;
+  const blocked = [...city.buildings.map((b) => b.rect), ...city.streets.map(streetRect)];
+  for (let k = 0; k <= 2 * CONTACT_TRIES; k++) {
+    const x = baseX + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * CONTACT_STEP;
+    const box: Rect = { x: x - CONTACT_BOX.w / 2, y: y - CONTACT_BOX.h / 2, w: CONTACT_BOX.w, h: CONTACT_BOX.h };
+    if (x < rect.x || x > rect.x + rect.w) continue;
+    if (!blocked.some((other) => overlaps(box, other))) return { x, y };
+  }
+  return { x: baseX, y };
+}
+
+// ---- 地图人物的状态和点选 ----
+/** 地图上有状态一行、可以点选的人物。 */
+export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact';
+
+/** 人物这一帧画成什么样：只画人，人头上加小圆点，人加名牌（有事时再加状态一行）。 */
+export type StaffMark = 'bare' | 'dot' | 'tag';
+
+/**
+ * 远近的显示规则：全城总览时只画人，有事的人头上加一个小圆点。查看本区，或者人物被点开时，画名牌和状态。
+ * hasLine 是这个人物现在有没有状态一行，没有事的人物（或者没有状态的数据员、机务员之类）总览时没有圆点。
+ */
+export function staffMark(overview: boolean, opened: boolean, hasLine: boolean): StaffMark {
+  if (!overview || opened) return 'tag';
+  return hasLine ? 'dot' : 'bare';
+}
+
+/** 界面每帧交给渲染器的人物信息。 */
+export interface StaffFrame {
+  /** 现在是全城总览。 */
+  readonly overview: boolean;
+  /** 被点开的人物，总览时也画它的名牌和状态。 */
+  readonly opened: StaffId | null;
+  /** 有状态一行的人物和这一行的字，没有事的人物不在里面。 */
+  readonly lines: Readonly<Partial<Record<StaffId, string>>>;
+}
+
+/** 上一帧画出来的、可以点选的人物：画板坐标里的中心和大小，以及画成了什么样。 */
+export interface StaffPoint {
+  readonly id: StaffId;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly mark: StaffMark;
+  readonly line: string | null;
 }
 
 /** 一座站起降口的等级，1 到 GATE_MAX_LEVEL。经营模式取 campaign.stations 里这座站的 gateLevel，沙盒模式没有升级，一律按一级。 */
@@ -637,7 +809,7 @@ export interface Destination {
   readonly active: boolean;
 }
 
-/** 载着货的飞机要去的楼：屋顶上的接收垫。 */
+/** 载着货的飞机和地面车要去的楼：屋顶上的接收垫。楼的位置读状态里的世界，关卡挪过的楼也画在挪后的位置。 */
 export function destinations(state: SimState): Destination[] {
   const out: Destination[] = [];
   for (const d of state.drones) {
@@ -648,6 +820,14 @@ export function destinations(state: SimState): Destination[] {
     const b = state.world.buildings[order.building];
     if (b === undefined) continue;
     out.push({ x: b.x, y: b.y, active: d.state === DroneState.Fly || d.state === DroneState.Drop });
+  }
+  for (const v of state.ground?.vehicles ?? []) {
+    if (v.onboard.length === 0) continue;
+    const stop = v.route.find((r) => r.kind === StopKind.Drop);
+    const order = stop === undefined ? undefined : orderById(state, stop.order);
+    const b = order === undefined ? undefined : state.world.buildings[order.building];
+    if (b === undefined) continue;
+    out.push({ x: b.x, y: b.y, active: v.state === VehicleState.ToDoor || v.state === VehicleState.Drop });
   }
   return out;
 }

@@ -26,6 +26,7 @@
 //   shortfall 还差多少钱  cost 费用  district 片区  previous 上一片区  station 站号（汉字，用 stationNumeral）
 //   count 数量  seconds 秒数  day 第几天  time 时刻  peak 高峰名  star 星级  limit 上限
 //   onTime 准时率  cancelRate 取消率  needOnTime 要求的准时率  needCancelRate 要求的取消率
+//   city 城市名  career 经营档名  clock 游戏内的时刻  money 资金（标题画面的小票）
 //   level 起降口等级  after twin 效果记录里现在的数和不购买时的数（核心存原始的数，界面里秒数和单数保留一位小数，百分数取整数）
 //   marginText needText 片区纸条补充行的两段文字（已经填好的句子）  text 改装单里适用条件和对应指标的一段文字
 //   runs better worse 推演的订单序列数，更好和更差的次数  option 推演的选项名称  column 调度台的栏名  card 卡名  reason 失败原因
@@ -126,6 +127,8 @@ export function placeName(district: DistrictIndex, direction: PlaceWord, city?: 
 }
 
 // 要在几处出现的文案只写一次。
+const SETTINGS = '设置';
+const CREDITS = '制作人员';
 const NEED_DOUBLE_BOX = '需要先购买双层货箱';
 const NEED_TWO_STATIONS = '需要先建成第二个站点';
 const NEED_MECHANIC = '需要先招聘机务员';
@@ -133,6 +136,7 @@ const SPEED_WHEN = '在途时间较长，例如跨片区配送较多';
 const SPEED_METRIC = '每单在途秒数';
 const HANDOVER_WHEN = '起飞、降落、取餐或送达占用时间较多';
 const HANDOVER_METRIC = '每单作业秒数（不含等待出餐）';
+const DAY_TIME = '第 {day} 天　{time}';
 
 // ---- 界面文字 ----
 
@@ -140,9 +144,13 @@ export const STR = {
   cityLife: {
     miniWindow: '置顶小窗',
     miniUnavailable: '暂时无法打开置顶小窗。',
+    miniStaff: '{name}　{status}',
+    miniPeak: '{peak}　准时 {onTime}/{total}',
+    miniClock: DAY_TIME,
     decoration: '屋顶装饰',
-    decorations: { none: '撤下装饰', plants: '盆栽', lantern: '灯串', awning: '条纹遮阳棚' },
+    decorations: { none: '撤下装饰', plants: '盆栽', lantern: '灯串', awning: '条纹遮阳棚', flag: '信号旗' },
     decorationGate: '片区达到{star}星后解锁',
+    decorationFlagGate: '通过任意一关调度挑战后解锁',
     regulars: '常客档案',
     enable: '记录常客',
     intro: '开始记录后，同一楼宇的普通订单准时送达满 {count} 单，就有机会收到常客复购。',
@@ -179,7 +187,7 @@ export const STR = {
     replayChallenge: '再玩一班',
     stationLegend: '起始站点',
     deliveryLegend: '主要收货楼',
-    mealShopLegend: '团餐取餐店',
+    mealShopLegend: '主要取餐店',
     cities: {
       original: '沿老街、写字楼和大学城逐区开站，分配午晚高峰的运力。',
       waterTown: '沿河选站，屋顶停机位较少。渡口集市的订单在午后集中。',
@@ -240,6 +248,8 @@ export const STR = {
     more: '更多',
     slotMore: '{slot}的更多操作',
     storageHint: '进度保存在这个浏览器中。换设备前可导出存档码。',
+    // 桌面版的存档是这台电脑上的文件
+    storageHintDesktop: '进度保存在这台电脑上。换设备前可导出存档码。',
     undo: '撤销上次读档',
     exportCurrent: '导出当前进度',
     exportAuto: '导出自动档',
@@ -312,12 +322,12 @@ export const STR = {
   eastStation: {
     preview: '站前取货集中，站后送货分散。开通后可接两班列车的接驳订单。',
     chooseRoof: '查看东站屋顶',
-    trainCrewNeeded: '在东站建站并至少配一架无人机，即可从站前备机。',
+    trainCrewNeeded: '在东站建站并至少配一架无人机，就能安排站前留机。',
     trainTimetable: '到站时刻 {times} · 每班 {count} 单',
     nextTrain: '下一班 {time} 到站 · {count} 单',
-    reserve: '预约站前备机',
+    reserve: '预约站前留机',
     crewPlan: '{station}号站提前留出 {count} 架接驳机',
-    crewResult: '站前备机准时送达 {onTime} 单',
+    crewResult: '站前留机准时送达 {onTime} 单',
   },
   districtMap: {
     guides: [
@@ -357,7 +367,7 @@ export const STR = {
       shared: '使用日常运力',
       dedicated: '安排社团专班',
       trainShared: '用日常机队接驳',
-      trainStaged: '东站提前备机',
+      trainStaged: '东站提前留机',
     },
     timing: '{mode} · {times}',
     timeJoin: '、',
@@ -375,6 +385,12 @@ export const STR = {
     waiting: '第 {day} 天已排「{name}」。结算后可继续安排。',
     closed: '暂无可预约的活动。',
     mark: '{name} · {times}',
+    recent: '最近几场',
+    recentLine: '第 {day} 天　{mode}　准时 {onTime}/{total}',
+    recentCrewLine: '第 {day} 天　{mode}　准时 {onTime}/{total}　{station}号站 {count} 架',
+    recentOutcome: '超时 {late}　取消 {cancelled}',
+    recentOutcomePeak: '超时 {late}　取消 {cancelled}　{district}晚高峰准时率 {rate}%',
+    noRecent: '这个片区还没有办过活动。',
   },
   dispatchPlan: {
     title: '分时调度',
@@ -460,15 +476,26 @@ export const STR = {
     short: '未达标',
     upcoming: '待结算',
     empty: '无',
+    activities: '本周的片区活动',
+    activityResult: '第 {day} 天　{name}　准时 {onTime}/{total}',
+    activityBooked: '第 {day} 天　{name}　已安排',
+    noActivities: '本周还没有安排片区活动。',
+    bookActivity: '安排{activity}',
   },
   challenge: {
     menu: '调度挑战',
     stages: {
+      'first-shift': {
+        title: '老街首班',
+        area: '原城 · 老街',
+        brief: '一座站、两架无人机，两波各 6 单。第一波送往街心，第二波送往老街边缘的楼。',
+        help: '开班前可以换一张调度策略卡，也可以用预算加一个停机位、补一架无人机。换策略主要帮第一波，补机主要帮第二波。',
+      },
       'double-peak': {
         title: '午晚双高峰',
         area: '原城 · 写字楼区、大学城',
-        brief: '午餐送往写字楼，晚餐集中到大学城宿舍。两场可用不同的派单策略。',
-        help: '午高峰先看写字楼站，晚高峰再看大学城站。开班前可分别设派单策略、补机或升级起降口。值班时仍可换策略。',
+        brief: '午餐送往写字楼，晚餐集中到大学城宿舍。两场可用不同的调度策略。',
+        help: '午高峰先看写字楼站，晚高峰再看大学城站。开班前可分别设调度策略、补机或升级起降口。值班时仍可换策略。',
       },
       'water-market': {
         title: '渡口下午场',
@@ -494,8 +521,28 @@ export const STR = {
         brief: '广场以南设站。限飞时有绕行长单，解禁后接下一波写字楼订单。',
         help: '经过广场的订单会自动绕行，西侧仍有短程订单。可给广场南边的站补一架无人机或升级起降口，为解禁后的订单留运力。',
       },
+      'east-trains': {
+        title: '东站两班车',
+        area: '原城 · 东站街区、南岸街市',
+        brief: '两班车各到 4 单。东站留机能接住列车单，从南岸借来的无人机会占用南岸傍晚的运力。',
+        help: '开班前可以让东站留机，也可以让林晓从南岸借 1 到 2 架，选接哪一班。准备预算能补一架无人机。',
+      },
+      'twin-ferries': {
+        title: '双渡口',
+        area: '水乡 · 渡口集市、老街',
+        brief: '两岸渡口同时各发一批，每批 6 单。可以两岸各配机，也可以集中到一座大屋顶。',
+        help: '两岸各建一座站时，每座站最多配 2 架。大屋顶的站最多配 4 架，但离两岸都要飞一段。',
+      },
+      'plaza-ground': {
+        title: '广场地面配送',
+        area: '原城 · 写字楼广场',
+        brief: '广场限飞时，只有地面车能把单送进广场。车慢，但不用绕。',
+        help: '开班前选派单方式。也可以给写字楼站补一架无人机，为广场外的订单留运力。',
+      },
     },
     goals: {
+      'street-center': '第一波　街心',
+      'street-edge': '第二波　老街边缘',
       'office-noon': '午高峰　写字楼区',
       'campus-evening': '晚高峰　大学城',
       'market-peak': '渡口集市',
@@ -506,10 +553,48 @@ export const STR = {
       'meal-ordinary': '普通订单',
       'plaza-restriction': '限飞期间订单',
       'plaza-recovery': '解禁后订单',
+      'east-trains-orders': '列车单',
+      'south-market-evening': '南岸普通单',
+      'west-ferry': '西岸渡口',
+      'east-ferry': '东岸渡口',
+      'plaza-ground-inside': '广场内订单',
+      'plaza-ground-other': '其余订单',
     },
+    // 东站两班车另列的一行，不计入通关
+    listed: '大学城晚高峰准时率　{rate}%（不计入通关）',
+    // 东站两班车开班前的选择，值班纸条和结算纸条上也用这几句写出所选的做法
+    eastTrains: {
+      staging: '东站留机',
+      loan: '向南岸借机',
+      loanCount: '借 {count} 架',
+      trains: { first: '只接第一班', second: '只接第二班', both: '两班都接' },
+    },
+    // 双渡口开班纸条上的几行，值班纸条和结算纸条上也用「站位」这一行。中间的空格是全角空格
+    twinFerries: {
+      westPickup: '西岸取餐　{shop}',
+      eastPickup: '东岸取餐　{shop}',
+      layout: '站位　{kind}',
+      kinds: { none: '还没有建站', single: '只建了一岸', split: '两岸各配', central: '集中到大屋顶', mixed: '大屋顶加一岸' },
+      remaining: '还能配 {count} 架',
+      // 合计上限已用满时，购买无人机一项下面写的原因
+      capReached: '可配的无人机已达上限',
+      mixedCap: '建了大屋顶和一岸的站时，两座站合计最多配 3 架。',
+    },
+    // 广场地面配送开班前的选择，值班纸条和结算纸条上用「派单方式」那一行和补机的一句写出所选的做法。派单方式一行和补机一句里的空格是全角空格。
+    // reasonCount 是值班纸条上数订单原因的一行里的一项，原因的词用下面 orderReason 里的三个词，几项之间隔一个全角空格
+    plazaGround: {
+      modes: { eta: '按预计送达派单', reserveDuringRestriction: '限飞时车留给广场内订单' },
+      modeLine: '派单方式　{mode}',
+      extraDrone: '给写字楼站补一架无人机　¥{price}',
+      extraDroneChosen: '已给写字楼站补一架无人机',
+      reasonCount: '{reason} {count} 单',
+    },
+    // 订单详情里写的原因：由地面车承运，取餐点或送达点在限飞区里要等限飞解除，飞机正在绕着限飞区飞
+    orderReason: { ground: '地面配送', waitingForLift: '等待解禁', detour: '绕飞中' },
     fleet: '{stations} 个站点，{drones} 架无人机',
     budget: '准备预算 ¥{amount}',
     remaining: '剩余 ¥{amount}',
+    dispatchCard: '调度策略　{card}',
     goal: '{label}准时率至少 {target}%',
     arrivalWindow: '下单时段 {start} 至 {end}',
     arrivalTime: '{time} 下单',
@@ -527,12 +612,21 @@ export const STR = {
     bestRates: '最佳一班　{first}% / {second}%',
     previousBest: '旧版通关　{first}% / {second}%',
     locked: '上一关通过后开放',
+    firstShiftLocked: '原城第一次日结后开放',
+    twinFerriesLocked: '通过「渡口下午场」后开放',
+    plazaGroundLocked: '通过「广场接驳」后开放',
+    firstShiftEntry: '试试老街首班',
     cleared: '已通过',
-    allCleared: '调度挑战全部通过',
+    allCleared: '调度挑战六关全部通过',
     passed: '挑战通过',
     missed: '挑战未通过',
     advanced: '进阶达标',
+    firstClear: '首次通过，解锁屋顶装饰「信号旗」。',
     stretchGoal: '两项目标准时率都达到 {target}%，可获进阶成绩。',
+    // 各项目标的进阶线不同时逐项写，例如「列车单准时率达到 100%、南岸普通单准时率达到 75%，可获进阶成绩。」
+    stretchGoalEach: '{goals}，可获进阶成绩。',
+    stretchGoalPart: '{label}准时率达到 {target}%',
+    stretchGoalJoin: '、',
     rate: '准时 {onTime}/{total} 单（{rate}%）',
     runningStatus: '{score}　{status}',
     target: '目标 {target}%',
@@ -543,6 +637,8 @@ export const STR = {
       inWindow: '{district} {start} 至 {end} 下单，{count} 单未准时。',
       side: { east: '{district}东侧', west: '{district}西侧' },
       goals: {
+        'street-center': '开班前试把调度策略换成「时限优先」。',
+        'street-edge': '开班前用预算加一个停机位，再补一架无人机。',
         'office-noon': '打开「午高峰策略」，在「片区优先」中选择写字楼区。',
         'campus-evening': '打开「晚高峰策略」，在「片区优先」中选择大学城。',
         'market-peak': '开班前用「看起降点屋顶」选一座集市屋顶，再给新起降点配无人机。',
@@ -553,6 +649,12 @@ export const STR = {
         'meal-ordinary': '试在第一批团餐下单前安排专班，为午高峰的普通单留出运力。',
         'plaza-restriction': '开班前打开写字楼站，给广场南侧加一架无人机。',
         'plaza-recovery': '值班纸条显示「已解禁」时，在调度台试切到「短程优先」。',
+        'east-trains-orders': '开班前试让东站留机，或向南岸借机接第二班。',
+        'south-market-evening': '借机时只接一班，给南岸留下傍晚的运力。',
+        'west-ferry': '试在西岸靠老街的小屋顶建站。',
+        'east-ferry': '试把东岸的站换到离集市更近的屋顶。',
+        'plaza-ground-inside': '试选「限飞时车留给广场内订单」。',
+        'plaza-ground-other': '试选「按预计送达派单」，或给写字楼站补一架无人机。',
       },
       marketRoof: {
         east: '开班前试用东侧近店屋顶，给起降点配两架无人机。',
@@ -604,6 +706,10 @@ export const STR = {
     business: '{name}首次升至三档',
     fullDay: '全天准时率首次达到 95%',
     discounts: '半价改装剩余 {count} 次',
+    shiftRecords: '班次记录',
+    shiftRecordsEmpty: '通过调度挑战里的任意一关后，成绩记在这里。',
+    shiftPassedOn: '{year} 年 {month} 月 {day} 日首次通过',
+    shiftPassedUnknown: '首次通过的日期未记录',
     rewards: {
       businessSlot: '业务名额加 1',
       padSlot: '起降点名额加 1',
@@ -625,7 +731,7 @@ export const STR = {
     // 日程纸条。午高峰、晚高峰两个标签用 PEAKS。
     // 运力占用带在时间轴下面：busyLabel 写在带的起点，鼠标停在带上时显示 busyHint
     schedule: {
-      dayTime: '第 {day} 天　{time}',
+      dayTime: DAY_TIME,
       busyLabel: '运力占用',
       busyHint: '显示昨日各时段执行任务或充电的无人机比例',
       marketWindow: '集市订单 {start} 至 {end}',
@@ -643,7 +749,6 @@ export const STR = {
       upgrades: '改装',
       // 地图上显示了、还没开通的片区中间的价签
       openDistrict: '开通{district} ¥{price}',
-      campusStartupBudget: '连起降点及 4 架无人机，合计 ¥{price} 起',
     },
     office: {
       readyDay: '第 {day} 天早上可开通',
@@ -658,6 +763,14 @@ export const STR = {
       chooseRoof: '选写字楼屋顶',
       buyDrone: '购买本区无人机 ¥{price}',
       viewStation: '查看本站',
+    },
+    // 大学城的开通价签：开通并配齐起降点和 4 架无人机，或者只开通
+    campus: {
+      open: '开通并配齐 ¥{total}',
+      openOnly: '只开通 ¥{price}',
+      shortfall: '要配齐还差 ¥{amount}',
+      buildTotal: '建起降点并配 4 架 ¥{price}',
+      bundleNote: '配齐指一座起降点和 4 架无人机',
     },
     pad: {
       roof: '起降点　停机位上限 {limit}　¥{price}',
@@ -698,7 +811,7 @@ export const STR = {
     // 订单悬停
     orderHover: '{building}　{dish}　已等待 {seconds} 秒',
     // 菜单
-    menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', soundOn: '声音：开', soundOff: '声音：关', quit: '保存并暂停' },
+    menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', quit: '保存并暂停' },
     // 候选屋顶，选择建站时
     roof: {
       size: { small: '小', medium: '中', large: '大' },
@@ -804,6 +917,57 @@ export const STR = {
         card: '{column}改为{card}',
         cardInPeak: '{peak}{column}改为{card}',
       },
+    },
+  },
+
+  /**
+   * 游戏外壳：标题画面，菜单里新增的两项，设置页，制作人员页。
+   * 标题画面的小票写三行：城市和经营档名，游戏日和时刻，资金。没有经营档时只写一行。
+   * 城市名、经营档名、游戏日和时刻的写法沿用词表里已有的条目和格式函数，这里只写三行的版式。
+   * 「退出」只在桌面版的标题画面上有。
+   */
+  shell: {
+    title: {
+      name: '楼顶外卖站',
+      career: '{city}　{career}',
+      progress: '第 {day} 天　{clock}',
+      money: '资金 ¥{money}',
+      noCareer: '还没有经营档',
+      resume: '继续经营',
+      start: '开始经营',
+      newGame: '新开一局',
+      maps: '地图与挑战',
+      settings: SETTINGS,
+      credits: CREDITS,
+      quit: '退出',
+    },
+    menu: { backToTitle: '返回标题画面', settings: SETTINGS },
+    settings: {
+      title: SETTINGS,
+      master: '总音量',
+      effects: '音效',
+      ambient: '环境声',
+      music: '音乐',
+      sound: '声音',
+      soundOn: '开',
+      muteOnBlur: '窗口在后台时静音',
+      fullscreen: '全屏',
+      enterFullscreen: '进入全屏',
+      exitFullscreen: '退出全屏',
+      close: '关闭',
+    },
+    /** 结局纸条上的按钮 */
+    ending: { credits: CREDITS },
+    /** 制作人员页。关闭按钮用面板通用的「关闭」（hud.closePanel）。 */
+    credits: {
+      title: CREDITS,
+      make: '制作',
+      fonts: '字体',
+      libraries: '程序库',
+      licenses: '许可全文',
+      author: 'Jiahao You',
+      showLicenses: '查看许可全文',
+      hideLicenses: '收起',
     },
   },
 
@@ -928,12 +1092,29 @@ export const STR = {
     stationAttendantName: '林晓',
     mealPacker: '团餐打包员',
     mealPackerName: '何晴',
+    eastContact: '东站接驳员',
+    eastContactName: '孟川',
     mechanic: '机务员',
     mechanicName: '周岚',
     nameBadge: '{role}　{name}',
     hire: '招聘机务员 ¥{price}',
     desc: '可安装长续航电池、进阶提速和快速交接',
     hired: '已到岗',
+    // 地图上人物名牌下面的状态一行。{time} 是日程条的时刻写法，{station} 是「{站号}号站」，
+    // {onTime}/{total} 是准时数和总数，分批时带 first 和 second 各一组，{ordinal} 是第几班车（汉字）。
+    status: {
+      attendantWaiting: '{time} 起在{station}留机',
+      attendantWorking: '{station}专班　{count} 架',
+      attendantDone: '已收班',
+      packerSplit: '{firstTime} 出 {firstCount} 份　{secondTime} 出 {secondCount} 份',
+      packerOne: '{time} 出 {count} 份',
+      packerSplitResult: '首批准时 {firstOnTime}/{firstTotal}　二批准时 {secondOnTime}/{secondTotal}',
+      packerResult: '准时 {onTime}/{total}',
+      contactTimetable: '{firstTime}、{secondTime} 两班车，各 {count} 单',
+      contactNext: '第二班车 {time} 到站',
+      contactAllOnTime: '两班车的 {total} 单全部准时送达。',
+      contactLate: '第{ordinal}班车有 {count} 单未准时。',
+    },
   },
 
   procurement: {
@@ -1168,7 +1349,7 @@ export const STR = {
       clock: { title: '暂停和倍速', body: '用右上角的暂停键留时间看地图。准备好后可用 1×、2× 或 3× 继续。', when: '开始自动派单后提示' },
       buildPad: { title: '选择起降点', body: '点「新建起降点」看屋顶容量、价格和到店位置。起降点适合给附近的店加一点本地运力。', when: '取得起降点名额' },
       procurement: { title: '安排采购', body: '在「采购」里给各站设目标机数和停机位，再给新片区留出预算。', when: '采购员可以招聘' },
-      dispatchPlan: { title: '设置分时预案', body: '调度员到岗后，可以为不同时段保存派单策略。手动改策略会覆盖当前时段，之后按预案继续。', when: '调度设置中出现「分时预案」' },
+      dispatchPlan: { title: '设置分时预案', body: '调度员到岗后，可以为不同时段保存调度策略。手动改策略会覆盖当前时段，之后按预案继续。', when: '调度设置中出现「分时预案」' },
       operatingWeek: { title: '开始经营周', body: '在经营周纸条上看每日重点片区。选择跨区支援的站点，有团餐时也可安排分批。', when: '原城完成首次经营目标后' },
       business: { title: '查看试单与签约', body: '点「业务」查看试单时间和结果。试单达标后用签约按钮确认，具体生效日期写在业务纸条上。', when: '有可接的试单或合同时' },
       maps: { title: '地图、挑战与存档', body: '在菜单的「地图」切换城市或选择挑战。挑战结束可回到出发时的经营档。「新开一局」可以另开一份经营进度。每座城可在「存档」里切换经营档，每局可另存三份手动档。', when: '菜单随时可以打开' },

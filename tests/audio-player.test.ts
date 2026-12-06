@@ -1,15 +1,20 @@
-// 播放器：用假的 AudioContext 和假的浏览器环境，检查解锁、出声、限频、环境声的交替、音量、焦点和可见性、设置的存取、释放。
+// 播放器：用假的 AudioContext 和假的浏览器环境，检查解锁、出声、限频、环境声和背景音乐的交替、总音量和三路分组音量、焦点和可见性、设置的存取、释放。
 import { describe, expect, it } from 'vitest';
 import { AMBIENT_RATE, AMBIENT_SECONDS } from '../src/audio/ambient.ts';
-import { SOUND_IDS, SOUND_INFO, renderSound } from '../src/audio/catalog.ts';
+import { MUSIC_IDS, SOUND_IDS, SOUND_INFO, renderSound } from '../src/audio/catalog.ts';
 import type { SoundId } from '../src/audio/catalog.ts';
-import { AMBIENT_FADE_SECONDS, createAudioPlayer } from '../src/audio/player.ts';
+import { MUSIC_RATE, musicLength } from '../src/audio/music.ts';
+import { AMBIENT_FADE_SECONDS, MUSIC_FADE_SECONDS, MUSIC_START_DELAY_MS, createAudioPlayer } from '../src/audio/player.ts';
 import type { AudioBufferLike, AudioContextLike, AudioNodeLike, AudioParamLike, BufferSourceLike, GainNodeLike, PlayerEnv } from '../src/audio/player.ts';
 import { BLUR_GAIN, DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/audio/settings.ts';
 import type { StorageLike } from '../src/audio/settings.ts';
 import { DAY_STEPS } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { outcomeOrder, quietState } from './campaign-helpers.ts';
+
+/** 环境声和背景音乐的缓冲长度，用来分清假的循环声源是哪一类。 */
+const AMBIENT_LENGTHS = new Set([AMBIENT_SECONDS.day * AMBIENT_RATE, AMBIENT_SECONDS.night * AMBIENT_RATE]);
+const MUSIC_LENGTHS = new Set([musicLength('day', MUSIC_RATE), musicLength('night', MUSIC_RATE)]);
 
 // ---- 假的 Web Audio ----
 class FakeParam implements AudioParamLike {
@@ -125,9 +130,17 @@ class FakeContext implements AudioContextLike {
     this.closeCalls += 1;
     this.state = 'closed';
   }
-  /** 循环播放的环境声，按创建的先后。 */
+  /** 循环播放的声音，环境声和背景音乐都在内，按创建的先后。 */
   layers(): FakeSource[] {
     return this.sources.filter((s) => s.loop);
+  }
+  /** 循环播放的环境声，按创建的先后。 */
+  ambientLayers(): FakeSource[] {
+    return this.layers().filter((s) => AMBIENT_LENGTHS.has(s.buffer?.data.length ?? -1));
+  }
+  /** 循环播放的背景音乐，按创建的先后。 */
+  musicLayers(): FakeSource[] {
+    return this.layers().filter((s) => MUSIC_LENGTHS.has(s.buffer?.data.length ?? -1));
   }
   /** 播过的音效，按先后。 */
   shots(): FakeSource[] {
@@ -488,7 +501,7 @@ describe('环境声：白天夜间交替', () => {
   it('启动时按游戏内的时刻放一条，循环，淡入', async () => {
     const { player, ctx } = await started();
     player.observe(stateAt(500));
-    const layers = ctx.layers();
+    const layers = ctx.ambientLayers();
     expect(layers).toHaveLength(1);
     expect(layers[0]?.buffer?.data.length).toBe(AMBIENT_SECONDS.day * AMBIENT_RATE);
     expect(layers[0]?.buffer?.sampleRate).toBe(AMBIENT_RATE);
@@ -505,7 +518,7 @@ describe('环境声：白天夜间交替', () => {
     player.observe(state);
     state.step = 2851;
     player.observe(state);
-    const [day, night] = ctx.layers();
+    const [day, night] = ctx.ambientLayers();
     expect(day?.buffer?.data.length).toBe(AMBIENT_SECONDS.day * AMBIENT_RATE);
     expect(night?.buffer?.data.length).toBe(AMBIENT_SECONDS.night * AMBIENT_RATE);
     expect((day?.connectedTo[0] as FakeGain).gain.goal()).toBe(0);
@@ -520,17 +533,17 @@ describe('环境声：白天夜间交替', () => {
     const { fake, player, ctx } = await started();
     const state = stateAt(3000);
     player.observe(state);
-    expect(ctx.layers()).toHaveLength(1);
-    expect(ctx.layers()[0]?.buffer?.data.length).toBe(AMBIENT_SECONDS.night * AMBIENT_RATE);
+    expect(ctx.ambientLayers()).toHaveLength(1);
+    expect(ctx.ambientLayers()[0]?.buffer?.data.length).toBe(AMBIENT_SECONDS.night * AMBIENT_RATE);
     state.step = DAY_STEPS + 1;
     player.observe(state);
     fake.advance(6000);
-    expect(ctx.layers()).toHaveLength(2);
-    expect(ctx.layers()[1]?.buffer?.data.length).toBe(AMBIENT_SECONDS.day * AMBIENT_RATE);
+    expect(ctx.ambientLayers()).toHaveLength(2);
+    expect(ctx.ambientLayers()[1]?.buffer?.data.length).toBe(AMBIENT_SECONDS.day * AMBIENT_RATE);
     // 又到晚上：夜间的缓冲是同一个
     state.step = DAY_STEPS + 2900;
     player.observe(state);
-    const nights = ctx.layers().filter((s) => s.buffer?.data.length === AMBIENT_SECONDS.night * AMBIENT_RATE);
+    const nights = ctx.ambientLayers().filter((s) => s.buffer?.data.length === AMBIENT_SECONDS.night * AMBIENT_RATE);
     expect(nights).toHaveLength(2);
     expect(nights[0]?.buffer).toBe(nights[1]?.buffer);
   });
@@ -539,13 +552,13 @@ describe('环境声：白天夜间交替', () => {
     const { player, ctx } = await started();
     const state = stateAt(500);
     player.observe(state);
-    const gain = ctx.layers()[0]?.connectedTo[0] as FakeGain;
+    const gain = ctx.ambientLayers()[0]?.connectedTo[0] as FakeGain;
     const calls = gain.gain.calls.length;
     for (let i = 0; i < 50; i++) {
       state.step += 1;
       player.observe(state);
     }
-    expect(ctx.layers()).toHaveLength(1);
+    expect(ctx.ambientLayers()).toHaveLength(1);
     expect(gain.gain.calls.length).toBe(calls);
   });
 
@@ -554,7 +567,8 @@ describe('环境声：白天夜间交替', () => {
     player.observe(stateAt(500));
     expect(ctx.buffers).toHaveLength(1);
     for (let i = 0; i < 30; i++) fake.advance(400);
-    expect(ctx.buffers).toHaveLength(2 + SOUND_IDS.length);
+    // 两条环境声，两段背景音乐，九个音效
+    expect(ctx.buffers).toHaveLength(2 + MUSIC_IDS.length + SOUND_IDS.length);
     expect(fake.pendingTimers()).toBe(0);
     const count = ctx.buffers.length;
     for (const id of SOUND_IDS) player.preview(id);
@@ -565,9 +579,10 @@ describe('环境声：白天夜间交替', () => {
   it('另一条延后合成，不挡第一次出声', async () => {
     const { fake, player, ctx } = await started();
     player.observe(stateAt(500));
-    const before = ctx.buffers.length;
+    expect(ctx.buffers).toHaveLength(1);
     fake.advance(5000);
-    expect(ctx.buffers.length).toBe(before + 1);
+    // 一次推进 5 秒：背景音乐的定时器到点合成了白天的一段，预备的定时器合成了另一条环境声
+    expect(ctx.buffers).toHaveLength(3);
     expect(ctx.buffers.some((b) => b.data.length === AMBIENT_SECONDS.night * AMBIENT_RATE)).toBe(true);
   });
 });
@@ -575,7 +590,7 @@ describe('环境声：白天夜间交替', () => {
 describe('音量、开关和设置', () => {
   it('启动时读本地存储里的设置，读不到或读到坏数据用默认值', () => {
     const stored = { getItem: () => '{"enabled":true,"volume":0.25,"muteOnBlur":true}', setItem: () => undefined };
-    expect(createAudioPlayer(fakeEnv({ storage: stored }).env).settings()).toEqual({ enabled: true, volume: 0.25, muteOnBlur: true });
+    expect(createAudioPlayer(fakeEnv({ storage: stored }).env).settings()).toEqual({ enabled: true, volume: 0.25, effectsVolume: 1, ambientVolume: 1, musicVolume: 0.6, muteOnBlur: true });
     expect(createAudioPlayer(fakeEnv({ storage: { getItem: () => '坏的', setItem: () => undefined } }).env).settings()).toEqual(DEFAULT_SETTINGS);
     expect(createAudioPlayer(fakeEnv({ storage: null }).env).settings()).toEqual(DEFAULT_SETTINGS);
     const throwing: StorageLike = {
@@ -598,10 +613,10 @@ describe('音量、开关和设置', () => {
     const { player, ctx } = await started({ storage });
     const master = ctx.gains[0] as FakeGain;
     expect(master.gain.goal()).toBeCloseTo(DEFAULT_SETTINGS.volume ** 2, 10);
-    expect(player.setSettings({ volume: 0.5 })).toEqual({ enabled: true, volume: 0.5, muteOnBlur: false });
+    expect(player.setSettings({ volume: 0.5 })).toEqual({ enabled: true, volume: 0.5, effectsVolume: 1, ambientVolume: 1, musicVolume: 0.6, muteOnBlur: false });
     expect(master.gain.goal()).toBeCloseTo(0.25, 10);
     expect(master.gain.calls.at(-1)?.kind).toBe('target');
-    expect(JSON.parse(data.get(SETTINGS_KEY) as string)).toMatchObject({ enabled: true, volume: 0.5, muteOnBlur: false });
+    expect(JSON.parse(data.get(SETTINGS_KEY) as string)).toMatchObject({ enabled: true, volume: 0.5, effectsVolume: 1, ambientVolume: 1, musicVolume: 0.6, muteOnBlur: false });
     // 不合格的值被拒绝
     expect(player.setSettings({ volume: 9 }).volume).toBe(1);
     expect(player.setSettings({ volume: Number.NaN }).volume).toBe(1);
@@ -638,6 +653,365 @@ describe('音量、开关和设置', () => {
     await settle();
     expect(fake.contexts).toHaveLength(1);
     expect(player.status()).toBe('running');
+  });
+});
+
+describe('三路分组音量：音效一路，环境声一路，音乐一路，都接到总音量上', () => {
+  /** 创建并解锁之后的四个音量节点：总音量、音效这一路、环境声这一路、音乐这一路，按创建的先后。 */
+  async function buses(options: { storage?: StorageLike | null } = {}) {
+    const started_ = await started(options);
+    const [master, effects, ambient, music] = started_.ctx.gains as [FakeGain, FakeGain, FakeGain, FakeGain];
+    return { ...started_, master, effects, ambient, music };
+  }
+
+  it('解锁时建好四个音量节点：总音量接到输出，音效、环境声和音乐三路接到总音量', async () => {
+    const { ctx, master, effects, ambient, music } = await buses();
+    expect(ctx.gains).toHaveLength(4);
+    expect(master.connectedTo).toEqual([ctx.destination]);
+    expect(effects.connectedTo).toEqual([master]);
+    expect(ambient.connectedTo).toEqual([master]);
+    expect(music.connectedTo).toEqual([master]);
+  });
+
+  it('音效接到音效这一路，不直接接总音量，试听也一样', async () => {
+    const { fake, player, ctx, master, effects } = await buses();
+    const state = stateAt(1000);
+    player.observe(state);
+    delivered(state, 1002);
+    state.step = 1005;
+    player.observe(state);
+    fake.advance(100);
+    player.preview('rule');
+    const shots = ctx.shots();
+    expect(shots).toHaveLength(2);
+    for (const shot of shots) {
+      expect(shot.connectedTo).toEqual([effects]);
+      expect(shot.connectedTo).not.toContain(master);
+    }
+  });
+
+  it('环境声每一层先接自己的音量，再接环境声这一路，不直接接总音量，也不接音乐这一路', async () => {
+    const { player, ctx, master, effects, ambient, music } = await buses();
+    player.observe(stateAt(500));
+    const layer = ctx.ambientLayers()[0];
+    const own = layer?.connectedTo[0] as FakeGain;
+    expect(own).not.toBe(master);
+    expect(own).not.toBe(effects);
+    expect(own).not.toBe(music);
+    expect(own.connectedTo).toEqual([ambient]);
+    // 换到夜间之后新的一层也一样
+    player.observe(stateAt(2900));
+    const night = ctx.ambientLayers()[1];
+    expect((night?.connectedTo[0] as FakeGain).connectedTo).toEqual([ambient]);
+  });
+
+  it('默认的音效和环境声两路是满的：增益 1，音乐这一路是 0.6 的平方，总增益和以前一样', async () => {
+    const { master, effects, ambient, music } = await buses();
+    expect(effects.gain.value).toBe(1);
+    expect(ambient.gain.value).toBe(1);
+    expect(music.gain.value).toBeCloseTo(0.36, 10);
+    expect(master.gain.goal()).toBeCloseTo(DEFAULT_SETTINGS.volume ** 2, 10);
+  });
+
+  it('启动时读到的分组音量在建节点时就生效，不用等改设置', async () => {
+    const stored = { getItem: () => '{"effectsVolume":0.5,"ambientVolume":0.2,"musicVolume":0.3}', setItem: () => undefined };
+    const { effects, ambient, music } = await buses({ storage: stored });
+    expect(effects.gain.value).toBeCloseTo(0.25, 10);
+    expect(ambient.gain.value).toBeCloseTo(0.04, 10);
+    expect(music.gain.value).toBeCloseTo(0.09, 10);
+  });
+
+  it('旧版存的设置没有分组音量：音效和环境声是满的，音乐是缺省的 0.6', async () => {
+    const stored = { getItem: () => '{"version":1,"enabled":true,"volume":0.25,"muteOnBlur":false}', setItem: () => undefined };
+    const { master, effects, ambient, music } = await buses({ storage: stored });
+    expect(effects.gain.value).toBe(1);
+    expect(ambient.gain.value).toBe(1);
+    expect(music.gain.value).toBeCloseTo(0.36, 10);
+    expect(master.gain.goal()).toBeCloseTo(0.0625, 10);
+  });
+
+  it('上一版存的设置有音效和环境声两路，没有音乐：两路照旧，音乐是缺省的 0.6', async () => {
+    const stored = { getItem: () => '{"version":1,"enabled":true,"volume":0.5,"effectsVolume":0.5,"ambientVolume":0.2,"muteOnBlur":false}', setItem: () => undefined };
+    const { effects, ambient, music } = await buses({ storage: stored });
+    expect(effects.gain.value).toBeCloseTo(0.25, 10);
+    expect(ambient.gain.value).toBeCloseTo(0.04, 10);
+    expect(music.gain.value).toBeCloseTo(0.36, 10);
+  });
+
+  it('改音效音量：只改音效这一路，增益是音量的平方，过渡平滑，总音量不变，环境声和音乐不变', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    const masterGoal = master.gain.goal();
+    player.setSettings({ effectsVolume: 0.5 });
+    expect(effects.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(effects.gain.calls.at(-1)?.kind).toBe('target');
+    expect(ambient.gain.goal()).toBe(1);
+    expect(music.gain.goal()).toBeCloseTo(0.36, 10);
+    expect(master.gain.goal()).toBe(masterGoal);
+  });
+
+  it('改环境声音量：只改环境声这一路，音效和音乐不变，总音量不变', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    const masterGoal = master.gain.goal();
+    player.setSettings({ ambientVolume: 0.3 });
+    expect(ambient.gain.goal()).toBeCloseTo(0.09, 10);
+    expect(effects.gain.goal()).toBe(1);
+    expect(music.gain.goal()).toBeCloseTo(0.36, 10);
+    expect(master.gain.goal()).toBe(masterGoal);
+  });
+
+  it('改音乐音量：只改音乐这一路，增益是音量的平方，过渡平滑，音效、环境声和总音量不变', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    const masterGoal = master.gain.goal();
+    player.setSettings({ musicVolume: 0.5 });
+    expect(music.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(music.gain.calls.at(-1)?.kind).toBe('target');
+    expect(music.gain.calls.at(-1)?.args[2]).toBeGreaterThan(0);
+    expect(effects.gain.goal()).toBe(1);
+    expect(ambient.gain.goal()).toBe(1);
+    expect(master.gain.goal()).toBe(masterGoal);
+    player.setSettings({ musicVolume: 1 });
+    expect(music.gain.goal()).toBe(1);
+  });
+
+  it('改总音量：只改总音量，三路的增益不变', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    player.setSettings({ effectsVolume: 0.5, ambientVolume: 0.5, musicVolume: 0.5 });
+    player.setSettings({ volume: 1 });
+    expect(master.gain.goal()).toBe(1);
+    expect(effects.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(ambient.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(music.gain.goal()).toBeCloseTo(0.25, 10);
+  });
+
+  it('音效音量拉到 0：这一路的增益是 0，环境声和音乐照常，总音量照常', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    player.setSettings({ effectsVolume: 0 });
+    expect(effects.gain.goal()).toBe(0);
+    expect(ambient.gain.goal()).toBe(1);
+    expect(music.gain.goal()).toBeCloseTo(0.36, 10);
+    expect(master.gain.goal()).toBeCloseTo(0.49, 10);
+  });
+
+  it('音乐音量拉到 0：这一路的增益是 0，音效和环境声照常，总音量照常', async () => {
+    const { player, master, effects, ambient, music } = await buses();
+    player.setSettings({ musicVolume: 0 });
+    expect(music.gain.goal()).toBe(0);
+    expect(effects.gain.goal()).toBe(1);
+    expect(ambient.gain.goal()).toBe(1);
+    expect(master.gain.goal()).toBeCloseTo(0.49, 10);
+  });
+
+  it('不合格的分组音量被拒绝，音量超出范围截到 0 到 1', async () => {
+    const { player, effects, ambient, music } = await buses();
+    player.setSettings({ effectsVolume: 0.5, ambientVolume: 0.5, musicVolume: 0.5 });
+    expect(player.setSettings({ effectsVolume: Number.NaN, ambientVolume: Number.POSITIVE_INFINITY, musicVolume: Number.NaN })).toMatchObject({ effectsVolume: 0.5, ambientVolume: 0.5, musicVolume: 0.5 });
+    expect(player.setSettings({ effectsVolume: 9, ambientVolume: -9, musicVolume: 9 })).toMatchObject({ effectsVolume: 1, ambientVolume: 0, musicVolume: 1 });
+    expect(effects.gain.goal()).toBe(1);
+    expect(ambient.gain.goal()).toBe(0);
+    expect(music.gain.goal()).toBe(1);
+  });
+
+  it('分组音量存进本地存储，下次启动读回来', async () => {
+    const data = new Map<string, string>();
+    const storage: StorageLike = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+    const first = await buses({ storage });
+    first.player.setSettings({ effectsVolume: 0.4, ambientVolume: 0.6, musicVolume: 0.2 });
+    expect(JSON.parse(data.get(SETTINGS_KEY) as string)).toMatchObject({ version: 1, effectsVolume: 0.4, ambientVolume: 0.6, musicVolume: 0.2 });
+    const second = createAudioPlayer(fakeEnv({ storage }).env);
+    expect(second.settings()).toMatchObject({ effectsVolume: 0.4, ambientVolume: 0.6, musicVolume: 0.2 });
+  });
+
+  it('关掉声音只动总音量，三路的增益保持，打开之后一起恢复', async () => {
+    const { fake, player, master, effects, ambient, music } = await buses();
+    player.setSettings({ effectsVolume: 0.5, ambientVolume: 0.5, musicVolume: 0.5 });
+    player.setSettings({ enabled: false });
+    expect(master.gain.goal()).toBe(0);
+    expect(effects.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(ambient.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(music.gain.goal()).toBeCloseTo(0.25, 10);
+    fake.advance(500);
+    await settle();
+    player.setSettings({ enabled: true });
+    await settle();
+    expect(master.gain.goal()).toBeCloseTo(0.49, 10);
+    expect(effects.gain.goal()).toBeCloseTo(0.25, 10);
+    expect(music.gain.goal()).toBeCloseTo(0.25, 10);
+  });
+
+  it('释放之后再改设置不出错', async () => {
+    const { player } = await buses();
+    player.dispose();
+    expect(() => player.setSettings({ effectsVolume: 0.1, ambientVolume: 0.1, musicVolume: 0.1 })).not.toThrow();
+  });
+});
+
+describe('背景音乐：白天夜间交替，接在音乐这一路上', () => {
+  /** 创建并解锁，在游戏内 tick 时刻观察一次状态，返回播放器、假环境、上下文、状态和四个音量节点。 */
+  async function playing(tick: number) {
+    const started_ = await started();
+    const state = stateAt(tick);
+    started_.player.observe(state);
+    const [master, effects, ambient, music] = started_.ctx.gains as [FakeGain, FakeGain, FakeGain, FakeGain];
+    return { ...started_, state, master, effects, ambient, music };
+  }
+
+  it('第一次观察只放环境声，音乐隔一会儿才合成并开始：放白天的一段，循环，从 0 淡入到 1，淡入的时间是音乐自己的', async () => {
+    const { fake, ctx } = await playing(500);
+    expect(ctx.musicLayers()).toHaveLength(0);
+    expect(ctx.buffers).toHaveLength(1);
+    fake.advance(MUSIC_START_DELAY_MS - 1);
+    expect(ctx.musicLayers()).toHaveLength(0);
+    fake.advance(1);
+    expect(ctx.musicLayers()).toHaveLength(1);
+    const layer = ctx.musicLayers()[0];
+    expect(layer?.buffer?.data.length).toBe(musicLength('day', MUSIC_RATE));
+    expect(layer?.buffer?.sampleRate).toBe(MUSIC_RATE);
+    expect(layer?.loop).toBe(true);
+    expect(layer?.started).toBe(true);
+    const own = layer?.connectedTo[0] as FakeGain;
+    expect(own.gain.value).toBe(0);
+    expect(own.gain.goal()).toBe(1);
+    expect(own.gain.calls.find((c) => c.kind === 'ramp')?.args[1]).toBeCloseTo(ctx.currentTime + MUSIC_FADE_SECONDS, 6);
+    // 环境声仍然只有一条
+    expect(ctx.ambientLayers()).toHaveLength(1);
+  });
+
+  it('音乐每一层先接自己的音量，再接音乐这一路，不直接接总音量，也不接环境声和音效那两路', async () => {
+    const { fake, state, player, ctx, master, effects, ambient, music } = await playing(500);
+    fake.advance(MUSIC_START_DELAY_MS);
+    const own = ctx.musicLayers()[0]?.connectedTo[0] as FakeGain;
+    expect(own).not.toBe(master);
+    expect(own).not.toBe(effects);
+    expect(own).not.toBe(ambient);
+    expect(own.connectedTo).toEqual([music]);
+    // 换到夜间之后新的一层也一样
+    state.step = 2851;
+    player.observe(state);
+    const night = ctx.musicLayers()[1];
+    expect((night?.connectedTo[0] as FakeGain).connectedTo).toEqual([music]);
+  });
+
+  it('游戏内到了晚上：夜间的一段淡入，白天的一段淡出，淡出完了停掉，环境声同时交替', async () => {
+    const { fake, state, player, ctx } = await playing(2700);
+    fake.advance(MUSIC_START_DELAY_MS);
+    state.step = 2851;
+    player.observe(state);
+    const [day, night] = ctx.musicLayers();
+    expect(day?.buffer?.data.length).toBe(musicLength('day', MUSIC_RATE));
+    expect(night?.buffer?.data.length).toBe(musicLength('night', MUSIC_RATE));
+    const dayGain = (day?.connectedTo[0] as FakeGain).gain;
+    const nightGain = (night?.connectedTo[0] as FakeGain).gain;
+    expect(dayGain.goal()).toBe(0);
+    expect(nightGain.goal()).toBe(1);
+    expect(dayGain.calls.filter((c) => c.kind === 'ramp').at(-1)?.args[1]).toBeCloseTo(ctx.currentTime + MUSIC_FADE_SECONDS, 6);
+    expect(nightGain.calls.find((c) => c.kind === 'ramp')?.args[1]).toBeCloseTo(ctx.currentTime + MUSIC_FADE_SECONDS, 6);
+    expect(day?.stopped).toBe(false);
+    // 环境声同时交替
+    expect(ctx.ambientLayers()).toHaveLength(2);
+    // 淡出完了才停
+    fake.advance(MUSIC_FADE_SECONDS * 1000 - 500);
+    expect(day?.stopped).toBe(false);
+    fake.advance(1000);
+    expect(day?.stopped).toBe(true);
+    expect(night?.stopped).toBe(false);
+  });
+
+  it('开局就在夜间：第一段放的是夜间的音乐，白天的不放', async () => {
+    const { fake, ctx } = await playing(3000);
+    fake.advance(MUSIC_START_DELAY_MS);
+    expect(ctx.musicLayers()).toHaveLength(1);
+    expect(ctx.musicLayers()[0]?.buffer?.data.length).toBe(musicLength('night', MUSIC_RATE));
+  });
+
+  it('白天夜间两段音乐长度不同，都在 60 到 90 秒之间', () => {
+    const day = musicLength('day', MUSIC_RATE) / MUSIC_RATE;
+    const night = musicLength('night', MUSIC_RATE) / MUSIC_RATE;
+    expect(day).not.toBe(night);
+    for (const seconds of [day, night]) {
+      expect(seconds).toBeGreaterThanOrEqual(60);
+      expect(seconds).toBeLessThanOrEqual(90);
+    }
+  });
+
+  it('时刻没有变，音乐不重复调度', async () => {
+    const { fake, state, player, ctx } = await playing(500);
+    fake.advance(MUSIC_START_DELAY_MS);
+    const gain = ctx.musicLayers()[0]?.connectedTo[0] as FakeGain;
+    const calls = gain.gain.calls.length;
+    for (let i = 0; i < 50; i++) {
+      state.step += 1;
+      player.observe(state);
+    }
+    expect(ctx.musicLayers()).toHaveLength(1);
+    expect(gain.gain.calls.length).toBe(calls);
+  });
+
+  it('两段音乐各合成一次：第二天白天再来用的是同一个缓冲', async () => {
+    const { fake, state, player, ctx } = await playing(500);
+    fake.advance(MUSIC_START_DELAY_MS);
+    state.step = 2900;
+    player.observe(state);
+    fake.advance(MUSIC_FADE_SECONDS * 1000 + 1000);
+    state.step = DAY_STEPS + 1;
+    player.observe(state);
+    fake.advance(MUSIC_FADE_SECONDS * 1000 + 1000);
+    const layers = ctx.musicLayers();
+    expect(layers).toHaveLength(3);
+    expect(layers[0]?.buffer).toBe(layers[2]?.buffer);
+    expect(layers[0]?.buffer).not.toBe(layers[1]?.buffer);
+    // 同一个缓冲只合成一次：不管取了几次
+    const music = ctx.buffers.filter((b) => MUSIC_LENGTHS.has(b.data.length));
+    expect(music).toHaveLength(2);
+  });
+
+  it('缓冲里是合成出来的音乐：有限的数，不全是 0，首尾都很接近 0', async () => {
+    const { fake, ctx } = await playing(500);
+    fake.advance(MUSIC_START_DELAY_MS);
+    const data = ctx.musicLayers()[0]?.buffer?.data as Float32Array;
+    expect(Math.abs(data[0] as number)).toBeLessThan(0.002);
+    expect(Math.abs(data[data.length - 1] as number)).toBeLessThan(0.002);
+    expect(data.every((v) => Number.isFinite(v))).toBe(true);
+    expect(data.some((v) => v !== 0)).toBe(true);
+  });
+
+  it('AudioContext 被挂起时音乐的定时器到点：先不放，恢复运行之后照常开始', async () => {
+    const { fake, player, ctx } = await playing(500);
+    player.setSettings({ enabled: false });
+    fake.advance(500);
+    await settle();
+    expect(ctx.state).toBe('suspended');
+    fake.advance(MUSIC_START_DELAY_MS);
+    expect(ctx.musicLayers()).toHaveLength(0);
+    player.setSettings({ enabled: true });
+    await settle();
+    expect(ctx.state).toBe('running');
+    expect(ctx.musicLayers()).toHaveLength(1);
+  });
+
+  it('释放：音乐停掉，没到点的音乐定时器取消，之后不再放', async () => {
+    const early = await playing(500);
+    early.player.dispose();
+    early.fake.advance(10_000);
+    expect(early.ctx.musicLayers()).toHaveLength(0);
+    const late = await playing(500);
+    late.fake.advance(MUSIC_START_DELAY_MS);
+    const layers = late.ctx.musicLayers();
+    expect(layers).toHaveLength(1);
+    late.player.dispose();
+    expect(layers.every((l) => l.stopped)).toBe(true);
+    expect(() => late.fake.advance(20_000)).not.toThrow();
+    expect(late.ctx.musicLayers()).toHaveLength(1);
+  });
+
+  it('关掉声音时音乐不再出：总增益降到 0，音乐这一路的增益保持', async () => {
+    const { fake, player, ctx, master, music } = await playing(500);
+    fake.advance(MUSIC_START_DELAY_MS);
+    player.setSettings({ enabled: false });
+    expect(master.gain.goal()).toBe(0);
+    expect(music.gain.goal()).toBeCloseTo(0.36, 10);
+    fake.advance(500);
+    await settle();
+    expect(ctx.state).toBe('suspended');
   });
 });
 

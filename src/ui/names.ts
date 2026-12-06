@@ -77,8 +77,27 @@ export function placeOfBuilding(building: number, city?: CityId): string {
   return (city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES)[building] ?? String(building + 1);
 }
 
-/** 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。 */
-export function orderHoverText(order: { readonly merchant: number; readonly building: number; readonly tOrder: number; readonly line?: number; readonly regular?: true; readonly southMarketFair?: true; readonly districtActivity?: DistrictActivityDistrict }, nowSteps: number, city?: CityId): string {
+/** 订单悬停要用的订单字段。 */
+export interface HoverOrder {
+  readonly merchant: number;
+  readonly building: number;
+  readonly tOrder: number;
+  readonly line?: number;
+  readonly regular?: true;
+  readonly southMarketFair?: true;
+  readonly districtActivity?: DistrictActivityDistrict;
+}
+
+/**
+ * 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。
+ * 订单有处理原因（地面配送、等待解禁、绕飞中）时，原因写在最前面，和业务线的标签是同一种写法。没有原因时不写。
+ */
+export function orderHoverText(order: HoverOrder, nowSteps: number, city?: CityId, reason: string | null = null): string {
+  const text = orderLineText(order, nowSteps, city);
+  return reason === null ? text : fmt(STR.business.orderHover, { line: reason, order: text });
+}
+
+function orderLineText(order: HoverOrder, nowSteps: number, city?: CityId): string {
   const places = city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES;
   const place = places[order.building];
   const shop = SHOPS[order.merchant];

@@ -1,15 +1,21 @@
-// 声音的设置：总开关，总音量，失去焦点时是否静音。存在 localStorage 里，读写都不会抛错，读不到或读到坏数据时用默认值。
+// 声音的设置：总开关，总音量，音效、环境声和音乐各一路分组音量，失去焦点时是否静音。存在 localStorage 里，读写都不会抛错，读不到或读到坏数据时用默认值。
 
 export interface AudioSettings {
   /** 总开关。关掉之后什么声音也不出。 */
   enabled: boolean;
   /** 总音量，0 到 1。 */
   volume: number;
+  /** 音效这一路的音量，0 到 1。音效先经过它，再经过总音量。 */
+  effectsVolume: number;
+  /** 环境声这一路的音量，0 到 1。环境声先经过它，再经过总音量。 */
+  ambientVolume: number;
+  /** 背景音乐这一路的音量，0 到 1。音乐先经过它，再经过总音量。 */
+  musicVolume: number;
   /** 窗口失去焦点时是否静音。不勾选时，失去焦点只是把音量降低。 */
   muteOnBlur: boolean;
 }
 
-export const DEFAULT_SETTINGS: Readonly<AudioSettings> = { enabled: true, volume: 0.7, muteOnBlur: false };
+export const DEFAULT_SETTINGS: Readonly<AudioSettings> = { enabled: true, volume: 0.7, effectsVolume: 1, ambientVolume: 1, musicVolume: 0.6, muteOnBlur: false };
 
 /** 存设置的键。不放在存档的键前缀下，清空存档不会连设置一起清掉。 */
 export const SETTINGS_KEY = 'sky-delivery-audio';
@@ -39,11 +45,14 @@ export function mergeSettings(base: Readonly<AudioSettings>, patch: Readonly<Par
   return {
     enabled: cleanFlag(patch.enabled, base.enabled),
     volume: cleanVolume(patch.volume, base.volume),
+    effectsVolume: cleanVolume(patch.effectsVolume, base.effectsVolume),
+    ambientVolume: cleanVolume(patch.ambientVolume, base.ambientVolume),
+    musicVolume: cleanVolume(patch.musicVolume, base.musicVolume),
     muteOnBlur: cleanFlag(patch.muteOnBlur, base.muteOnBlur),
   };
 }
 
-/** 从存下来的文字读设置。文字是 null、不是 JSON、不是对象，或者某一项不合格时，那一项用默认值。 */
+/** 从存下来的文字读设置。文字是 null、不是 JSON、不是对象，或者某一项不合格时，那一项用默认值。旧版存的设置没有分组音量或没有音乐音量，读进来时缺的那几项取默认值。 */
 export function parseSettings(text: string | null): AudioSettings {
   if (text === null) return { ...DEFAULT_SETTINGS };
   let data: unknown;
@@ -69,7 +78,15 @@ export function loadSettings(storage: StorageLike | null): AudioSettings {
 export function saveSettings(storage: StorageLike | null, settings: Readonly<AudioSettings>): boolean {
   if (storage === null) return false;
   try {
-    storage.setItem(SETTINGS_KEY, JSON.stringify({ version: 1, enabled: settings.enabled, volume: settings.volume, muteOnBlur: settings.muteOnBlur }));
+    storage.setItem(SETTINGS_KEY, JSON.stringify({
+      version: 1,
+      enabled: settings.enabled,
+      volume: settings.volume,
+      effectsVolume: settings.effectsVolume,
+      ambientVolume: settings.ambientVolume,
+      musicVolume: settings.musicVolume,
+      muteOnBlur: settings.muteOnBlur,
+    }));
     return true;
   } catch {
     return false;
@@ -79,13 +96,29 @@ export function saveSettings(storage: StorageLike | null, settings: Readonly<Aud
 /** 窗口失去焦点但还看得见时，音量降到这个比例。 */
 export const BLUR_GAIN = 0.35;
 
+/** 音量换算成增益：取平方，滑块的手感更接近听感。总音量和两路分组音量都用它。 */
+export function volumeGain(volume: number): number {
+  return volume * volume;
+}
+
 /**
- * 总增益。关掉声音或页面不可见时为 0。音量按平方换算成增益，滑块的手感更接近听感。
+ * 总增益。关掉声音或页面不可见时为 0。
  * 窗口没有焦点时乘 BLUR_GAIN，设置了失去焦点时静音则为 0。
  */
 export function masterGain(settings: Readonly<AudioSettings>, focused: boolean, visible: boolean): number {
   if (!settings.enabled || !visible) return 0;
-  const base = settings.volume * settings.volume;
+  const base = volumeGain(settings.volume);
   if (focused) return base;
   return settings.muteOnBlur ? 0 : base * BLUR_GAIN;
+}
+
+/** 分成哪三路：音效（派单、送达、购买等短音），环境声（白天和夜间的循环），背景音乐（白天和夜间的循环）。 */
+export type SoundGroup = 'effects' | 'ambient' | 'music';
+
+/**
+ * 一路分组的增益，只由这一路的音量决定。开关、焦点和页面可见性都在总增益里，
+ * 一路声音最终的增益是总增益乘上它所在这一路的增益。
+ */
+export function groupGain(settings: Readonly<AudioSettings>, group: SoundGroup): number {
+  return volumeGain(group === 'effects' ? settings.effectsVolume : group === 'ambient' ? settings.ambientVolume : settings.musicVolume);
 }

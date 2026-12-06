@@ -595,7 +595,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const info = liveStation(state, command.station) === null ? undefined : campaign.stations[command.station];
       if (info === undefined) return fail('unknownTarget');
       if (!neighborhoodAvailable(state)) return fail('neighborhoodLocked');
-      if (command.decoration !== 'none' && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
+      if (command.decoration !== 'none' && command.decoration !== 'flag' && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
       if (!canDecorate(state, command.station, command.decoration)) return fail('decorationLocked');
       return plan('free', 0, () => {
         if (command.decoration === 'none') delete info.decoration;

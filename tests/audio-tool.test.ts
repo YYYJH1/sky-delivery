@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AMBIENT_IDS, SOUND_IDS } from '../src/audio/catalog.ts';
+import { AMBIENT_IDS, MUSIC_IDS, SOUND_IDS } from '../src/audio/catalog.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'tools', 'render-sounds.ts');
@@ -15,11 +15,12 @@ function run(...args: string[]): { status: number | null; out: string; err: stri
 }
 
 describe('tools/render-sounds.ts 的命令行', () => {
-  it('--help：退出码 0，说明里有 --out 和全部声音的名字', () => {
+  it('--help：退出码 0，说明里有 --out、--mix 和全部声音的名字，音效、环境声、背景音乐都在内', () => {
     const { status, out } = run('--help');
     expect(status).toBe(0);
     expect(out).toContain('--out');
-    for (const id of [...SOUND_IDS, ...AMBIENT_IDS]) expect(out).toContain(id);
+    expect(out).toContain('--mix');
+    for (const id of [...SOUND_IDS, ...AMBIENT_IDS, ...MUSIC_IDS]) expect(out).toContain(id);
   });
 
   it('没有 --out：退出码 2，说明缺什么，也不写任何东西', () => {

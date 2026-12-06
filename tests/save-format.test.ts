@@ -51,7 +51,7 @@ describe('存档格式', () => {
     expect(head).toMatch(
       new RegExp(`^\\{"format":"${SAVE_FORMAT}","version":${SAVE_VERSION},"contentVersion":${CONTENT_VERSION},"savedAt":${WALL},"state":\\{"config":\\{`),
     );
-    expect(SAVE_VERSION).toBe(7);
+    expect(SAVE_VERSION).toBe(8);
     expect(Number.isInteger(CONTENT_VERSION)).toBe(true);
     expect(Number.isInteger(SAVE_VERSION)).toBe(true);
   });
@@ -442,9 +442,9 @@ describe('版本迁移', () => {
       save.version = 0;
     });
 
-  it('正式的迁移表覆盖版本 1 至 7：版本 1 是最老的，没有更老的版本', () => {
-    expect(Object.keys(MIGRATIONS)).toEqual(['1', '2', '3', '4', '5', '6']);
-    expect(SAVE_VERSION).toBe(7);
+  it('正式的迁移表覆盖版本 1 至 8：版本 1 是最老的，没有更老的版本', () => {
+    expect(Object.keys(MIGRATIONS)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(SAVE_VERSION).toBe(8);
   });
 
   it('没有迁移函数时，版本 0 的存档读不进来', () => {

@@ -2,6 +2,7 @@
 // 沙盒模式的时限固定为 CANCEL_STEPS。经营模式里时限随订单送往的片区的星级变短（见 campaign/patience.ts）。
 import { orderPatienceSteps, shortestPatienceSteps } from '../campaign/patience.ts';
 import { CANCEL_STEPS, OrderStatus, PROMISE_STEPS } from '../constants.ts';
+import { dropFromVehicle } from '../ground/vehicles.ts';
 import { dropFromRoute } from './drones.ts';
 import { orderById } from './orders.ts';
 import type { Drone, Order, SimState } from '../types.ts';
@@ -10,6 +11,8 @@ import { DISTRICT_EAST_STATION } from '../world.ts';
 export function cancelOrder(state: SimState, order: Order, now: number): void {
   if (order.status === OrderStatus.Pending) {
     state.pending.splice(state.pending.indexOf(order.id), 1);
+  } else if (order.vehicle !== undefined) {
+    dropFromVehicle(state, order, now);
   } else {
     dropFromRoute(state, state.drones[order.drone] as Drone, order.id, now);
   }

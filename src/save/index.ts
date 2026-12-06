@@ -20,6 +20,8 @@ export { crc32 } from './bytes.ts';
 export { CONTENT_VERSION, MAX_SAVE_CHARS, SAVE_FORMAT, SAVE_VERSION, parseSave, parseSaveData, serializeSave, validateSaveData } from './format.ts';
 export type { FailureCode, FailureReason, FormatOptions, LoadedSave, ParseResult, SaveFile, SerializeResult } from './format.ts';
 export { DENIED_STORAGE, MIGRATED_KEY, migrateLocalStorage, openGameStore } from './backend.ts';
+export { DesktopStore } from './desktop-store.ts';
+export type { DesktopSaveBridge } from './desktop-store.ts';
 export type { MigrationReport, MigrationStatus, OpenedStore, StoreEnv, StoreKind } from './backend.ts';
 export { DEFAULT_DB_NAME, DEFAULT_STORE_NAME, IndexedDbStore } from './indexed-db.ts';
 export type {

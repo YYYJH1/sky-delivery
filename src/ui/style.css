@@ -340,6 +340,93 @@ body {
   font-size: 18px;
 }
 
+/* 值班纸条和结算纸条上只读的几行：老街首班现在用的调度策略，东站两班车所选的做法。值班纸条上用细线和下面的目标隔开 */
+.challenge-dispatch-card,
+.challenge-plan-lines {
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--faint);
+}
+
+/* 结算纸条上它们接在标题和结果后面居中，下面第一块成绩自带分隔线 */
+.challenge-result .challenge-dispatch-card,
+.challenge-result .challenge-plan-lines {
+  margin: 4px 0 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+  text-align: center;
+}
+
+/* 东站两班车写做法的几行和上面的结果之间空开一点，不要连成一团 */
+.challenge-result .challenge-plan-lines {
+  margin-top: 9px;
+}
+
+/* 广场地面配送值班纸条上数订单原因的一行：三项同时出现时，18px 的字比纸条的内宽（334px）长，用 16px 让它仍写在一行里 */
+.challenge-reasons {
+  font-size: 16px;
+}
+
+/* 结算纸条上另列的一行（东站两班车的大学城晚高峰准时率，不计入通关）：24px 时比纸条的内宽（436px）长，用 18px 写在一行里 */
+.challenge-listed {
+  font-size: 18px;
+}
+
+/* 双渡口开班纸条：两行取餐点接在地点下面，现在的站位、还能配几架和建站的入口在一块，上面用细线隔开 */
+.challenge-twin-pickups {
+  margin: 0 0 6px;
+}
+
+.challenge-twin-setup {
+  margin: 8px 0 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--faint);
+}
+
+.challenge-twin-setup .business-action.dim {
+  opacity: 0.55;
+}
+
+/* 东站两班车和广场地面配送开班前的选择：每组是一排可以按下的小按钮，按下的那个反白加粗 */
+.challenge-east-plan,
+.challenge-ground-plan {
+  margin: 8px 0 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--faint);
+}
+
+.challenge-option-label {
+  margin-top: 6px;
+}
+
+.challenge-option-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 5px;
+}
+
+.challenge-option-row .business-action {
+  margin: 0;
+  padding: 3px 7px;
+  border-color: var(--faint);
+  font-size: 16px;
+}
+
+.challenge-option-row [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+/* 结算纸条按上沿放：普通高度的纸条大致还在窗口三分之一处，两项目标都带重试建议的高纸条往下长，上沿不压住顶部的日程纸条 */
+.challenge-result-corner {
+  top: max(calc(120px * var(--s)), calc(34% - 180px * var(--s)));
+  transform-origin: 50% 0;
+  transform: translateX(-50%) scale(var(--s));
+}
+
 .challenge-result {
   width: 480px;
   padding: 16px 22px 22px;
@@ -604,6 +691,12 @@ button.sheet {
 .service-row .business-action {
   margin: 3px 5px 0 0;
   border-color: var(--faint);
+}
+
+/* 班次记录里进阶达标的一句，接在最佳成绩后面 */
+.shift-advanced {
+  margin-left: 10px;
+  font-weight: 700;
 }
 
 .report-districts {
@@ -1140,6 +1233,40 @@ button.link {
   gap: 2px;
 }
 
+.activity-recent {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--shade);
+}
+
+.activity-recent h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.activity-recent ul,
+.week-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-recent li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--shade);
+}
+
+.week-activity-list li {
+  padding: 2px 0;
+}
+
+.week-activity-book {
+  margin-top: 6px;
+}
+
 .business-head,
 .business-tier {
   display: flex;
@@ -1369,6 +1496,23 @@ button.link {
 
 .card-block-title {
   font-size: 17px;
+  font-weight: 700;
+}
+
+/* 屋顶装饰：一项一行，没解锁的在名称后面写解锁的条件，一行写不下就接到下一行 */
+.decoration-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.decoration-lock {
+  font-size: 14px;
+}
+
+.decoration-choice [aria-pressed="true"] {
+  background: var(--shade);
   font-weight: 700;
 }
 
@@ -1630,6 +1774,12 @@ button.link {
   font-size: 16px;
 }
 
+/* 老街首班的卡单独一格，六关的卡接在它下面 */
+.map-album-grid + .map-album-grid,
+.map-album-grid + .map-album-sequence-note {
+  margin-top: 14px;
+}
+
 .map-album-action {
   margin: 1px 0 0;
   padding: 5px 12px;
@@ -1744,6 +1894,26 @@ button.link {
   position: absolute;
   width: 7px;
   height: 7px;
+  transform: translate(-50%, -50%);
+}
+
+/* 广场地面配送的预览：车能走的环路是一圈蓝黑的细线，广场内收货点是纸白的圆，蓝黑的圈，和收货楼、站点的记号分得开 */
+.map-preview-road {
+  position: absolute;
+  height: 2px;
+  background: var(--ink);
+  opacity: .5;
+  transform-origin: 0 50%;
+}
+
+.map-preview-drop {
+  position: absolute;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
   transform: translate(-50%, -50%);
 }
 
@@ -1922,6 +2092,52 @@ button.link {
   line-height: 20px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* 大学城的开通价签组，摆在片区中间：主按钮和还差多少排一行，下面是次要按钮和配齐包含什么 */
+.open-tag-group {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.open-tag-group > * {
+  pointer-events: auto;
+}
+
+.open-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.open-tag-group .tag:disabled {
+  cursor: default;
+}
+
+.open-tag-sub {
+  height: 34px;
+  padding: 0 14px 0 22px;
+  font-size: 15px;
+  line-height: 18px;
+}
+
+.campus-startup-gap {
+  padding: 2px 8px;
+  font-size: 17px;
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.open-tag-group .campus-startup-budget {
+  position: relative;
+  margin-top: 0;
 }
 
 /* ---- 便签：贴在它说的东西旁边，手写体，略微倾斜。位置由 TipNote 算，放在窗口坐标里 ---- */

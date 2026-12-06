@@ -43,10 +43,10 @@ function importsOf(file: string): string[] {
 }
 
 /** 纯函数的文件：不碰浏览器和时钟。player.ts 通过传入的环境间接碰，browser.ts 是唯一直接碰全局对象的。 */
-const PURE = ['dsp.ts', 'effects.ts', 'ambient.ts', 'catalog.ts', 'wav.ts', 'triggers.ts', 'limiter.ts', 'settings.ts'];
+const PURE = ['dsp.ts', 'effects.ts', 'ambient.ts', 'music.ts', 'music-score.ts', 'catalog.ts', 'wav.ts', 'triggers.ts', 'limiter.ts', 'settings.ts'];
 
 describe('源文件都在', () => {
-  it('合成、目录、触发、限频、设置、播放器、浏览器适配层和公开接口', () => {
+  it('合成（音效、环境声、背景音乐和乐谱）、目录、触发、限频、设置、播放器、浏览器适配层和公开接口', () => {
     expect(FILES.map(base)).toEqual([
       'ambient.ts',
       'browser.ts',
@@ -55,6 +55,8 @@ describe('源文件都在', () => {
       'effects.ts',
       'index.ts',
       'limiter.ts',
+      'music-score.ts',
+      'music.ts',
       'player.ts',
       'settings.ts',
       'triggers.ts',
@@ -94,11 +96,13 @@ describe('引用关系', () => {
     }
   });
 
-  it('开发脚本 tools/render-sounds.ts 只引用 src/audio', () => {
-    const file = join(ROOT, 'tools', 'render-sounds.ts');
-    for (const spec of importsOf(file)) {
-      if (spec.startsWith('node:')) continue;
-      expect(resolve(dirname(file), spec).startsWith(`${AUDIO}/`), spec).toBe(true);
+  it('开发脚本 tools/render-sounds.ts 和 tools/measure-music.ts 只引用 src/audio', () => {
+    for (const name of ['render-sounds.ts', 'measure-music.ts']) {
+      const file = join(ROOT, 'tools', name);
+      for (const spec of importsOf(file)) {
+        if (spec.startsWith('node:')) continue;
+        expect(resolve(dirname(file), spec).startsWith(`${AUDIO}/`), `${name}: ${spec}`).toBe(true);
+      }
     }
   });
 });

@@ -10,6 +10,8 @@ import { orderPromiseSteps } from '../business-conditions.ts';
 import { activeDistrictActivityCrew } from '../campaign/district-activities.ts';
 import { activeWeekSupport } from '../campaign/operating-week.ts';
 import { fleetFlightSpeed } from '../equipment.ts';
+import { chooseRide, draftRide, makeVehicleDrafts } from '../ground/dispatch.ts';
+import { assignToVehicle } from '../ground/vehicles.ts';
 import { assignToDockedDrone, insertIntoRoute, isAvailable } from '../systems/drones.ts';
 import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
@@ -167,7 +169,14 @@ export interface Insertion {
   route: RouteStop[];
 }
 
-export type PlanItem = Assignment | Insertion;
+/** 方案里的一项：订单 k 交给地面配送车 vehicle（车的编号），车的路线改成 route。 */
+export interface GroundAssignment {
+  k: number;
+  vehicle: number;
+  route: RouteStop[];
+}
+
+export type PlanItem = Assignment | Insertion | GroundAssignment;
 
 /** 这一栏的卡允许一起送，并且载量够两份：订单才有可能插进别的飞机的路线。载量为 1 时一起送插不进任何订单。 */
 export function canPool(state: SimState): boolean {
@@ -185,6 +194,8 @@ export function canPool(state: SimState): boolean {
  * 插入和后面订单的选择都在试算上进行：前面订单交给空闲飞机或插入之后，路线的变化后面的订单看得到，
  * 与逐张订单在真实状态上执行的结果相同。
  * 实际派单和「提前派出」的比较名单都由这个函数算出，所以选飞机和插入的办法、条件完全相同。
+ * 状态里有地面配送车时（state.ground），每张订单先算出无人机这边最早的预计送达，再和车比较（见 ground/dispatch.ts 的 chooseRide）：
+ * 给车的订单不占无人机，也不算在「有单可接的飞机数」的名额里；没有车时这些都不做，方案与没有地面配送时完全相同。
  */
 export function planRound(round: Round, sequence: readonly number[]): PlanItem[] {
   const { ctx, free, orders, fly, ok, available } = round;
@@ -201,21 +212,27 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
     allows: (s, now, drone, order) => drone.id !== undefined && crew.drones.includes(drone.id) && zone.allows(s, now, drone, order),
   };
   const drafts = pooling ? makeDrafts(state) : [];
+  const ground = state.ground === undefined ? null : state.ground;
+  const vehicles = ground === null ? [] : makeVehicleDrafts(ground);
 
   const selected = new Uint8Array(nw);
   let picked = 0;
-  for (const k of sequence) {
-    if (picked >= available) break;
-    if (ctx.flyTime[k] !== Infinity) {
-      selected[k] = 1;
-      picked++;
+  // 有地面配送车时，名额在逐张订单做决定时现数：给了车的订单不占名额
+  if (ground === null) {
+    for (const k of sequence) {
+      if (picked >= available) break;
+      if (ctx.flyTime[k] !== Infinity) {
+        selected[k] = 1;
+        picked++;
+      }
     }
   }
 
   const used = new Uint8Array(nf);
   const plan: PlanItem[] = [];
   for (const k of sequence) {
-    if (!pooling && !selected[k]) continue;
+    if (ground !== null) selected[k] = picked < available && ctx.flyTime[k] !== Infinity ? 1 : 0;
+    if (!pooling && !selected[k] && ground === null) continue;
     const order = orders[k] as Order;
     let best = -1;
     let bestCrew = false;
@@ -234,6 +251,19 @@ export function planRound(round: Round, sequence: readonly number[]): PlanItem[]
           bestCrew = preferred;
         }
       }
+    }
+    if (ground !== null) {
+      // 无人机这边最早的预计送达：交给选中的空闲飞机，或者插进别的飞机的路线，取更早的
+      const idle = best >= 0 ? predictIdle(state, free[best] as Drone, order, now) : Infinity;
+      const insertion = pooling ? bestInsertion(state, drafts, order, now, pool, bestCrew ? crewZone : zone) : null;
+      const droneArrival = insertion !== null && insertion.arrival < idle ? insertion.arrival : idle;
+      const ride = chooseRide(state, ground, vehicles, order, now, pool, droneArrival);
+      if (ride !== null) {
+        plan.push({ k, vehicle: ride.vehicle, route: ride.route });
+        draftRide(vehicles, ride);
+        continue;
+      }
+      if (selected[k]) picked++;
     }
     if (pooling) {
       const bound = best >= 0 ? predictIdle(state, free[best] as Drone, order, now) : Infinity;
@@ -293,7 +323,7 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
   const result: DispatchResult = { dispatched: [], early: [] };
   if (state.pending.length === 0) return result;
   if (state.campaign !== null && dispatchable(state).length === 0) return result;
-  if (!canPool(state) && !state.drones.some(isAvailable)) return result;
+  if (state.ground === undefined && !canPool(state) && !state.drones.some(isAvailable)) return result;
 
   const round = buildRound(state);
   const { ctx, free, orders } = round;
@@ -317,6 +347,11 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
   const crew = activeDistrictActivityCrew(state);
   for (const item of plan) {
     const order = orderById(state, ctx.pendingIds[item.k] as number) as Order;
+    if ('vehicle' in item) {
+      assignToVehicle(state, item.vehicle, order, item.route);
+      result.dispatched.push(order.id);
+      continue;
+    }
     const drone = 'route' in item ? state.drones[item.droneId] as Drone : free[item.drone] as Drone;
     if (support?.drones.includes(drone.id)) order.weekSupport = true;
     if (crew?.drones.includes(drone.id) && order.districtActivity === crew.district) order.districtActivityCrew = true;

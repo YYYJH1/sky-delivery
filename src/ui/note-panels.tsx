@@ -1,17 +1,17 @@
 // 片区纸条、便签、结局的提示、地图上的开通价签。
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 import { Fragment } from 'preact';
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { starsText } from './note.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, dayEndOpen, districtAnchors, endingOpen, guideOpen, mapFocus, menuOpen, officeRoofPreview, summaryPhase, tutorialView, windowView } from './state.ts';
+import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, creditsOpen, dayEndOpen, districtAnchors, endingOpen, guideOpen, mapFocus, menuOpen, officeRoofPreview, summaryPhase, tutorialView, windowView } from './state.ts';
 import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
-import { openDistrictLabel } from './tags.ts';
+import { campusGroupText, openDistrictLabel } from './tags.ts';
 import { placeTip, tipSpot, tipTarget, tipTilt, tipWidth } from './tip-anchor.ts';
 import type { TipSpot } from './tip-anchor.ts';
 import { endingLines } from './tips.ts';
@@ -279,7 +279,15 @@ function TipSticky({ id, text, coach = false }: { id: string; text: string; coac
 
 // ---- 屏幕中间偏上：结局 ----
 export function EndingNote({ d }: { d: UiData }) {
-  if (!endingOpen.value || d.ending === null) return null;
+  const credits = creditsOpen.value;
+  const creditsButton = useRef<HTMLButtonElement>(null);
+  const creditsWasOpen = useRef(false);
+  // 制作人员页开着时纸条让出位置，页关上之后纸条回来，焦点回到「制作人员」按钮
+  useLayoutEffect(() => {
+    if (!credits && creditsWasOpen.current) creditsButton.current?.focus();
+    creditsWasOpen.current = credits;
+  }, [credits]);
+  if (!endingOpen.value || d.ending === null || credits) return null;
   const isOriginal = cityTravel.value.current === 'original';
   return (
     <div class="corner mc">
@@ -311,7 +319,11 @@ export function EndingNote({ d }: { d: UiData }) {
           }}>
             {STR.city.travelWater}
           </button>
-        ) : null}
+        ) : null}{' '}
+        <button type="button" class="business-action" data-part="ending-credits" ref={creditsButton} onClick={(event) => {
+          event.stopPropagation();
+          actions.openCredits();
+        }}>{STR.shell.ending.credits}</button>
       </Sheet>
     </div>
   );
@@ -328,6 +340,43 @@ function OpenTag({ tag, style }: { tag: OpenDistrictTag; style: Record<string, s
         <TagText text={openDistrictLabel(district, price, cityTravel.value.current)} />
       </span>
     </Sheet>
+  );
+}
+
+/**
+ * 大学城能连起降点和无人机一起配齐时的开通价签：主按钮是「开通并配齐」，余额不够时不能点，旁边写还差多少。
+ * 次要按钮「只开通」字小一号，余额够开通费就能点。下面一行说「配齐」指什么，价格只写在主按钮上。
+ */
+function CampusOpenTag({ tag, style }: { tag: OpenDistrictTag; style: Record<string, string> }) {
+  const { district, price, dim, bundle } = tag;
+  if (bundle === undefined) return null;
+  const short = bundle.shortfall > 0;
+  const words = campusGroupText(bundle, price);
+  return (
+    <div class="open-tag-group" data-part={`open-group-${district}`} style={style}>
+      <div class="open-tag-row">
+        <Sheet kind="tag" seed={25 + district} class={short ? 'tag dim' : 'tag'} part={`open-tag-${district}`}
+          button disabled={short} onClick={() => actions.clickOpenDistrict(district, true)}>
+          <span class="tag-text">
+            <TagText text={words.open} />
+          </span>
+        </Sheet>
+        {words.shortfall === null ? null : (
+          <Sheet kind="strip" seed={57} class="block paper campus-startup-gap" part="campus-startup-gap">
+            {words.shortfall}
+          </Sheet>
+        )}
+      </div>
+      <Sheet kind="tag" seed={31 + district} class={dim ? 'tag open-tag-sub dim' : 'tag open-tag-sub'} part={`open-tag-${district}-only`}
+        button onClick={() => actions.clickOpenDistrict(district)}>
+        <span class="tag-text">
+          <TagText text={words.openOnly} />
+        </span>
+      </Sheet>
+      <Sheet kind="strip" seed={52} class="block paper campus-startup-budget" part="campus-startup-budget">
+        {words.note}
+      </Sheet>
+    </div>
   );
 }
 
@@ -367,7 +416,7 @@ export function OpenTags({ d }: { d: UiData }) {
         const officeStyle = { left: style.left, top: `${at.y + at.h / 2 + 28 * view.scale}px`, transform: `translateX(-50%) scale(${view.scale})` };
         return (
           <Fragment key={tag.district}>
-            <OpenTag tag={tag} style={style} />
+            {tag.bundle === undefined ? <OpenTag tag={tag} style={style} /> : <CampusOpenTag tag={tag} style={style} />}
             <OfficePreparation tag={tag} style={officeStyle} />
             {tag.southMarketBudget === undefined ? null : (
               <Sheet kind="strip" seed={55} class="block paper office-preparation south-market-preview" part="south-market-preview" style={officeStyle}>
@@ -379,11 +428,6 @@ export function OpenTags({ d }: { d: UiData }) {
               <Sheet kind="strip" seed={59} class="block paper office-preparation south-market-preview" part="east-station-preview" style={officeStyle}>
                 <div>{STR.eastStation.preview}</div>
                 <strong data-part="east-station-startup-budget">{fmt(STR.southMarket.budget, { price: tag.eastStationBudget })}</strong>
-              </Sheet>
-            )}
-            {tag.startupBudget === undefined ? null : (
-              <Sheet kind="strip" seed={52} class="block paper campus-startup-budget" part="campus-startup-budget" style={style}>
-                {fmt(STR.hud.price.campusStartupBudget, { price: tag.startupBudget })}
               </Sheet>
             )}
           </Fragment>

@@ -159,6 +159,10 @@ function hashOrder(h: Hasher, o: Order): void {
     h.num(o.districtActivity);
   }
   if (o.districtActivityCrew === true) h.str('districtActivityCrew');
+  if (o.vehicle !== undefined) {
+    h.str('vehicle');
+    h.num(o.vehicle);
+  }
   h.num(o.id);
   h.num(o.line);
   h.num(o.tOrder);
@@ -281,6 +285,8 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   if (c.operatingWeek !== undefined) h.value(c.operatingWeek);
   if (c.southMarketFair !== undefined) h.value(c.southMarketFair);
   if (c.districtActivity !== undefined) h.value(c.districtActivity);
+  // 存档格式 8 加的字段：最近几场活动的记录。没有记录时不写，没有活动的局面哈希与加这一项之前相同
+  if (c.districtActivityLog !== undefined && c.districtActivityLog.length > 0) h.value(c.districtActivityLog);
 }
 
 /** 整个模拟状态的哈希，16 位十六进制。静态地图只用创建时算好的摘要。 */
@@ -320,5 +326,10 @@ export function hashState(state: SimState): string {
   h.str(state.returnRule);
   h.bool(state.campaign !== null);
   if (state.campaign !== null) hashCampaign(h, state.campaign);
+  // 地面配送：路网、地面站和车整个按 value 写入。没有这个字段，或者里面一辆车也没有（路网和站此时不起作用）时，什么也不写
+  if (state.ground !== undefined && state.ground.vehicles.length > 0) {
+    h.str('ground');
+    h.value(state.ground);
+  }
   return h.digest();
 }

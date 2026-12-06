@@ -5,9 +5,12 @@ import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER
 import { createRng, nextInt, nextRange } from '../rng.ts';
 import { addOrder, orderById } from '../systems/orders.ts';
 import { dayOf } from '../systems/schedule.ts';
-import type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, SimState } from '../types.ts';
+import type { DistrictActivity, DistrictActivityBatch, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityRecord, Order, PeakRecord, SimState } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
 import { resultStep } from './rating.ts';
+
+/** 活动记录留最近这么多场，满了丢最早的一场。 */
+export const DISTRICT_ACTIVITY_LOG_LIMIT = 7;
 
 export const DISTRICT_ACTIVITIES = {
   0: { id: 'oldBreakfast', tick: 100, count: 6, required: 5, reward: 90, modes: ['singleShop', 'twoShops'] },
@@ -133,6 +136,49 @@ export function districtActivityArrivals(state: SimState): void {
   }
 }
 
+/** 订单是不是在承诺时间内送到的。 */
+function deliveredOnTime(order: Order): boolean {
+  return order.tDeliver >= 0 && order.tDeliver - order.tOrder <= orderPromiseSteps(order);
+}
+
+/**
+ * 把一场活动的订单按每一批出餐算成绩：同一刻从同一家店发出的订单是一批，按出餐时刻排。
+ * 超时送达、退单和还没有结果的订单都不算准时。
+ */
+export function scoreActivityBatches(orders: readonly Order[]): DistrictActivityBatch[] {
+  const groups = new Map<string, { tick: number; shop: number; onTime: number; total: number }>();
+  for (const order of orders) {
+    const key = `${order.tOrder}:${order.merchant}`;
+    const group = groups.get(key) ?? { tick: order.tOrder, shop: order.merchant, onTime: 0, total: 0 };
+    group.total += 1;
+    group.onTime += Number(deliveredOnTime(order));
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => a.tick - b.tick).map(({ shop, onTime, total }) => ({ shop, onTime, total }));
+}
+
+/** 记录里的相邻片区：林晓抽调了无人机时取出机站所在的片区，没有抽调时取活动所在的片区。 */
+export function districtActivityPeakDistrict(state: SimState, activity: Pick<DistrictActivity, 'district' | 'crew'>): number {
+  const roof = activity.crew === null ? undefined : state.campaign?.stations[activity.crew.station]?.roof;
+  const home = roof === undefined ? undefined : mapForCity(state.config.city).roofs[roof]?.district;
+  return home ?? activity.district;
+}
+
+/** 最近几场已结算的活动，按结算的先后。旧存档和还没有结算过活动的局面没有记录，返回空数组。 */
+export function districtActivityRecords(state: SimState): readonly DistrictActivityRecord[] {
+  return state.campaign?.districtActivityLog ?? [];
+}
+
+/**
+ * 给第 day 天的活动记录补上相邻片区晚高峰的准时率，取自这一天晚高峰的小结（evening 为它的记录）。
+ * 记录在活动结算时写入，那时晚高峰还没有结束，所以在日结时补。
+ */
+export function recordDistrictActivityPeaks(state: SimState, day: number, evening: PeakRecord | null): void {
+  for (const record of state.campaign?.districtActivityLog ?? []) {
+    if (record.day === day) record.peakPct = evening?.districts.find((row) => row.district === record.peakDistrict)?.pct ?? null;
+  }
+}
+
 export function settleDistrictActivity(state: SimState): void {
   const campaign = state.campaign;
   const activity = campaign?.districtActivity;
@@ -141,12 +187,17 @@ export function settleDistrictActivity(state: SimState): void {
   if (activity.orderIds.length !== count) return;
   let onTime = 0;
   let crewOnTime = 0;
+  let cancelled = 0;
   let resolved = 0;
+  const orders: Order[] = [];
   for (const id of activity.orderIds) {
     const order = orderById(state, id);
-    if (order?.districtActivity !== activity.district || resultStep(order) < 0) continue;
+    if (order?.districtActivity !== activity.district) continue;
+    orders.push(order);
+    if (resultStep(order) < 0) continue;
     resolved += 1;
-    if (order.tDeliver < 0 || order.tDeliver - order.tOrder > orderPromiseSteps(order)) continue;
+    if (order.tDeliver < 0) cancelled += 1;
+    if (!deliveredOnTime(order)) continue;
     onTime += 1;
     if (order.districtActivityCrew === true) crewOnTime += 1;
   }
@@ -158,4 +209,19 @@ export function settleDistrictActivity(state: SimState): void {
     while (campaign.income.length <= activity.day) campaign.income.push(0);
     campaign.income[activity.day] = campaign.income[activity.day]! + bonus;
   }
+  // 结算时先写记录，新预约会覆盖 campaign.districtActivity。到了结算时刻还没有结果的订单也已经超过承诺时间，算超时
+  const log = campaign.districtActivityLog ??= [];
+  log.push({
+    day: activity.day,
+    district: activity.district,
+    mode: activity.mode,
+    crew: activity.crew === null ? null : { station: activity.crew.station, count: activity.crew.drones.length },
+    onTime,
+    late: count - onTime - cancelled,
+    cancelled,
+    batches: scoreActivityBatches(orders),
+    peakDistrict: districtActivityPeakDistrict(state, activity),
+    peakPct: null,
+  });
+  if (log.length > DISTRICT_ACTIVITY_LOG_LIMIT) log.splice(0, log.length - DISTRICT_ACTIVITY_LOG_LIMIT);
 }

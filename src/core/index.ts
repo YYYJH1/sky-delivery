@@ -25,6 +25,7 @@ export type {
   DispatchContext,
   DispatchPreview,
   DispatchResult,
+  GroundAssignment,
   Insertion,
   PlanItem,
   PoolRule,
@@ -32,6 +33,16 @@ export type {
   SelectRule,
   ZoneRule,
 } from './dispatch/index.ts';
+// ---- 地面配送：路网、地面站和车，以及订单原因 ----
+export {
+  GROUND_CAPACITY, GROUND_SPEED_RATIO, GROUND_STEP_DIST, ROAD_MODES, VehicleState,
+  attachGround, createRoadNetwork, edgeLength, isGroundDispatchMode, legSteps, nodeOfBuilding, nodeOfShop, orderReason, pathLength, predictVehicleRoute,
+  roadDistance, setGroundDispatchMode, shortestPath, touchesRestrictedArea, vehiclePoint,
+} from './ground/index.ts';
+export type {
+  GroundDispatchMode, GroundSpec, GroundState, GroundStation, GroundVehicle, OrderReason, RoadEdge, RoadEdgeSpec, RoadMode, RoadNetwork,
+  RoadNetworkSpec, RoadNode, RoadNodeSpec, RoadPath, VehicleForecast,
+} from './ground/index.ts';
 export { dayOf, peakAt, peakInProgress, peakStartingAt, peakWindow, summaryStep } from './systems/schedule.ts';
 export type { PeakName } from './systems/schedule.ts';
 export { averageMetrics, dayMetrics, meanFromDay2, peakSummary, stationStats, windowStats } from './metrics.ts';
@@ -66,7 +77,7 @@ export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSc
 export type { BusinessSchedule } from './campaign/business.ts';
 export { SOUTH_MARKET_FAIR, southMarketFairNextDay, southMarketFairOffer } from './campaign/south-market-fair.ts';
 export type { SouthMarketFair, SouthMarketFairSlot } from './types.ts';
-export { DISTRICT_ACTIVITIES, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew } from './campaign/district-activities.ts';
+export { DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
 export { EAST_STATION_OPEN_PRICE, EAST_STATION_REVEAL_STAR, EAST_STATION_STATION_BASE } from './campaign/east-station.ts';
 export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
 export { buildCampaignWorld, eastStationCanReveal, eastStationShown, expandEastStation, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';

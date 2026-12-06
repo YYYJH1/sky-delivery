@@ -96,6 +96,23 @@ function Crew({ week }: { week: Week }) {
   );
 }
 
+function WeekActivities({ activities }: { activities: Week['activities'] }) {
+  const { offer } = activities;
+  return (
+    <section class="week-section" data-part="week-activities" aria-labelledby="week-activities-heading">
+      <h3 id="week-activities-heading">{activities.title}</h3>
+      {activities.rows.length === 0 ? <p data-part="week-activities-empty">{activities.empty}</p> : (
+        <ul class="week-activity-list">
+          {activities.rows.map((row) => <li key={row.day} data-part={`week-activity-${row.day}`} data-settled={String(row.settled)}>{row.text}</li>)}
+        </ul>
+      )}
+      {offer === null ? null : (
+        <button type="button" class="business-action week-activity-book" data-part="week-activity-book" onClick={() => actions.openDistrictActivities(offer.district)}>{offer.label}</button>
+      )}
+    </section>
+  );
+}
+
 function score(onTime: number, total: number): string {
   return total === 0 ? TEXT.empty : fmt(TEXT.score, { onTime, total });
 }
@@ -146,6 +163,7 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
           onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek' })}>{view.startToday ? (week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}</button> : null}
         {week === null ? null : <>
           {week.complete ? null : <Crew week={week} />}
+          <WeekActivities activities={week.activities} />
           <WeekRoster week={week} />
         </>}
       </div>

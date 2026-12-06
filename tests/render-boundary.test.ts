@@ -76,7 +76,7 @@ function importedFromCore(file: string): string[] {
 describe('源文件都在', () => {
   it('src/render 的主要文件', () => {
     const render = RENDER_FILES.map((f) => relative(RENDER, f));
-    for (const f of ['city.ts', 'streets.ts', 'river.ts', 'geometry.ts', 'camera.ts', 'daynight.ts', 'districts.ts', 'scene.ts', 'layout.ts', 'look.ts', 'rng.ts', 'map-spec.ts', 'bake.ts', 'textures.ts', 'quads.ts', 'static-layers.ts', 'map-renderer.ts', 'draw/objects.ts', 'draw/props.ts']) {
+    for (const f of ['city.ts', 'streets.ts', 'river.ts', 'geometry.ts', 'camera.ts', 'daynight.ts', 'districts.ts', 'scene.ts', 'walk.ts', 'layout.ts', 'look.ts', 'rng.ts', 'map-spec.ts', 'ground.ts', 'bake.ts', 'textures.ts', 'quads.ts', 'static-layers.ts', 'map-renderer.ts', 'draw/objects.ts', 'draw/props.ts', 'draw/ground.ts']) {
       expect(render).toContain(f);
     }
   });
@@ -115,7 +115,7 @@ describe('引用关系', () => {
   });
 
   it('界面层引用渲染模块时只引用 .ts 的文件，不引用烘焙、纹理这些画布细节', () => {
-    const allowed = ['camera.ts', 'daynight.ts', 'districts.ts', 'geometry.ts', 'look.ts', 'map-renderer.ts', 'map-spec.ts', 'scene.ts', 'city.ts', 'city-types.ts'];
+    const allowed = ['camera.ts', 'daynight.ts', 'districts.ts', 'geometry.ts', 'ground.ts', 'look.ts', 'map-renderer.ts', 'map-spec.ts', 'scene.ts', 'city.ts', 'city-types.ts'];
     const bad: string[] = [];
     for (const file of listFiles(join(SRC, 'ui'), isCode)) {
       for (const spec of importsOf(file)) {

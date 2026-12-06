@@ -1,5 +1,5 @@
 export { buildRound, canPool, dispatchRound, dispatchable, planRound, roundSequence } from './run.ts';
-export type { Assignment, DispatchResult, Insertion, PlanItem, Round } from './run.ts';
+export type { Assignment, DispatchResult, GroundAssignment, Insertion, PlanItem, Round } from './run.ts';
 export { recordEarlyDispatches } from './early.ts';
 export { previewDispatch } from './ranking.ts';
 export type { DispatchPreview } from './ranking.ts';

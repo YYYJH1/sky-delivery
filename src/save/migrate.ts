@@ -258,6 +258,14 @@ function migrateV5ToV6(data: SaveData): SaveData {
   return data;
 }
 
+/**
+ * 版本 7 到版本 8。经营模式多了片区活动的记录 districtActivityLog。它是可选的字段，缺省就是还没有记录，
+ * 旧存档读入时记录从空开始，所以这一步不补任何字段，已有的值一个不改。旧存档里已经结算的那一场活动仍在 campaign.districtActivity 里，不补进记录。
+ */
+function migrateV7ToV8(data: SaveData): SaveData {
+  return data;
+}
+
 /** 正式的迁移表。键是迁移前的版本号，表里的 [n] 把版本 n 迁到 n+1。 */
 export const MIGRATIONS: MigrationTable = {
   1: migrateV1ToV2,
@@ -266,6 +274,7 @@ export const MIGRATIONS: MigrationTable = {
   4: migrateV4ToV5,
   5: migrateV5ToV6,
   6: (data) => data,
+  7: migrateV7ToV8,
 };
 
 export type MigrateResult = { ok: true; data: SaveData } | { ok: false; message: string };

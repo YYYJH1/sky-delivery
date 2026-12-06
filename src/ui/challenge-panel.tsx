@@ -2,19 +2,35 @@
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
+import { stretchEachText, stretchLineShared } from './challenge-mode.ts';
+import { EAST_TRAINS_FOCUS, eastTrainsChoices, eastTrainsPlanLines, listedLine } from './challenge-east-trains.ts';
+import type { EastTrainsChoice, EastTrainsPlan } from './challenge-east-trains.ts';
+import { PLAZA_GROUND_FOCUS, plazaGroundChoices, plazaGroundPlanLines, plazaGroundReasonLine } from './challenge-plaza-ground.ts';
+import type { PlazaGroundChoice, PlazaGroundPlan, PlazaGroundReasons, PlazaGroundView } from './challenge-plaza-ground.ts';
+import { TWIN_FERRIES_FOCUS, twinFerriesLayoutLine, twinFerriesPickupLines, twinFerriesPrepLines } from './challenge-twin-ferries.ts';
+import type { TwinFerriesView } from './challenge-twin-ferries.ts';
 import { clockText } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
 import type { ChallengeAirspace } from './state.ts';
 
 const TEXT = STR.challenge;
 const PEAKS = ['noon', 'evening'] as const;
-const FOCUS_DISTRICTS = {
+/** 开班前地图视角的按钮对准哪几个片区。 */
+const FOCUS_DISTRICTS: Readonly<Record<keyof typeof TEXT.stages, readonly number[]>> = {
+  'first-shift': [],
   'double-peak': [1, 2],
   'water-market': [1],
   'rain-shift': [2],
   'meal-rush': [1],
   'plaza-relay': [],
-} as const;
+  'east-trains': EAST_TRAINS_FOCUS,
+  'twin-ferries': TWIN_FERRIES_FOCUS,
+  'plaza-ground': PLAZA_GROUND_FOCUS,
+};
+/** 不在六关顺序里的几关：通过之后没有下一关，也不写调度挑战六关全部通过。 */
+const SIDE_STAGES: readonly (keyof typeof TEXT.stages)[] = ['first-shift', 'twin-ferries', 'plaza-ground'];
+/** 题面在水乡的几关，片区的名字按水乡写。 */
+const WATER_TOWN_STAGES: readonly (keyof typeof TEXT.stages)[] = ['water-market', 'twin-ferries'];
 const RAIN_EFFECT = fmt(TEXT.rainEffect, {
   orders: Math.round(100 * (BUSINESS_EXPANSION_V1.rainOrders - 1)),
   speed: Math.round(100 * (1 - BUSINESS_EXPANSION_V1.rainSpeed)),
@@ -23,6 +39,8 @@ const RAIN_EFFECT = fmt(TEXT.rainEffect, {
 interface ChallengeGoalView {
   readonly key: keyof typeof TEXT.goals;
   readonly target: number;
+  /** 这个目标自己的进阶线，没有时用整关的。 */
+  readonly stretchTarget?: number;
   readonly orderSpan: { readonly start: number; readonly end: number };
   readonly missedCluster: {
     readonly district: number;
@@ -67,7 +85,23 @@ export interface ChallengePanelView {
   readonly triggeredAt: number | null;
   readonly mealBatches: readonly MealBatchView[] | null;
   readonly mealOrdinaryPending?: number | null;
+  /** 老街首班值班纸条和结算纸条上只读的一行「调度策略　{卡名}」。别的挑战为 null，不写这一行。 */
+  readonly dispatchLine: string | null;
+  /** 这一班是第一次通过：结算纸条多一行，说解锁了屋顶装饰信号旗。没给按不是第一次通过处理。 */
+  readonly firstClear?: boolean;
   readonly airspace: ChallengeAirspace | null;
+  /** 东站两班车开班前选的做法。别的挑战为 null。 */
+  readonly eastTrains: { readonly plan: EastTrainsPlan } | null;
+  /** 东站两班车另列的一项成绩，不计入通关。别的挑战为 null。 */
+  readonly listed: { readonly rate: number | null } | null;
+  /** 双渡口开班前建好的站：站位、每处站的屋顶和飞机、还能配几架。别的挑战为 null。 */
+  readonly twinFerries: TwinFerriesView | null;
+  /** 双渡口开班前建站的入口：现在允许的屋顶里最低的价格，以及余额够不够。没有能建的屋顶，或者不是双渡口时为 null。 */
+  readonly twinBuild?: { readonly price: number; readonly dim: boolean } | null;
+  /** 广场地面配送开班前选的派单方式和补机，以及补机的价格。别的挑战为 null。 */
+  readonly plazaGround: PlazaGroundView | null;
+  /** 广场地面配送开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。没给按 null 处理。 */
+  readonly plazaReasons?: PlazaGroundReasons | null;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
 }
@@ -80,6 +114,12 @@ export interface ChallengePanelProps {
   readonly onOpenDispatcher?: () => void;
   readonly onOpenUpgrades?: () => void;
   readonly onPrioritizeMealBatch?: (batchNumber: MealBatchNumber) => void;
+  /** 东站两班车开班前改选择：东站留机、向南岸借几架、接哪一班。 */
+  readonly onEastPlan?: (change: Partial<EastTrainsPlan>) => void;
+  /** 双渡口开班前进入选屋顶建站。 */
+  readonly onBuildStation?: () => void;
+  /** 广场地面配送开班前改选择：派单方式，是否给写字楼站补一架无人机。 */
+  readonly onPlazaPlan?: (change: Partial<PlazaGroundPlan>) => void;
   readonly focusedDistrict?: number | null;
   readonly onFocusDistrict?: (district: number | null) => void;
   readonly airspaceFocused?: boolean;
@@ -130,6 +170,12 @@ function ChallengeGoals({ view }: { readonly view: ChallengePanelView }) {
   );
 }
 
+/** 老街首班开班后调度台收起，纸条上留一行只读的文字，写现在用的是哪张调度策略的卡。 */
+function DispatchCard({ view }: { readonly view: ChallengePanelView }) {
+  if (view.dispatchLine === null) return null;
+  return <div class="challenge-dispatch-card" data-part="challenge-dispatch-card">{view.dispatchLine}</div>;
+}
+
 function RainTrigger({ view }: { readonly view: ChallengePanelView }) {
   if (view.id !== 'rain-shift') return null;
   if (view.triggeredAt === null) {
@@ -156,6 +202,102 @@ function AirspaceNotice({ view, airspaceFocused, onFocusAirspace }: Pick<Challen
       )}
     </div>
   );
+}
+
+/** 东站两班车开班后选择收起，纸条上写出所选的做法：东站留机，向南岸借了几架、接哪一班。什么都没选时不写。 */
+function EastTrainsPlanLines({ view }: { readonly view: ChallengePanelView }) {
+  const lines = view.eastTrains === null ? [] : eastTrainsPlanLines(view.eastTrains.plan);
+  if (lines.length === 0) return null;
+  return (
+    <div class="challenge-plan-lines" data-part="challenge-east-lines">
+      {lines.map(({ key, text }) => <div key={key} data-part={`challenge-east-line-${key}`}>{text}</div>)}
+    </div>
+  );
+}
+
+/** 东站两班车开班前的选择，每组是一排可以按下的小按钮。补机用价签，不在这里。 */
+function EastTrainsPlanChoices({ view, onChange }: { readonly view: ChallengePanelView; readonly onChange?: ChallengePanelProps['onEastPlan'] }) {
+  if (view.eastTrains === null || onChange === undefined) return null;
+  const { staging, loan, trains } = eastTrainsChoices(view.eastTrains.plan);
+  const button = (choice: EastTrainsChoice) => (
+    <button type="button" key={choice.key} class="business-action" data-part={`challenge-east-${choice.key}`} aria-pressed={choice.pressed}
+      onClick={() => onChange(choice.change)}>{choice.text}</button>
+  );
+  return (
+    <div class="challenge-east-plan" data-part="challenge-east-plan">
+      <div class="challenge-option-row">{button(staging)}</div>
+      <div role="group" aria-labelledby="challenge-east-loan-title">
+        <div class="challenge-option-label" id="challenge-east-loan-title">{TEXT.eastTrains.loan}</div>
+        <div class="challenge-option-row" data-part="challenge-east-loan">{loan.map(button)}</div>
+        {trains === null ? null : <div class="challenge-option-row" data-part="challenge-east-trains">{trains.map(button)}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 广场地面配送开班后选择收起，纸条上写出所选的做法：「派单方式」一行写派单方式，选了补机再写一句。
+ * 值班纸条上再加一行数订单原因：还没送达也没取消的订单里，地面配送、等待解禁、绕飞中各有几单，没有的不写，都没有时整行不写。
+ */
+function PlazaGroundPlanLines({ view }: { readonly view: ChallengePanelView }) {
+  if (view.plazaGround === null) return null;
+  const reasons = view.phase === 'running' && view.plazaReasons != null ? plazaGroundReasonLine(view.plazaReasons) : null;
+  return (
+    <div class="challenge-plan-lines" data-part="challenge-plaza-lines">
+      {plazaGroundPlanLines(view.plazaGround.plan).map(({ key, text }) => <div key={key} data-part={`challenge-plaza-line-${key}`}>{text}</div>)}
+      {reasons === null ? null : <div class="challenge-reasons" data-part="challenge-plaza-reasons">{reasons}</div>}
+    </div>
+  );
+}
+
+/** 广场地面配送开班前的选择：派单方式二选一，按下的那个反白。补一架无人机是一个开关，按钮上写价格。 */
+function PlazaGroundPlanChoices({ view, onChange }: { readonly view: ChallengePanelView; readonly onChange?: ChallengePanelProps['onPlazaPlan'] }) {
+  if (view.plazaGround === null || onChange === undefined) return null;
+  const { modes, extraDrone } = plazaGroundChoices(view.plazaGround);
+  const button = (choice: PlazaGroundChoice) => (
+    <button type="button" key={choice.key} class="business-action" data-part={`challenge-plaza-${choice.key}`} aria-pressed={choice.pressed}
+      onClick={() => onChange(choice.change)}>{choice.text}</button>
+  );
+  return (
+    <div class="challenge-ground-plan" data-part="challenge-plaza-plan">
+      <div class="challenge-option-row" data-part="challenge-plaza-modes">{modes.map(button)}</div>
+      <div class="challenge-option-row" data-part="challenge-plaza-extra">{button(extraDrone)}</div>
+    </div>
+  );
+}
+
+/** 双渡口开班纸条上的两行取餐点：西岸和东岸各一家店。 */
+function TwinFerriesPickups({ view }: { readonly view: ChallengePanelView }) {
+  if (view.twinFerries === null) return null;
+  return (
+    <div class="challenge-twin-pickups" data-part="challenge-twin-pickups">
+      {twinFerriesPickupLines().map(({ key, text }) => <div key={key} data-part={`challenge-twin-pickup-${key}`}>{text}</div>)}
+    </div>
+  );
+}
+
+/** 双渡口开班前：现在的站位、还能配几架，大屋顶加一岸时另写合计上限，下面是建站的入口。建站以后价签和站点小卡补停机位和飞机。 */
+function TwinFerriesSetup({ view, onBuildStation }: { readonly view: ChallengePanelView; readonly onBuildStation?: ChallengePanelProps['onBuildStation'] }) {
+  if (view.twinFerries === null) return null;
+  const build = view.twinBuild ?? null;
+  return (
+    <div class="challenge-twin-setup" data-part="challenge-twin-setup">
+      {twinFerriesPrepLines(view.twinFerries).map(({ key, text }) => <div key={key} data-part={`challenge-twin-${key}`}>{text}</div>)}
+      {onBuildStation === undefined || build === null ? null : (
+        <div class="challenge-actions">
+          <button type="button" class={build.dim ? 'business-action dim' : 'business-action'} data-part="challenge-build-station" onClick={onBuildStation}>
+            {fmt(STR.hud.price.buildStation, { price: build.price })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 双渡口开班后站位那一行收成只读的文字，值班纸条和结算纸条上写出来。 */
+function TwinFerriesLayoutLine({ view }: { readonly view: ChallengePanelView }) {
+  if (view.twinFerries === null) return null;
+  return <div class="challenge-plan-lines" data-part="challenge-twin-kind">{twinFerriesLayoutLine(view.twinFerries.kind)}</div>;
 }
 
 function MealBatches({ view, onPrioritize }: {
@@ -196,27 +338,28 @@ function MealBatches({ view, onPrioritize }: {
 function ChallengeMapFocus({ view, focusedDistrict, onFocusDistrict }: Pick<ChallengePanelProps, 'view' | 'focusedDistrict' | 'onFocusDistrict'>) {
   const districts = FOCUS_DISTRICTS[view.id];
   if (onFocusDistrict === undefined || districts.length === 0) return null;
-  const city = view.id === 'water-market' ? 'waterTown' : 'original';
+  const city = WATER_TOWN_STAGES.includes(view.id) ? 'waterTown' : 'original';
   return (
     <div class="challenge-focus-controls business-tabs" role="group" aria-label={TEXT.mapView} data-part="challenge-focus-controls">
       <button type="button" class="business-action" data-part="challenge-district-overview" aria-pressed={focusedDistrict == null}
         onClick={() => onFocusDistrict(null)}>{TEXT.mapOverview}</button>
       {districts.map((district) => (
         <button type="button" key={district} class="business-action" data-part={`challenge-district-${district}`}
-          aria-pressed={focusedDistrict === district} onClick={() => onFocusDistrict(district)}>{districtName(district, city)}</button>
+          aria-pressed={focusedDistrict === district} onClick={() => onFocusDistrict(district)}>{districtName(district as DistrictIndex, city)}</button>
       ))}
     </div>
   );
 }
 
 function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace,
-  onOpenOfficeStation, focusedDistrict, onFocusDistrict }: ChallengePanelProps) {
+  onOpenOfficeStation, focusedDistrict, onFocusDistrict, onEastPlan, onBuildStation, onPlazaPlan }: ChallengePanelProps) {
   const stage = TEXT.stages[view.id];
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper" part="challenge-prep" attrs={{ role: 'region', 'aria-labelledby': 'challenge-title' }}>
         <h2 class="challenge-title" id="challenge-title">{stage.title}</h2>
         <p class="challenge-location" data-part="challenge-location">{stage.area}</p>
+        <TwinFerriesPickups view={view} />
         <div>{fmt(TEXT.fleet, { stations: view.stations, drones: view.drones })}</div>
         {view.budget === 0 ? null : (
           <div class="challenge-budget" data-part="challenge-budget">
@@ -232,7 +375,12 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
         <div class="challenge-goals">
           <ChallengeGoals view={view} />
         </div>
-        {view.stretchTarget === null ? null : <div class="challenge-help">{fmt(TEXT.stretchGoal, { target: view.stretchTarget })}</div>}
+        {view.stretchTarget === null ? null : stretchLineShared(view)
+          ? <div class="challenge-help">{fmt(TEXT.stretchGoal, { target: view.stretchTarget })}</div>
+          : <div class="challenge-help" data-part="challenge-stretch-each">{stretchEachText(view)}</div>}
+        <EastTrainsPlanChoices view={view} onChange={onEastPlan} />
+        <PlazaGroundPlanChoices view={view} onChange={onPlazaPlan} />
+        <TwinFerriesSetup view={view} onBuildStation={onBuildStation} />
         {view.id === 'double-peak' ? (
           <div class="challenge-actions">
             {PEAKS.map((peak) => (
@@ -245,6 +393,10 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
         {view.id === 'plaza-relay' ? <div class="challenge-actions">
           <button type="button" class="business-action" data-part="challenge-office-station" onClick={onOpenOfficeStation}>{TEXT.airspace.officeStation}</button>
           <button type="button" class="business-action" data-part="challenge-plan-noon" onClick={() => onPlan('noon')}>{TEXT.airspace.plan}</button>
+        </div> : null}
+        {/* 老街首班没有午晚两套，这个按钮只展开调度台。文字与广场接驳的「打开调度台」是同一条 */}
+        {view.id === 'first-shift' ? <div class="challenge-actions">
+          <button type="button" class="business-action" data-part="challenge-open-board" onClick={() => onPlan('noon')}>{TEXT.airspace.plan}</button>
         </div> : null}
         {view.id === 'water-market' && onBuildPad !== undefined ? (
           <div class="challenge-actions">
@@ -274,6 +426,10 @@ function ChallengeRunning({ view, onPrioritizeMealBatch, airspaceFocused, onFocu
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper challenge-running" part="challenge-running">
+        <DispatchCard view={view} />
+        <EastTrainsPlanLines view={view} />
+        <PlazaGroundPlanLines view={view} />
+        <TwinFerriesLayoutLine view={view} />
         <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         <div aria-live="polite">
           <ChallengeGoals view={view} />
@@ -305,7 +461,7 @@ function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePan
   const cluster = goal.missedCluster;
   let summary: string | null = null;
   if (cluster !== null) {
-    const name = districtName(cluster.district as DistrictIndex, view.id === 'water-market' ? 'waterTown' : 'original');
+    const name = districtName(cluster.district as DistrictIndex, WATER_TOWN_STAGES.includes(view.id) ? 'waterTown' : 'original');
     const district = cluster.side === undefined ? name : fmt(retryHint.side[cluster.side], { district: name });
     const start = clockText(cluster.orderSpan.start);
     const end = clockText(cluster.orderSpan.end);
@@ -323,6 +479,7 @@ function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePan
 function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProps) {
   const canAdvance = view.passed === true && onNext !== undefined;
   const mealChoice = view.mealBatches?.find((batch) => batch.prioritized);
+  const listed = listedLine(view.listed);
   return (
     <div class="corner mc challenge-result-corner">
       <Sheet kind="slip" seed={72} depth={5} class="block slip challenge-paper challenge-result" part="challenge-result"
@@ -330,7 +487,13 @@ function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProp
         <h2 class="challenge-title" id="challenge-title">{TEXT.stages[view.id].title}</h2>
         <div class="challenge-status" data-part="challenge-result-status">{view.passed === true ? TEXT.passed : TEXT.missed}</div>
         {view.stretch === true ? <div class="challenge-status" data-part="challenge-advanced">{TEXT.advanced}</div> : null}
-        {view.passed === true && onNext === undefined ? <div class="challenge-status" data-part="challenge-cleared">{TEXT.allCleared}</div> : null}
+        {view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
+        {view.passed === true && onNext === undefined && !SIDE_STAGES.includes(view.id)
+          ? <div class="challenge-status" data-part="challenge-cleared">{TEXT.allCleared}</div> : null}
+        <DispatchCard view={view} />
+        <EastTrainsPlanLines view={view} />
+        <PlazaGroundPlanLines view={view} />
+        <TwinFerriesLayoutLine view={view} />
         {view.goals.map((goal, index) => {
           const result = goal.result;
           if (result === null) return null;
@@ -355,6 +518,7 @@ function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProp
             {fmt(TEXT.oldStreet, { onTime: view.oldStreet.onTime, total: view.oldStreet.n })}
           </div>
         )}
+        {listed === null ? null : <div class="challenge-score challenge-listed" data-part="challenge-listed">{listed}</div>}
         <RainTrigger view={view} />
         {view.mealBatches === null ? null : (
           <div class="challenge-score" data-part="challenge-meal-choice" data-batch={mealChoice?.batchNumber}>

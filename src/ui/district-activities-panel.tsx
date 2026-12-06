@@ -37,10 +37,30 @@ function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: Dist
   );
 }
 
+function RecentActivities({ recent }: { recent: DistrictActivityCard['recent'] }) {
+  return (
+    <section class="activity-recent" data-part="district-activity-recent" aria-labelledby="district-activity-recent-heading">
+      <h3 id="district-activity-recent-heading">{recent.title}</h3>
+      {recent.rows.length === 0 ? <p data-part="district-activity-recent-empty">{recent.empty}</p> : (
+        <ul>
+          {recent.rows.map((row) => (
+            <li key={row.day} data-part="district-activity-recent-row">
+              <span data-part="district-activity-recent-first">{row.first}</span>
+              <span data-part="district-activity-recent-second">{row.second}</span>
+              {row.batches === null ? null : <span data-part="district-activity-recent-batches">{row.batches}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waiting: string | null }) {
   const { ready } = card;
   return (
     <>
+      {card.feedback === null ? null : <p data-part="east-station-feedback">{card.feedback}</p>}
       {card.plan === null ? null : <p data-part="district-activity-status">{card.plan}</p>}
       {card.nextTrain === null ? null : <p data-part="east-station-next-train">{card.nextTrain}</p>}
       {card.crewPlan === null ? null : <p>{card.crewPlan}</p>}
@@ -65,6 +85,7 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
           <DedicatedCrew key={`${card.district}-${ready.day}`} ready={ready} district={card.district} mode={card.crewMode} />
         ) : card.crewMode === 'trainStaged' ? <p>{STR.eastStation.trainCrewNeeded}</p> : null}
       </>}
+      <RecentActivities recent={card.recent} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 // 常驻界面的部件：小票（高峰进行中下面跟着各片区的结果）、日程纸条（时间轴下面有运力占用带）、速度纸条、价签、改装面板、站点小卡、系统提示、菜单。
+// 标题画面开着时只画标题画面和从它打开的面板（TitleLayer）。
 // 片区纸条、便签、地图上的开通价签、结局在 note-panels.tsx，调度台在 board-panel.tsx，高峰小结和日结在 ticket-panels.tsx，
 // 数据员的「推演」按钮和推演单在 forecast-panel.tsx。
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
@@ -9,7 +10,10 @@ import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strin
 import { BoardPanel } from './board-panel.tsx';
 import { BusinessPanel } from './business-panel.tsx';
 import { ChallengePanel } from './challenge-panel.tsx';
+import { eastTrainsBuyLines, eastTrainsTagStation } from './challenge-east-trains.ts';
+import { twinFerriesTagStation, twinFerriesTags } from './challenge-twin-ferries.ts';
 import { challengeIds } from './challenge-mode.ts';
+import { CreditsPanel } from './credits-panel.tsx';
 import { DistrictActivitiesPanel } from './district-activities-panel.tsx';
 import { DispatcherPanel } from './dispatcher-panel.tsx';
 import type { BuyLine, StationRecent } from './card.ts';
@@ -23,7 +27,10 @@ import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { SavePanel } from './save-panel.tsx';
 import { PEAK_BANDS, TICK_MARKS, clockText, dayFraction } from './schedule.ts';
+import { SettingsPanel } from './settings-panel.tsx';
+import { shiftRecordRows } from './shift-records.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
+import { TitleScreen } from './title-screen.tsx';
 import { TutorialGuide } from './tutorial-panel.tsx';
 import {
   actions,
@@ -35,6 +42,8 @@ import {
   businessOpen,
   cardHeight,
   challengePanel,
+  challengeRecords,
+  creditsOpen,
   dispatcherOpen,
   forecastOptionsVisible,
   forecastReviewAvailable,
@@ -52,7 +61,8 @@ import {
   savePanel,
   serviceOpen,
   selected,
-  soundOn,
+  settingsOpen,
+  titleOpen,
   toast,
   tooltip,
   uiData,
@@ -100,6 +110,7 @@ function ServicePanel({ d }: { d: UiData }) {
   const regulars = useRef<HTMLElement>(null);
   const hasForecast = forecastReviewAvailable.value;
   const forecastOptions = forecastOptionsVisible.value;
+  const shifts = shiftRecordRows(challengeRecords.value);
 
   function jumpTo(event: MouseEvent, section: HTMLElement | null): void {
     event.preventDefault();
@@ -152,6 +163,18 @@ function ServicePanel({ d }: { d: UiData }) {
         <section class="service-list">
           <strong>{STR.service.recent}</strong>
           {view.days.length === 0 ? <div>{STR.service.firstDay}</div> : view.days.map((day) => <div key={day}>{day}</div>)}
+        </section>
+        <section class="service-list" data-part="shift-records">
+          <strong>{STR.service.shiftRecords}</strong>
+          {shifts.length === 0 ? <div data-part="shift-records-empty">{STR.service.shiftRecordsEmpty}</div> : shifts.map((row) => (
+            <div class="service-row" key={row.id} data-part={`shift-record-${row.id}`}>
+              <div>{row.title} <small data-part={`shift-record-${row.id}-date`}>{row.passedOn}</small></div>
+              <div data-part={`shift-record-${row.id}-best`}>
+                {row.best}
+                {row.advanced === null ? null : <span class="shift-advanced" data-part={`shift-record-${row.id}-advanced`}>{row.advanced}</span>}
+              </div>
+            </div>
+          ))}
         </section>
         {d.report === null ? null : (
           <section class="service-list" id="service-weekly-report" data-part="weekly-report" ref={report} tabIndex={-1} aria-labelledby="service-weekly-report-title">
@@ -416,24 +439,30 @@ function Tag(props: { part: string; text: string; seed: number; dim?: boolean; o
   );
 }
 
-/** 挑战中没有选中站点时，两张价签参照编号最小的站。 */
+/** 挑战中没有选中站点时，两张价签参照编号最小的站。东站两班车只有东站和南岸能补机，选中别的站时没有这两张价签。 */
 function targetCard(d: UiData): StationCard | undefined {
   const sel = selected.value;
-  const id = sel ?? d.fallbackStation;
+  const twin = challengePanel.value?.twinFerries ?? null;
+  // 双渡口：选中的站或者唯一新建的站，开局的站不能买
+  if (twin !== null) return d.stations.find((s) => s.id === twinFerriesTagStation(sel, twin));
+  const id = challengePanel.value?.id === 'east-trains' ? eastTrainsTagStation(sel, d.fallbackStation) : sel ?? d.fallbackStation;
   return d.stations.find((s) => s.id === id);
 }
 
 export function PriceTags({ d }: { d: UiData }) {
   if (!d.tagsShown) return null; // 第一次日结之后余额达到内容表里的数才开放，之前整排价签都不出现
   const challenge = challengePanel.value;
-  if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush') return null;
+  if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush' || challenge?.id === 'plaza-ground') return null;
   const buying = challenge === null || challenge.phase === 'setup';
   const fleet = buying && challenge !== null && challenge.id !== 'rain-shift';
-  const upgrading = buying && challenge?.id !== 'water-market';
+  const upgrading = buying && challenge?.id !== 'water-market' && challenge?.id !== 'first-shift' && challenge?.id !== 'east-trains' && challenge?.id !== 'twin-ferries';
   const card = fleet ? targetCard(d) : undefined;
+  // 双渡口开班前的建站价签：还有允许的屋顶才有。停机位和飞机两张价签只列小卡里能买的项
+  const twinTags = card !== undefined && challenge?.twinFerries != null ? twinFerriesTags(card) : null;
+  const twinBuild = challenge?.id === 'twin-ferries' && buying && d.build.candidates.length > 0;
   return (
     <div class="tags" data-part="tags">
-      {challenge === null ? <Tag
+      {challenge === null || twinBuild ? <Tag
         part="tag-build"
         text={fmt(STR.hud.price.buildStation, { price: d.build.tag.price })}
         seed={20}
@@ -451,21 +480,21 @@ export function PriceTags({ d }: { d: UiData }) {
           onClick={() => actions.clickBuild('buildLandingPad')}
         />
       )}
-      {card === undefined ? null : (
+      {card === undefined || (twinTags !== null && twinTags.bay === null) ? null : (
         <Tag
           part="tag-bay"
           text={fmt(STR.hud.price.addBay, { price: card.tags.addBay.price })}
           seed={21}
-          dim={card.tags.addBay.dim}
+          dim={twinTags?.bay?.dim ?? card.tags.addBay.dim}
           onClick={() => actions.clickAddBay()}
         />
       )}
-      {card === undefined ? null : (
+      {card === undefined || (twinTags !== null && twinTags.drone === null) ? null : (
         <Tag
           part="tag-drone"
           text={fmt(STR.hud.price.addDrone, { price: card.tags.addDrone.price })}
           seed={22}
-          dim={card.tags.addDrone.dim}
+          dim={twinTags?.drone?.dim ?? card.tags.addDrone.dim}
           onClick={() => actions.clickAddDrone()}
         />
       )}
@@ -482,7 +511,7 @@ export function PriceTags({ d }: { d: UiData }) {
       {challenge !== null || d.procurement === null ? null : (
         <Tag part="tag-procurement" text={STR.procurement.title} seed={25} on={procurementOpen.value} onClick={() => actions.clickProcurement()} />
       )}
-      {challenge === null || challenge.id === 'water-market' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
+      {challenge === null || challenge.id === 'water-market' || challenge.id === 'twin-ferries' || challenge.id === 'east-trains' || d.dispatcher === null || (!buying && d.dispatcher.periods === null) ? null : (
         <Tag part="tag-dispatcher" text={STR.dispatchPlan.title} seed={35} on={dispatcherOpen.value} onClick={() => actions.clickDispatcher()} />
       )}
       {challenge !== null || d.operatingWeek === null ? null : (
@@ -589,7 +618,7 @@ function UpgradeRow({ item, info }: { item: UpgradeItem; info: ForecastInfo | nu
 export function UpgradePanel({ d }: { d: UiData }) {
   if (!d.tagsShown || !upgradesOpen.value) return null;
   const challenge = challengePanel.value;
-  if (challenge !== null && (challenge.phase !== 'setup' || challenge.id === 'water-market')) return null;
+  if (challenge !== null && (challenge.phase !== 'setup' || challenge.id === 'water-market' || challenge.id === 'twin-ferries' || challenge.id === 'first-shift' || challenge.id === 'east-trains' || challenge.id === 'plaza-ground')) return null;
   const rows = upgradeRows(d, selected.value).filter((item) => challenge === null || item.key === 'gate2'
     || (challenge.id === 'double-peak' && item.key === 'gate3') || (challenge.id === 'rain-shift' && item.key === 'nearbyLanding'));
   const isStationUpgrade = (item: UpgradeItem) => item.key === 'gate2' || item.key === 'gate3' || item.key === 'nearbyLanding';
@@ -688,8 +717,9 @@ function CardRecent({ recent }: { recent: StationRecent }) {
  */
 function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null }) {
   const challenge = challengePanel.value;
-  const lines = card.buy.filter((line) => challenge?.id === 'water-market' ? line.key !== 'gate'
-    : challenge?.id !== 'rain-shift' || line.key === 'gate');
+  const lines = challenge?.id === 'east-trains' ? eastTrainsBuyLines(card.id, card.buy)
+    : card.buy.filter((line) => challenge?.id === 'water-market' || challenge?.id === 'first-shift' ? line.key !== 'gate'
+      : challenge?.id !== 'rain-shift' || line.key === 'gate');
   if (lines.length === 0) return null;
   const click = (line: BuyLine): void => {
     if (line.key === 'bay') actions.clickAddBay();
@@ -747,9 +777,13 @@ function CardView({ card, at, buyShown, info }: { card: StationCard; at: Station
         <details class="card-block" data-part="card-decoration">
           <summary>{STR.cityLife.decoration}</summary>
           {card.decorations.choices.map((choice) => (
-            <button type="button" class="business-action" key={choice.id} data-part={`decorate-${choice.id}`}
-              disabled={choice.locked !== null} title={choice.locked ?? undefined} aria-pressed={choice.id === card.decorations?.selected}
-              onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: choice.id })}>{choice.label}</button>
+            <div class="decoration-choice" key={choice.id}>
+              <button type="button" class="business-action" data-part={`decorate-${choice.id}`}
+                disabled={choice.locked !== null} title={choice.locked ?? undefined} aria-pressed={choice.id === card.decorations?.selected}
+                aria-describedby={choice.locked === null ? undefined : `decorate-${choice.id}-lock`}
+                onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: choice.id })}>{choice.label}</button>
+              {choice.locked === null ? null : <small class="decoration-lock" id={`decorate-${choice.id}-lock`} data-part={`decorate-${choice.id}-lock`}>{choice.locked}</small>}
+            </div>
           ))}
         </details>
       )}
@@ -785,7 +819,7 @@ export function StationCardView({ d }: { d: UiData }) {
   const card = d.stations.find((s) => s.id === sel);
   if (card === undefined) return null;
   // 价签开放之前整排价签都不出现，小卡里的「本站可购买」也一样：开放之前什么都不能买
-  const buyShown = d.tagsShown && (challenge === null || (challenge.id !== 'meal-rush' && challenge.phase === 'setup'));
+  const buyShown = d.tagsShown && (challenge === null || (challenge.id !== 'meal-rush' && challenge.id !== 'plaza-ground' && challenge.phase === 'setup'));
   return <CardView card={card} at={at} buyShown={buyShown} info={d.forecast} />;
 }
 
@@ -855,8 +889,11 @@ export function Menu({ d }: { d: UiData }) {
   const guideButton = useRef<HTMLButtonElement>(null);
   const savesButton = useRef<HTMLButtonElement>(null);
   const newGameButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const settings = settingsOpen.value;
   const pickerWasOpen = useRef(false);
   const guideWasOpen = useRef(false);
+  const settingsWasOpen = useRef(false);
   const previousSaveMode = useRef<typeof saveMode>(null);
   useLayoutEffect(() => {
     if (!pickerOpen && pickerWasOpen.current) mapsButton.current?.focus();
@@ -867,11 +904,18 @@ export function Menu({ d }: { d: UiData }) {
     guideWasOpen.current = guide;
   }, [guide]);
   useLayoutEffect(() => {
+    if (!settings && settingsWasOpen.current) settingsButton.current?.focus();
+    settingsWasOpen.current = settings;
+  }, [settings]);
+  useLayoutEffect(() => {
     if (saveMode === null && previousSaveMode.current === 'saves') savesButton.current?.focus();
     if (saveMode === null && previousSaveMode.current === 'new') newGameButton.current?.focus();
     previousSaveMode.current = saveMode;
   }, [saveMode]);
   if (!menuOpen.value) return null;
+  if (settings) return <SettingsPanel />;
+  // 结局纸条的「制作人员」：菜单开着（游戏停着），制作人员页代替菜单
+  if (creditsOpen.value) return <CreditsPanel />;
   const challenge = challengePanel.value;
   if (challenge !== null) {
     return (
@@ -884,8 +928,8 @@ export function Menu({ d }: { d: UiData }) {
           <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
           <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-retry" onClick={actions.retryChallenge}>{STR.challenge.retry}</button>
           <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-return" onClick={actions.returnFromChallenge}>{STR.challenge.return}</button>
-          <button type="button" class="menu-item city-menu-item" data-part="menu-sound" onClick={actions.toggleSound}>
-            {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
+          <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
+            {STR.shell.menu.settings}
           </button>
         </Sheet>
       </div>
@@ -901,6 +945,7 @@ export function Menu({ d }: { d: UiData }) {
           <strong>{STR.hud.speed.menu}</strong>
           <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
         </div>
+        <button type="button" class="menu-item city-menu-item" data-part="menu-title" onClick={actions.backToTitle}>{STR.shell.menu.backToTitle}</button>
         <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
         <button type="button" class="menu-item city-menu-item" data-part="menu-new-game" ref={newGameButton} onClick={actions.openNewGame}>
           {STR.savePanel.newGame.title}
@@ -916,8 +961,8 @@ export function Menu({ d }: { d: UiData }) {
         <button type="button" class="menu-item city-menu-item" data-part="menu-saves" ref={savesButton} onClick={actions.openSavePanel}>
           {STR.savePanel.title}
         </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-sound" onClick={actions.toggleSound}>
-          {soundOn.value ? STR.hud.menu.soundOn : STR.hud.menu.soundOff}
+        <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
+          {STR.shell.menu.settings}
         </button>
         {!miniWindowAvailable.value ? null : (
           <button type="button" class="menu-item city-menu-item" data-part="menu-mini-window" onClick={actions.openMiniWindow}>{STR.cityLife.miniWindow}</button>
@@ -952,6 +997,22 @@ export function MapFailedNotice() {
   );
 }
 
+// ---- 标题画面开着时：标题画面，从它打开的面板，系统提示 ----
+function TitleLayer() {
+  const saves = savePanel.value;
+  return (
+    <>
+      <TitleScreen />
+      {mapPickerOpen.value ? <MapPicker /> : null}
+      {saves === null ? null : <SavePanel view={saves} />}
+      {settingsOpen.value ? <SettingsPanel /> : null}
+      {creditsOpen.value ? <CreditsPanel /> : null}
+      <Toast />
+      {mapFailed.value ? <MapFailedNotice /> : null}
+    </>
+  );
+}
+
 // ---- 全部 ----
 function AirspaceMap() {
   const view = airspaceMap.value;
@@ -972,6 +1033,7 @@ function AirspaceMap() {
 
 export function Hud() {
   if (blocked.value) return <BlockedNotice />;
+  if (titleOpen.value) return <TitleLayer />;
   const d = uiData.value;
   if (d === null) return null;
   const challenge = challengePanel.value;
@@ -1016,7 +1078,8 @@ export function Hud() {
       </div>
       <RoofLabels />
       {active ? <StationCardView d={d} /> : null}
-      {active && (career || challenge.id === 'double-peak' || challenge.id === 'plaza-relay') ? <BoardPanel d={d} career={career} /> : null}
+      {active && (career || challenge.id === 'double-peak' || challenge.id === 'plaza-relay' || (challenge.id === 'first-shift' && challenge.phase === 'setup'))
+        ? <BoardPanel d={d} career={career} /> : null}
       {career && dispatcherOpen.value && d.dispatcher !== null ? (
         <div class="corner rm open">
           <DispatcherPanel view={d.dispatcher} onShowManual={() => actions.openDispatchSettings('manual')} />
@@ -1034,10 +1097,13 @@ export function Hud() {
         onOpenDispatcher={challenge.id === 'rain-shift' ? actions.clickDispatcher : undefined}
         onOpenUpgrades={challenge.id === 'rain-shift' ? actions.clickUpgrades : undefined}
         onPrioritizeMealBatch={challenge.id === 'meal-rush' ? actions.prioritizeChallengeMeal : undefined}
+        onEastPlan={challenge.id === 'east-trains' ? actions.setEastTrainsPlan : undefined}
+        onBuildStation={challenge.id === 'twin-ferries' ? () => actions.clickBuild() : undefined}
+        onPlazaPlan={challenge.id === 'plaza-ground' ? actions.setPlazaGroundPlan : undefined}
         focusedDistrict={mapFocus.value} onFocusDistrict={mapFailed.value ? undefined : actions.focusChallengeDistrict}
         airspaceFocused={mapFocus.value !== null} onFocusAirspace={mapFailed.value ? undefined : actions.focusAirspace}
         onOpenOfficeStation={challenge.id === 'plaza-relay' ? actions.clickOfficeStation : undefined}
-        onNext={challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}
+        onNext={challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}
       <OrderTooltip />
       <Toast />
       <Menu d={d} />

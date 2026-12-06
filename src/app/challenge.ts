@@ -1,11 +1,21 @@
 import {
-  DAY_STEPS, EVENING_WINDOW, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, STEP_PHASES, addOrder, applyCommand, applyDispatcher,
-  createState, fleetOf, landingPadCount, mapForCity, orderPromiseSteps, peakWindow, refreshShops, summaryStep, switchRuleSet,
-  unlock, windowStats,
+  DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, EVENING_WINDOW, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, OrderStatus,
+  PROMISE_STEPS, STEP_PHASES, addOrder, applyCommand, applyDispatcher, bayPrice, createState, dronePrice, fleetOf, landingPadCount, mapForCity,
+  orderPromiseSteps, peakWindow, refreshShops, refreshUnlocks, summaryStep, switchRuleSet, unlock, windowStats,
 } from '../core/index.ts';
 import type { Command, CommandResult, DispatchPlan, SimState } from '../core/index.ts';
-import { DOUBLE_PEAK_TRAFFIC, MEAL_RUSH_TRAFFIC, PLAZA_RELAY_TRAFFIC, RAIN_SHIFT_TRAFFIC, WATER_MARKET_TRAFFIC } from './challenge-traffic.ts';
+import {
+  DOUBLE_PEAK_TRAFFIC, EAST_TRAINS_TRAFFIC, FIRST_SHIFT_TRAFFIC, MEAL_RUSH_TRAFFIC, PLAZA_RELAY_TRAFFIC, RAIN_SHIFT_TRAFFIC, TWIN_FERRIES_BATCH_ORDERS,
+  TWIN_FERRIES_TRAFFIC, WATER_MARKET_TRAFFIC,
+} from './challenge-traffic.ts';
 import type { ChallengeArrival } from './challenge-traffic.ts';
+import { EAST_TRAINS_LAYOUT, EAST_TRAINS_SHOP, EAST_TRAINS_STATIONS, createEastTrainsSupport, prepareEastTrainsState } from './east-trains.ts';
+import type { EastTrainsPlan, EastTrainsSupport } from './east-trains.ts';
+import { TWIN_FERRIES_LAYOUT, prepareTwinFerriesState, twinFerriesAllows, twinFerriesView } from './twin-ferries.ts';
+import type { TwinFerriesView } from './twin-ferries.ts';
+import { PLAZA_GROUND_TRAFFIC } from './challenge-traffic.ts';
+import { PLAZA_GROUND_LAYOUT, createPlazaGroundSupport, plazaGroundGroup, preparePlazaGroundState } from './plaza-ground.ts';
+import type { PlazaGroundGroup, PlazaGroundPlan, PlazaGroundSupport } from './plaza-ground.ts';
 
 const DOUBLE_PEAK_DAY = 3;
 const NOON_END = summaryStep(DOUBLE_PEAK_DAY, 'noon');
@@ -98,9 +108,117 @@ export const PLAZA_RELAY_CHALLENGE = {
   ],
 } as const;
 
-export const CHALLENGES = [DOUBLE_PEAK_CHALLENGE, WATER_MARKET_CHALLENGE, RAIN_SHIFT_CHALLENGE, MEAL_RUSH_CHALLENGE, PLAZA_RELAY_CHALLENGE] as const;
+// 老街首班：前 6 单是第一波，后 6 单是第二波，两波按下单步分窗。
+// 第一波在第 650 步判定，晚于它任何一张订单的送达。整班在第二波最后一单的承诺时间之后结束。
+const FIRST_SHIFT_ROUND_ORDERS = 6;
+const FIRST_SHIFT_FIRST_TICK = FIRST_SHIFT_TRAFFIC[0]![0];
+const FIRST_SHIFT_FIRST_ROUND_LAST_TICK = FIRST_SHIFT_TRAFFIC[FIRST_SHIFT_ROUND_ORDERS - 1]![0];
+const FIRST_SHIFT_SECOND_ROUND_TICK = FIRST_SHIFT_TRAFFIC[FIRST_SHIFT_ROUND_ORDERS]![0];
+const FIRST_SHIFT_LAST_TICK = FIRST_SHIFT_TRAFFIC[FIRST_SHIFT_TRAFFIC.length - 1]![0];
+const FIRST_SHIFT_FIRST_SCORE = 650;
+const FIRST_SHIFT_END = FIRST_SHIFT_LAST_TICK + PROMISE_STEPS + 1;
+
+/** 不在 CHALLENGES 里，地图册和解锁顺序读不到它，用 createFirstShiftChallenge 创建。 */
+export const FIRST_SHIFT_CHALLENGE = {
+  id: 'first-shift', version: 1, city: 'original', seed: 601,
+  stationRoofs: [], focusDistricts: [0],
+  // 开局两架飞机两个停机位。补第三架要先加第三个停机位，预算刚好够这一架。
+  budget: bayPrice(3) + dronePrice(3), startStep: 0, previewStep: 0, endStep: FIRST_SHIFT_END, stretchTarget: 100,
+  goals: [
+    { key: 'street-center', district: 0, target: 60, orderSpan: { start: FIRST_SHIFT_FIRST_TICK, end: FIRST_SHIFT_FIRST_ROUND_LAST_TICK + 1 },
+      scoreStep: FIRST_SHIFT_FIRST_SCORE, cutoff: FIRST_SHIFT_FIRST_SCORE },
+    { key: 'street-edge', district: 0, target: 60, orderSpan: { start: FIRST_SHIFT_SECOND_ROUND_TICK, end: FIRST_SHIFT_LAST_TICK + 1 },
+      scoreStep: FIRST_SHIFT_END, cutoff: FIRST_SHIFT_END },
+  ],
+} as const;
+
+// 东站两班车：14:30 开班，下单步按天内计。列车单只看两班车的订单，南岸只看 16:00 到 18:00 下单的订单，
+// 大学城晚高峰另列一项不计入通关。整班在晚高峰的小结时刻之后结束。
+const EAST_TRAINS_START = EAST_TRAINS_LAYOUT.startStep;
+const EAST_TRAINS_TRAIN_TICKS = EAST_TRAINS_TRAFFIC.flatMap(([tick, , , , , , activity]) => activity === undefined ? [] : [EAST_TRAINS_START + tick]);
+const EAST_TRAINS_FIRST_TRAIN = Math.min(...EAST_TRAINS_TRAIN_TICKS);
+const EAST_TRAINS_LAST_TRAIN = Math.max(...EAST_TRAINS_TRAIN_TICKS);
+// 南岸计分的下单时段是 16:00 到 18:00。
+const EAST_TRAINS_SOUTH_WINDOW = { start: 1950, end: 2550 } as const;
+// 列车单在第 2200 步判定：最后一班第 1725 步到站，30 秒没人取就退单，取走的单再飞几十步就送到，到这一步每张列车单都有结局。
+const EAST_TRAINS_TRAIN_SCORE = 2200;
+const EAST_TRAINS_END = summaryStep(0, 'evening') + 1;
+
+/** 第六关，排在 CHALLENGES 末尾。会话由 createChallenge 或 createEastTrainsChallenge 创建，带开班前的选择。 */
+export const EAST_TRAINS_CHALLENGE = {
+  id: 'east-trains', version: 1, city: EAST_TRAINS_LAYOUT.city, seed: EAST_TRAINS_LAYOUT.seed,
+  stationRoofs: [EAST_TRAINS_LAYOUT.east.roof, EAST_TRAINS_LAYOUT.south.roof, EAST_TRAINS_LAYOUT.campus.roof],
+  focusDistricts: [DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET],
+  stations: EAST_TRAINS_STATIONS,
+  budget: EAST_TRAINS_LAYOUT.budget, startStep: EAST_TRAINS_START, previewStep: EAST_TRAINS_START, endStep: EAST_TRAINS_END,
+  // 进阶线按目标各取各的：列车单要求全部准时，南岸只要求达到通关线。
+  stretchTarget: 100,
+  goals: [
+    { key: 'east-trains-orders', district: DISTRICT_EAST_STATION, target: 75, activity: DISTRICT_EAST_STATION,
+      orderSpan: { start: EAST_TRAINS_FIRST_TRAIN, end: EAST_TRAINS_LAST_TRAIN + 1 },
+      scoreStep: EAST_TRAINS_TRAIN_SCORE, cutoff: EAST_TRAINS_TRAIN_SCORE },
+    { key: 'south-market-evening', district: DISTRICT_SOUTH_MARKET, target: 75, stretchTarget: 75,
+      orderSpan: EAST_TRAINS_SOUTH_WINDOW, scoreStep: EAST_TRAINS_END, cutoff: EAST_TRAINS_END },
+  ],
+  // 只列出、不计入通关。
+  listed: { key: 'campus-evening', district: DISTRICT_CAMPUS, orderSpan: peakWindow(0, 'evening'), scoreStep: EAST_TRAINS_END, cutoff: EAST_TRAINS_END },
+} as const;
+
+// 双渡口：15:30 开班，前 12 单是 15:50 前后两岸同时下的两批，每批 6 单，各自送往本岸的楼，按送往的片区分别计分。
+// 其后是少量普通单，不计分。两批在开班后第 660 步（约 17:42）一起判定：这一步之前，任何一种做法下两批的每张订单都已送达或退单。
+// 整班在最后一张普通单的承诺时间之后结束。
+const TWIN_FERRIES_START = TWIN_FERRIES_LAYOUT.startStep;
+const TWIN_FERRIES_BATCH_TICKS = TWIN_FERRIES_TRAFFIC.slice(0, TWIN_FERRIES_BATCH_ORDERS).map(([tick]) => TWIN_FERRIES_START + tick);
+const TWIN_FERRIES_BATCH_SPAN = { start: Math.min(...TWIN_FERRIES_BATCH_TICKS), end: Math.max(...TWIN_FERRIES_BATCH_TICKS) + 1 } as const;
+const TWIN_FERRIES_LAST_TICK = TWIN_FERRIES_TRAFFIC[TWIN_FERRIES_TRAFFIC.length - 1]![0];
+const TWIN_FERRIES_SCORE = TWIN_FERRIES_START + 660;
+const TWIN_FERRIES_END = TWIN_FERRIES_START + TWIN_FERRIES_LAST_TICK + PROMISE_STEPS + 1;
+
+/** 不在 CHALLENGES 里，地图册和解锁顺序读不到它，用 createTwinFerriesChallenge 创建。 */
+export const TWIN_FERRIES_CHALLENGE = {
+  id: 'twin-ferries', version: 1, city: TWIN_FERRIES_LAYOUT.city, seed: TWIN_FERRIES_LAYOUT.seed,
+  // 不预建站点：开局只有老街屋顶上的基础站，其余站由玩家在开班前建。
+  stationRoofs: [],
+  focusDistricts: [0, 1],
+  budget: TWIN_FERRIES_LAYOUT.budget, startStep: TWIN_FERRIES_START, previewStep: TWIN_FERRIES_START, endStep: TWIN_FERRIES_END,
+  stretchTarget: 100,
+  goals: [
+    { key: 'west-ferry', district: 0, target: 60, orderSpan: TWIN_FERRIES_BATCH_SPAN, scoreStep: TWIN_FERRIES_SCORE, cutoff: TWIN_FERRIES_SCORE },
+    { key: 'east-ferry', district: 1, target: 60, orderSpan: TWIN_FERRIES_BATCH_SPAN, scoreStep: TWIN_FERRIES_SCORE, cutoff: TWIN_FERRIES_SCORE },
+  ],
+} as const;
+
+// 广场地面配送：14:40 开班，限飞区和时段沿用广场接驳。限飞期间下单、取餐点或送达点在限飞区里的订单是第一项（限飞期间只有车送得进去），
+// 其余订单是第二项。广场内的订单在限飞解除之后再过一个承诺时段判定，其余订单在最后一单的承诺时间之后判定，整班在这一步结束。
+const PLAZA_GROUND_START = PLAZA_GROUND_LAYOUT.startStep;
+const PLAZA_GROUND_LAST_ORDER = PLAZA_GROUND_START + PLAZA_GROUND_TRAFFIC[PLAZA_GROUND_TRAFFIC.length - 1]![0];
+const PLAZA_GROUND_INSIDE_SCORE = PLAZA_RESTRICTION.end + PROMISE_STEPS;
+const PLAZA_GROUND_END = PLAZA_GROUND_LAST_ORDER + PROMISE_STEPS + 1;
+
+/** 不在 CHALLENGES 里，地图册和解锁顺序读不到它，用 createPlazaGroundChallenge 创建。通关 prerequisite 指的那一关之后开放，开放判定由界面做。 */
+export const PLAZA_GROUND_CHALLENGE = {
+  id: 'plaza-ground', version: 1, city: PLAZA_GROUND_LAYOUT.city, seed: PLAZA_GROUND_LAYOUT.seed,
+  prerequisite: 'plaza-relay',
+  stationRoofs: [PLAZA_GROUND_LAYOUT.office.roof], focusDistricts: [1],
+  budget: PLAZA_GROUND_LAYOUT.budget, startStep: PLAZA_GROUND_START, previewStep: PLAZA_GROUND_START, endStep: PLAZA_GROUND_END, stretchTarget: 90,
+  airspace: PLAZA_RESTRICTION,
+  goals: [
+    { key: 'plaza-ground-inside', group: 'inside', district: 1, target: 70,
+      orderSpan: { start: PLAZA_RESTRICTION.start, end: PLAZA_RESTRICTION.end }, scoreStep: PLAZA_GROUND_INSIDE_SCORE, cutoff: PLAZA_GROUND_INSIDE_SCORE },
+    { key: 'plaza-ground-other', group: 'other', district: 1, target: 75,
+      orderSpan: { start: PLAZA_GROUND_START, end: PLAZA_GROUND_LAST_ORDER + 1 }, scoreStep: PLAZA_GROUND_END, cutoff: PLAZA_GROUND_END },
+  ],
+} as const;
+
+export const CHALLENGES = [DOUBLE_PEAK_CHALLENGE, WATER_MARKET_CHALLENGE, RAIN_SHIFT_CHALLENGE, MEAL_RUSH_CHALLENGE, PLAZA_RELAY_CHALLENGE, EAST_TRAINS_CHALLENGE] as const;
 export type ChallengeDefinition = (typeof CHALLENGES)[number];
 export type ChallengeId = ChallengeDefinition['id'];
+export type FirstShiftDefinition = typeof FIRST_SHIFT_CHALLENGE;
+export type EastTrainsDefinition = typeof EAST_TRAINS_CHALLENGE;
+export type TwinFerriesDefinition = typeof TWIN_FERRIES_CHALLENGE;
+export type PlazaGroundDefinition = typeof PLAZA_GROUND_CHALLENGE;
+/** 能创建会话的关卡：地图册里调度挑战的六关，加上单独一格的老街首班、双渡口和广场地面配送。 */
+type SessionDefinition = ChallengeDefinition | FirstShiftDefinition | TwinFerriesDefinition | PlazaGroundDefinition;
 export type ChallengePhase = 'setup' | 'running' | 'complete';
 export type DoublePeakPhase = ChallengePhase;
 export type ChallengeGoalKey = ChallengeDefinition['goals'][number]['key'];
@@ -142,14 +260,38 @@ export interface ChallengeMissedCluster {
   readonly side?: 'east' | 'west';
 }
 
-export type ChallengeGoalView<Definition extends ChallengeDefinition = ChallengeDefinition> =
+export type ChallengeGoalView<Definition extends SessionDefinition = ChallengeDefinition> =
   Definition['goals'][number] & {
     readonly result: DoublePeakGoalResult | null;
     readonly missedCluster: ChallengeMissedCluster | null;
   };
 export type DoublePeakGoalView = ChallengeGoalView<typeof DOUBLE_PEAK_CHALLENGE>;
 
-export interface ChallengeView<Definition extends ChallengeDefinition = ChallengeDefinition> {
+/** 另外列出、不计入通关的一项成绩。 */
+export interface ChallengeListedView {
+  readonly key: 'campus-evening';
+  readonly district: number;
+  readonly orderSpan: { readonly start: number; readonly end: number };
+  readonly scoreStep: number;
+  /** 判定之前为 null。 */
+  readonly result: DoublePeakScore | null;
+  /** 准时率，下取整的百分数。判定之前或这一时段没有订单时为 null。 */
+  readonly rate: number | null;
+}
+
+/** 东站两班车开班前的选择，以及借出的飞机编号（开班之后才有）。 */
+export interface EastTrainsView {
+  readonly plan: EastTrainsPlan;
+  readonly lent: readonly number[];
+}
+
+/** 广场地面配送开班前的选择，以及给写字楼站补一架无人机要花的钱。 */
+export interface PlazaGroundView {
+  readonly plan: PlazaGroundPlan;
+  readonly extraDronePrice: number;
+}
+
+export interface ChallengeView<Definition extends SessionDefinition = ChallengeDefinition> {
   readonly id: Definition['id'];
   readonly phase: ChallengePhase;
   readonly budget: number;
@@ -164,11 +306,15 @@ export interface ChallengeView<Definition extends ChallengeDefinition = Challeng
   readonly triggeredAt: number | null;
   readonly mealBatches: readonly MealBatchView[] | null;
   readonly airspace: ChallengeAirspaceView | null;
+  readonly listed: ChallengeListedView | null;
+  readonly eastTrains: EastTrainsView | null;
+  readonly twinFerries: TwinFerriesView | null;
+  readonly plazaGround: PlazaGroundView | null;
 }
 
 export type DoublePeakView = ChallengeView<typeof DOUBLE_PEAK_CHALLENGE>;
 
-export interface Challenge<Definition extends ChallengeDefinition = ChallengeDefinition> {
+export interface Challenge<Definition extends SessionDefinition = ChallengeDefinition> {
   readonly definition: Definition;
   readonly state: SimState;
   phase(): ChallengePhase;
@@ -180,14 +326,38 @@ export interface Challenge<Definition extends ChallengeDefinition = ChallengeDef
   view(): ChallengeView<Definition>;
 }
 
-export type DoublePeakChallenge = Challenge<typeof DOUBLE_PEAK_CHALLENGE>;
+/** 东站两班车开班前的选择。只在开班前改，开班之后不再生效。 */
+export interface EastTrainsControls {
+  plan(): EastTrainsPlan;
+  /** 取值不合法或已经开班时整体不生效，返回 false。 */
+  setPlan(change: Partial<EastTrainsPlan>): boolean;
+}
 
-const TRAFFIC: Readonly<Record<ChallengeId, readonly ChallengeArrival[]>> = {
+/** 广场地面配送开班前的选择。只在开班前改，开班之后不再生效。 */
+export interface PlazaGroundControls {
+  plan(): PlazaGroundPlan;
+  /** 取值不合法或已经开班时整体不生效，返回 false。 */
+  setPlan(change: Partial<PlazaGroundPlan>): boolean;
+}
+
+export type DoublePeakChallenge = Challenge<typeof DOUBLE_PEAK_CHALLENGE>;
+export type FirstShiftChallenge = Challenge<FirstShiftDefinition>;
+export type EastTrainsChallenge = Challenge<EastTrainsDefinition> & { readonly eastTrains: EastTrainsControls };
+/** createChallenge 创建的会话。只有东站两班车带开班前的选择，别的关卡为 null。 */
+export type ChallengeSession = Challenge & { readonly eastTrains: EastTrainsControls | null };
+export type TwinFerriesChallenge = Challenge<TwinFerriesDefinition>;
+export type PlazaGroundChallenge = Challenge<PlazaGroundDefinition> & { readonly plazaGround: PlazaGroundControls };
+
+const TRAFFIC: Readonly<Record<SessionDefinition['id'], readonly ChallengeArrival[]>> = {
   'double-peak': DOUBLE_PEAK_TRAFFIC,
   'water-market': WATER_MARKET_TRAFFIC,
   'rain-shift': RAIN_SHIFT_TRAFFIC,
   'meal-rush': MEAL_RUSH_TRAFFIC,
   'plaza-relay': PLAZA_RELAY_TRAFFIC,
+  'first-shift': FIRST_SHIFT_TRAFFIC,
+  'east-trains': EAST_TRAINS_TRAFFIC,
+  'twin-ferries': TWIN_FERRIES_TRAFFIC,
+  'plaza-ground': PLAZA_GROUND_TRAFFIC,
 };
 
 function busiestDestinations(arrivals: readonly ChallengeArrival[], limit: number): number[] {
@@ -198,11 +368,24 @@ function busiestDestinations(arrivals: readonly ChallengeArrival[], limit: numbe
 }
 
 /** Show early and late market stops, meal drop-offs, and the busiest scored stops elsewhere. */
-export function challengeDeliveryHotspots(definition: ChallengeDefinition): number[] {
+export function challengeDeliveryHotspots(definition: SessionDefinition): number[] {
   const { buildings } = mapForCity(definition.city);
   const traffic = TRAFFIC[definition.id];
   if (definition.id === 'meal-rush') {
     return [...new Set(traffic.filter((arrival) => arrival[5] === GROUP_MEAL_LINE).map((arrival) => arrival[2]))];
+  }
+  if (definition.id === 'first-shift') return [...new Set(traffic.map(([, , building]) => building))];
+  // 双渡口只显示两批订单送往的楼，普通单散在各处不标。
+  if (definition.id === 'twin-ferries') return [...new Set(traffic.slice(0, TWIN_FERRIES_BATCH_ORDERS).map(([, , building]) => building))];
+  if (definition.id === 'east-trains') {
+    // 两班车的送货楼全部显示，南岸再取晚间最集中的两处。
+    const { start, end } = definition.goals[1].orderSpan;
+    const south = traffic.filter(([tick, , building]) => {
+      const step = tick + definition.startStep;
+      return buildings[building]!.district === DISTRICT_SOUTH_MARKET && step >= start && step < end;
+    });
+    return [...new Set([...traffic.filter(([, , , , , , activity]) => activity !== undefined).map(([, , building]) => building),
+      ...busiestDestinations(south, 2)])];
   }
   const scored = traffic.filter(([tick, , building]) => {
     const step = tick + definition.startStep;
@@ -222,7 +405,40 @@ export function challengeDeliveryHotspots(definition: ChallengeDefinition): numb
   });
 }
 
-function prepareState(definition: ChallengeDefinition): SimState {
+/**
+ * 这一关实际有站的屋顶，地图册的预览按它画站点：开局自带的站点所在的屋顶，加上关卡建的站。
+ * 东站两班车和广场地面配送里开局自带的站点已经退回，只有关卡建的站。
+ */
+export function challengeStationRoofs(definition: SessionDefinition): number[] {
+  const opening = definition.id === 'east-trains' || definition.id === 'plaza-ground' ? []
+    : mapForCity(definition.city).roofs.flatMap((roof, index) => roof.opening ? [index] : []);
+  return [...opening, ...definition.stationRoofs];
+}
+
+/** 老街首班的开局：原城只开老街，一座预置站点和开局的两架飞机，调度策略一栏有先到先送和时限优先。 */
+function prepareFirstShiftState(definition: FirstShiftDefinition): SimState {
+  const state = createState({ mode: 'campaign', city: definition.city, seed: definition.seed, keepHistory: true });
+  const campaign = state.campaign;
+  if (campaign === null) throw new Error('challenge requires a campaign map');
+  // 新开的经营档用起始机型。
+  state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+  campaign.opening = { orders: Array.from({ length: FIRST_ORDER_ID }, (_, id) => id), done: true };
+  for (const key of ['selectColumn', 'priceTags'] as const) unlock(state, key);
+  refreshUnlocks(state);
+  refreshShops(state);
+  state.step = definition.startStep;
+  campaign.money = definition.budget;
+  campaign.spent = 0;
+  campaign.tips = [];
+  campaign.effectWatches = [];
+  return state;
+}
+
+function prepareState(definition: SessionDefinition): SimState {
+  if (definition.id === 'first-shift') return prepareFirstShiftState(definition);
+  if (definition.id === 'east-trains') return prepareEastTrainsState(EAST_TRAINS_LAYOUT);
+  if (definition.id === 'twin-ferries') return prepareTwinFerriesState(TWIN_FERRIES_LAYOUT);
+  if (definition.id === 'plaza-ground') return preparePlazaGroundState(PLAZA_GROUND_LAYOUT, definition.airspace);
   const plaza = definition.id === 'plaza-relay';
   const flightRestriction = plaza ? definition.airspace : undefined;
   const state = createState({ mode: 'campaign', city: definition.city, seed: definition.seed, keepHistory: true,
@@ -299,11 +515,14 @@ function scoreWindow(state: SimState, orderSpan: { readonly start: number; reado
   return { n, onTime, cancelled, pending, late: n - onTime - cancelled - pending };
 }
 
-function scoreLine(state: SimState, orderSpan: { readonly start: number; readonly end: number }, cutoff: number, line: number): DoublePeakScore {
+/** 统计下单步落在时段内、并且满足条件的订单。 */
+function scoreMatching(
+  state: SimState, orderSpan: { readonly start: number; readonly end: number }, cutoff: number, matches: (order: SimState['orders'][number]) => boolean,
+): DoublePeakScore {
   const { start, end } = orderSpan;
   const scores = { n: 0, onTime: 0, late: 0, cancelled: 0, pending: 0 };
   for (const order of state.orders) {
-    if (order.line !== line || order.tOrder < start || order.tOrder >= end) continue;
+    if (!matches(order) || order.tOrder < start || order.tOrder >= end) continue;
     scores.n += 1;
     if (order.tDeliver >= 0 && order.tDeliver < cutoff) {
       if (order.tDeliver - order.tOrder <= orderPromiseSteps(order)) scores.onTime += 1;
@@ -314,9 +533,22 @@ function scoreLine(state: SimState, orderSpan: { readonly start: number; readonl
   return scores;
 }
 
-function retryWindow(goal: ChallengeDefinition['goals'][number], tick: number): ChallengeMissedCluster['orderSpan'] {
+function scoreLine(state: SimState, orderSpan: { readonly start: number; readonly end: number }, cutoff: number, line: number): DoublePeakScore {
+  return scoreMatching(state, orderSpan, cutoff, (order) => order.line === line);
+}
+
+/** 片区活动订单：东站两班车的列车单带着东站的活动标记，和同一片区的普通订单分开算。 */
+function scoreActivity(state: SimState, orderSpan: { readonly start: number; readonly end: number }, cutoff: number, activity: number): DoublePeakScore {
+  return scoreMatching(state, orderSpan, cutoff, (order) => order.districtActivity === activity);
+}
+
+function scoreGroup(state: SimState, orderSpan: { readonly start: number; readonly end: number }, cutoff: number, group: PlazaGroundGroup): DoublePeakScore {
+  return scoreMatching(state, orderSpan, cutoff, (order) => plazaGroundGroup(state, order) === group);
+}
+
+function retryWindow(goal: SessionDefinition['goals'][number], tick: number): ChallengeMissedCluster['orderSpan'] {
   const { start, end } = goal.orderSpan;
-  if (goal.key === 'meal-contract') return { start: tick, end: tick };
+  if (goal.key === 'meal-contract' || 'activity' in goal) return { start: tick, end: tick };
   if (goal.key === 'market-peak') return tick < MARKET_LATE_ORDERS_START
     ? { start, end: MARKET_LATE_ORDERS_START }
     : { start: MARKET_LATE_ORDERS_START, end };
@@ -325,7 +557,7 @@ function retryWindow(goal: ChallengeDefinition['goals'][number], tick: number): 
   return { start: first, end: Math.min(first + hour, end) };
 }
 
-function missedOrderCluster(state: SimState, goal: ChallengeDefinition['goals'][number]): ChallengeMissedCluster | null {
+function missedOrderCluster(state: SimState, goal: SessionDefinition['goals'][number]): ChallengeMissedCluster | null {
   const groups = new Map<string, ChallengeMissedCluster>();
   const { start, end } = goal.orderSpan;
   const market = goal.key === 'market-peak' ? mapForCity(state.config.city).districts[1]! : null;
@@ -333,6 +565,8 @@ function missedOrderCluster(state: SimState, goal: ChallengeDefinition['goals'][
     if (order.tOrder < start || order.tOrder >= end) continue;
     if (goal.district !== null && goal.district !== order.district) continue;
     if ('line' in goal && goal.line !== order.line) continue;
+    if ('activity' in goal && goal.activity !== order.districtActivity) continue;
+    if ('group' in goal && goal.group !== plazaGroundGroup(state, order)) continue;
     if (order.tDeliver >= 0 && order.tDeliver < goal.cutoff && order.tDeliver - order.tOrder <= orderPromiseSteps(order)) continue;
 
     const orderSpan = retryWindow(goal, order.tOrder);
@@ -358,19 +592,41 @@ const DELIVERY_PHASES = STEP_PHASES.filter((phase) =>
   phase.name !== 'daily' && phase.name !== 'arrivals' && phase.name !== 'tips',
 );
 
-function createSession<Definition extends ChallengeDefinition>(definition: Definition): Challenge<Definition> {
+function createSession<Definition extends SessionDefinition>(definition: Definition): Challenge<Definition> & {
+  readonly eastTrains: EastTrainsControls | null;
+  readonly plazaGround: PlazaGroundControls | null;
+} {
   const state = prepareState(definition);
   const campaign = state.campaign!;
   const traffic = TRAFFIC[definition.id];
-  const scores = new Map<ChallengeGoalKey, { result: DoublePeakGoalResult; missedCluster: ChallengeMissedCluster | null }>();
+  const support: EastTrainsSupport | null = definition.id === 'east-trains' ? createEastTrainsSupport(state, EAST_TRAINS_SHOP) : null;
+  const groundSupport: PlazaGroundSupport | null = definition.id === 'plaza-ground' ? createPlazaGroundSupport(state) : null;
+  const scores = new Map<SessionDefinition['goals'][number]['key'], { result: DoublePeakGoalResult; missedCluster: ChallengeMissedCluster | null }>();
   let phase: ChallengePhase = 'setup';
   let nextOrder = 0;
   let triggeredAt: number | null = null;
   let oldStreet: DoublePeakScore | null = null;
   let mealPriority: MealBatch | null = null;
+  let listedScore: DoublePeakScore | null = null;
 
   function commandAllowed(command: Command): boolean {
     if (phase === 'complete' || definition.id === 'meal-rush') return false;
+    // 首班只在开班前开放：调度策略一栏，以及给这一座站加停机位和飞机。
+    if (definition.id === 'first-shift') {
+      if (phase !== 'setup') return false;
+      if (command.type === 'setRules') return command.peak === undefined && Object.keys(command.rules ?? {}).every((column) => column === 'select');
+      return (command.type === 'buyBay' || command.type === 'buyDrone') && command.station === 0;
+    }
+    // 东站两班车开班前只能给东站或南岸站补一架飞机，补停机位算在内。
+    if (definition.id === 'east-trains') {
+      if (phase !== 'setup') return false;
+      const { east, south } = EAST_TRAINS_STATIONS;
+      return (command.type === 'buyBay' || command.type === 'buyDrone') && (command.station === east || command.station === south);
+    }
+    // 双渡口开班前只能在候选屋顶上建站、给大屋顶的站加停机位、给新站配飞机，具体规则见 twin-ferries.ts。
+    if (definition.id === 'twin-ferries') return phase === 'setup' && twinFerriesAllows(state, command);
+    // 广场地面配送的选择都在开班前的计划里，不开放别的命令。
+    if (definition.id === 'plaza-ground') return false;
     const stage = definition.id;
     switch (command.type) {
       case 'setRules':
@@ -401,9 +657,14 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
 
   function arrive(): void {
     while (nextOrder < traffic.length) {
-      const [tick, merchant, building, portion, prepSteps, line] = traffic[nextOrder]!;
+      const [tick, merchant, building, portion, prepSteps, line, activity] = traffic[nextOrder]!;
       if (tick !== state.step - definition.startStep) break;
       const order = addOrder(state, { merchant, building, portion, prepSteps, ...(line === undefined ? {} : { line }) });
+      if (activity !== undefined) {
+        // 列车单按东站活动单处理：到站 30 秒没人取就退，专班飞机优先接。
+        order.districtActivity = activity;
+        campaign.districtActivity?.orderIds.push(order.id);
+      }
       if (order.line === GROUP_MEAL_LINE && mealPriority?.step === order.tOrder) {
         applyCommand(state, { type: 'prioritizeOrder', order: order.id });
       }
@@ -412,6 +673,8 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
   }
 
   function advance(): void {
+    // 东站两班车在派单之前先做借出和归还。
+    support?.tick();
     // The original campaign probe queued the two-peak orders after the day phase.
     // The later probes placed their fixed traffic before the same phase.
     if (definition.id !== 'double-peak') arrive();
@@ -427,9 +690,17 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       if (state.step !== goal.scoreStep) continue;
       const score = 'line' in goal
         ? scoreLine(state, goal.orderSpan, goal.cutoff, goal.line)
-        : scoreWindow(state, goal.orderSpan, goal.cutoff, goal.district);
+        : 'activity' in goal
+          ? scoreActivity(state, goal.orderSpan, goal.cutoff, goal.activity)
+          : 'group' in goal
+            ? scoreGroup(state, goal.orderSpan, goal.cutoff, goal.group)
+            : scoreWindow(state, goal.orderSpan, goal.cutoff, goal.district);
       const result = gradeDoublePeakTarget(score, goal.target);
       scores.set(goal.key, { result, missedCluster: result.passed ? null : missedOrderCluster(state, goal) });
+    }
+    if (definition.id === 'east-trains' && state.step === definition.listed.scoreStep) {
+      const { orderSpan, cutoff, district } = definition.listed;
+      listedScore = scoreWindow(state, orderSpan, cutoff, district);
     }
     if (state.step !== definition.endStep) return;
     if (definition.id === 'double-peak') {
@@ -445,6 +716,8 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
     start() {
       if (phase !== 'setup') return;
       phase = 'running';
+      support?.begin();
+      groundSupport?.begin();
       while (state.step < definition.previewStep) advance();
     },
     step() {
@@ -454,7 +727,7 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       if (!commandAllowed(command)) return { ok: false, reason: 'unknownCommand' };
       const result = applyCommand(state, command);
       // Campaign unlock checks restore two presets after a purchase. This shift uses a single strategy throughout.
-      if (definition.id === 'plaza-relay') campaign.ruleSets = null;
+      if (definition.id === 'plaza-relay' || definition.id === 'east-trains' || definition.id === 'twin-ferries') campaign.ruleSets = null;
       return result;
     },
     commandAllowed,
@@ -472,29 +745,50 @@ function createSession<Definition extends ChallengeDefinition>(definition: Defin
       });
       const complete = phase === 'complete';
       const stretchTarget = definition.stretchTarget;
+      // 目标可以有自己的进阶线，没有就用整关的进阶线。
+      const stretchLines = goals.map((goal) => 'stretchTarget' in goal && typeof goal.stretchTarget === 'number' ? goal.stretchTarget : stretchTarget);
       const mealBatches = definition.id === 'meal-rush' ? definition.mealBatches.map((batch) => ({
         ...batch, canPrioritize: canPrioritizeMeal(batch), prioritized: mealPriority === batch,
         pending: state.orders.filter((order) => order.line === GROUP_MEAL_LINE && order.tOrder === batch.step &&
           order.status === OrderStatus.Pending).length,
       })) : null;
       let airspace: ChallengeAirspaceView | null = null;
-      if (definition.id === 'plaza-relay') {
+      if (definition.id === 'plaza-relay' || definition.id === 'plaza-ground') {
         const { start, end, ...area } = definition.airspace;
         airspace = { area, start, end, phase: state.step < start ? 'upcoming' : state.step < end ? 'active' : 'cleared' };
       }
+      let listed: ChallengeListedView | null = null;
+      if (definition.id === 'east-trains') {
+        const { key, district, orderSpan, scoreStep } = definition.listed;
+        listed = { key, district, orderSpan, scoreStep, result: listedScore,
+          rate: listedScore === null || listedScore.n === 0 ? null : Math.floor(100 * listedScore.onTime / listedScore.n) };
+      }
+      // 广场地面配送选了补机，开班时才买：开班之前，界面看到的花费和余额已经算上这一架。
+      const planned = groundSupport !== null && phase === 'setup' && groundSupport.plan().extraDrone ? groundSupport.extraDronePrice() : 0;
       return {
-        id: definition.id, phase, budget: definition.budget, remainingBudget: definition.budget - campaign.spent,
-        stretchTarget, spent: campaign.spent, earned: campaign.income[Math.floor(definition.startStep / DAY_STEPS)] ?? 0,
-        goals, oldStreet, triggeredAt, mealBatches, airspace,
+        id: definition.id, phase, budget: definition.budget, remainingBudget: definition.budget - campaign.spent - planned,
+        stretchTarget, spent: campaign.spent + planned, earned: campaign.income[Math.floor(definition.startStep / DAY_STEPS)] ?? 0,
+        goals, oldStreet, triggeredAt, mealBatches, airspace, listed,
+        eastTrains: support === null ? null : { plan: support.plan(), lent: support.lent() },
+        twinFerries: definition.id === 'twin-ferries' ? twinFerriesView(state) : null,
+        plazaGround: groundSupport === null ? null : { plan: groundSupport.plan(), extraDronePrice: groundSupport.extraDronePrice() },
         passed: complete ? goals.every((goal) => goal.result?.passed === true) : null,
-        stretch: complete && stretchTarget !== null
-          ? goals.every((goal) => gradeDoublePeakTarget(goal.result!, stretchTarget).passed) : null,
+        stretch: complete && stretchLines.every((line) => line !== null)
+          ? goals.every((goal, index) => gradeDoublePeakTarget(goal.result!, stretchLines[index]!).passed) : null,
       };
+    },
+    eastTrains: support === null ? null : {
+      plan: () => support.plan(),
+      setPlan: (change) => phase === 'setup' && support.setPlan(change),
+    },
+    plazaGround: groundSupport === null ? null : {
+      plan: () => groundSupport.plan(),
+      setPlan: (change) => phase === 'setup' && groundSupport.setPlan(change),
     },
   };
 }
 
-export function createChallenge(id: ChallengeId): Challenge {
+export function createChallenge(id: ChallengeId): ChallengeSession {
   const definition = CHALLENGES.find((stage) => stage.id === id);
   if (definition === undefined) throw new RangeError(`unknown challenge ${id}`);
   return createSession(definition);
@@ -502,4 +796,24 @@ export function createChallenge(id: ChallengeId): Challenge {
 
 export function createDoublePeakChallenge(): DoublePeakChallenge {
   return createSession(DOUBLE_PEAK_CHALLENGE);
+}
+
+export function createFirstShiftChallenge(): FirstShiftChallenge {
+  return createSession(FIRST_SHIFT_CHALLENGE);
+}
+
+export function createEastTrainsChallenge(): EastTrainsChallenge {
+  const challenge = createSession(EAST_TRAINS_CHALLENGE);
+  if (challenge.eastTrains === null) throw new Error('the east trains session has no controls');
+  return challenge as EastTrainsChallenge;
+}
+
+export function createTwinFerriesChallenge(): TwinFerriesChallenge {
+  return createSession(TWIN_FERRIES_CHALLENGE);
+}
+
+export function createPlazaGroundChallenge(): PlazaGroundChallenge {
+  const challenge = createSession(PLAZA_GROUND_CHALLENGE);
+  if (challenge.plazaGround === null) throw new Error('the plaza ground session has no controls');
+  return challenge as PlazaGroundChallenge;
 }

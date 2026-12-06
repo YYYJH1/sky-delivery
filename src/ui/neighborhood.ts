@@ -23,15 +23,21 @@ export function neighborhoodView(state: SimState) {
 
 export type NeighborhoodView = ReturnType<typeof neighborhoodView>;
 
-export function decorationView(state: SimState, station: number) {
+/**
+ * 一座站的屋顶装饰选项。盆栽、灯串和条纹遮阳棚按片区星级解锁，锁着时写要几星。
+ * 信号旗不看星级，flagUnlocked 说明挑战成绩里是否已经有通过的关，没有时选项锁着，写解锁的条件。
+ */
+export function decorationView(state: SimState, station: number, flagUnlocked: boolean) {
   if (!neighborhoodAvailable(state)) return null;
   const selected = state.campaign?.stations[station]?.decoration ?? 'none';
-  const choices: readonly Decoration[] = ['none', ...DECORATIONS];
+  const choices: readonly Decoration[] = ['none', ...DECORATIONS, 'flag'];
   return {
     selected, choices: choices.map((decoration, index) => ({
       id: decoration,
       label: TEXT.decorations[decoration],
-      locked: canDecorate(state, station, decoration) ? null : fmt(TEXT.decorationGate, { star: starNumeral(index + 2) }),
+      locked: decoration === 'flag'
+        ? flagUnlocked && canDecorate(state, station, decoration) ? null : TEXT.decorationFlagGate
+        : canDecorate(state, station, decoration) ? null : fmt(TEXT.decorationGate, { star: starNumeral(index + 2) }),
     })),
   };
 }
