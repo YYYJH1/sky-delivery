@@ -164,10 +164,10 @@ describe('广场地面配送的开放条件', () => {
 
   it('网址和 game.ts：按「广场接驳」有没有成绩创建这一关，没有下一关，地图册里点开不看原城是否完成', () => {
     const game = code('game.ts');
-    expect(game).toContain('challengeId === PLAZA_GROUND_ID && plazaGroundUnlocked(records) ? createPlazaGroundChallenge() : null');
+    expect(game).toContain('challengeId === PLAZA_GROUND_ID && plazaGroundUnlocked(records) ? createPlazaGroundChallenge({ orders: requestedOrders })');
     expect(game).toContain('stage.id === FIRST_SHIFT_ID || stage.id === TWIN_FERRIES_ID || stage.id === PLAZA_GROUND_ID');
-    expect(game).toContain('const reachable = id === FIRST_SHIFT_ID || id === TWIN_FERRIES_ID || id === PLAZA_GROUND_ID || challengeAvailable.peek();');
-    expect(code('components.tsx')).toContain("challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === challengeIds.at(-1) ? undefined");
+    expect(game).toContain('const reachable = id === FIRST_SHIFT_ID || id === TWIN_FERRIES_ID || id === PLAZA_GROUND_ID || id === VALLEY_NIGHT_ID || challengeAvailable.peek();');
+    expect(code('components.tsx')).toContain("challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night' || challenge.id === challengeIds.at(-1) ? undefined");
   });
 });
 
@@ -282,7 +282,7 @@ describe('地图册里的广场地面配送', () => {
     const grid = picker.indexOf('data-part="map-plaza-ground"');
     expect(grid).toBeGreaterThan(picker.indexOf('data-part="map-twin-ferries"'));
     expect(picker.slice(grid, grid + 120)).toContain('<StageCard entry={plazaGround} />');
-    expect(picker).toContain('const { firstShift, sequence, twinFerries, plazaGround } = stageEntries(');
+    expect(picker).toContain('const { firstShift, sequence, twinFerries, plazaGround, valleyNight } = stageEntries(');
     expect(picker).toContain('airspace={airspace} shops={shops} ground={ground} />');
     expect(picker).toContain('const isStation = focus.length > 0 && stationRoofs.includes(index);');
     expect(picker).not.toMatch(/\bopening\b/);
@@ -397,7 +397,7 @@ describe('交给核心的计划', () => {
     const game = code('game.ts');
     expect(game).toContain("const controls = challenge !== null && 'plazaGround' in challenge ? challenge.plazaGround : null;");
     expect(game).toContain('if (controls === null || changingCityOrSave || !controls.setPlan(change)) return;');
-    expect(game).toContain('+ (view.phase === \'setup\' && view.plazaGround?.plan.extraDrone === true ? 1 : 0)');
+    expect(game).toContain('+ (view.phase === \'setup\' && (view.plazaGround?.plan.extraDrone === true || view.valleyNight?.plan.reach === \'cargo\') ? 1 : 0)');
   });
 });
 
@@ -445,9 +445,9 @@ describe('开班之后不能再改', () => {
 
   it('价签、改装单和小卡里的购买项这一关都不给：选择都在开班纸条上', () => {
     const components = code('components.tsx');
-    expect(components).toContain("if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush' || challenge?.id === 'plaza-ground') return null;");
-    expect(components).toContain("challenge.id === 'east-trains' || challenge.id === 'plaza-ground')) return null;");
-    expect(components).toContain("(challenge.id !== 'meal-rush' && challenge.id !== 'plaza-ground' && challenge.phase === 'setup')");
+    expect(components).toContain("if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush' || challenge?.id === 'plaza-ground' || challenge?.id === 'valley-night') return null;");
+    expect(components).toContain("challenge.id === 'east-trains' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night')) return null;");
+    expect(components).toContain("(challenge.id !== 'meal-rush' && challenge.id !== 'plaza-ground' && challenge.id !== 'valley-night' && challenge.phase === 'setup')");
   });
 });
 
@@ -574,7 +574,7 @@ describe('成绩记录', () => {
   });
 
   it('广场地面配送在记成绩的列表里，排在双渡口后面：班次记录和首通奖励按列表通用地取', () => {
-    expect(recordedShiftIds()).toEqual(['first-shift', ...challengeIds, 'twin-ferries', 'plaza-ground']);
+    expect(recordedShiftIds()).toEqual(['first-shift', ...challengeIds, 'twin-ferries', 'plaza-ground', 'valley-night']);
     expect(flagUnlocked(records({ 'plaza-ground': done }))).toBe(true);
     expect(isFirstClear(records(), true)).toBe(true);
     expect(isFirstClear(records({ 'plaza-ground': done }), true)).toBe(false);
@@ -835,7 +835,7 @@ describe('值班纸条上数订单原因的一行', () => {
 
   it('game.ts 只在广场地面配送开班之后、结算之前数各原因的单数，交给值班纸条', () => {
     const game = code('game.ts');
-    expect(game).toContain("plazaReasons: view.id === PLAZA_GROUND_ID && view.phase === 'running' ? plazaGroundReasonCounts(game) : null,");
+    expect(game).toContain("plazaReasons: (view.id === PLAZA_GROUND_ID || view.id === VALLEY_NIGHT_ID) && view.phase === 'running' ? plazaGroundReasonCounts(game) : null,");
     expect(game).toContain("import { orderReasonText, plazaGroundReasonCounts } from './challenge-plaza-ground.ts';");
     expect(code('state.ts')).toContain('readonly plazaReasons: PlazaGroundReasons | null;');
   });
@@ -853,7 +853,7 @@ describe('地图册的最佳成绩和班次记录共用一份写法', () => {
   /** 地图册里这一关的题面卡，换成给定的成绩（没给成绩时卡上没有最佳成绩）。 */
   function cardOf(id: ShiftId, record?: ChallengeRecord): StageEntry {
     const all = stageEntries(records(), true, true);
-    const entry = [all.firstShift, ...all.sequence, all.twinFerries, all.plazaGround].find((item) => item.card.id === id)!;
+    const entry = [all.firstShift, ...all.sequence, all.twinFerries, all.plazaGround, all.valleyNight].find((item) => item.card.id === id)!;
     return { ...entry, record };
   }
 

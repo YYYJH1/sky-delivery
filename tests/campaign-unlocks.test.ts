@@ -720,9 +720,9 @@ describe('调度台的栏和卡：setRules 命令', () => {
   it('每一栏每一张卡各有一项锁着它：界面按它写未开放的条件', () => {
     const state = quietState({}, false);
     const lock = (column: 'select' | 'zone' | 'pool', id: string): string | null => ruleLock(state, column, id);
-    expect([lock('select', 'fifo'), lock('select', 'deadline'), lock('select', 'roundtrip'), lock('select', 'prioOld')]).toEqual(['selectColumn', 'selectColumn', 'selectColumn', 'selectColumn']);
+    expect([lock('select', 'fifo'), lock('select', 'deadline'), lock('select', 'roundtrip'), lock('select', 'prioOld'), lock('select', 'income')]).toEqual(['selectColumn', 'selectColumn', 'selectColumn', 'selectColumn', 'selectColumn']);
     campaignOf(state).unlocks.selectColumn = 0;
-    expect([lock('select', 'fifo'), lock('select', 'deadline'), lock('select', 'roundtrip'), lock('select', 'prioCampus')]).toEqual([null, null, 'roundtrip', 'prioDistrict']);
+    expect([lock('select', 'fifo'), lock('select', 'deadline'), lock('select', 'roundtrip'), lock('select', 'prioCampus'), lock('select', 'income')]).toEqual([null, null, 'roundtrip', 'prioDistrict', 'firstBusiness']);
     expect([lock('pool', 'any'), lock('zone', 'strict')]).toEqual(['poolColumn', 'zoneColumn']);
   });
 });

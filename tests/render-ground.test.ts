@@ -272,7 +272,7 @@ describe('渲染器怎样用它们', () => {
   it('渲染器每帧调用这几个函数，路段、标记和车各自一层，车在飞机下面，路在最底下', () => {
     const renderer = code('src/render/map-renderer.ts');
     expect(renderer).toContain('groundRoads(state)');
-    expect(renderer).toContain('groundStationMarks(state)');
+    expect(renderer).toContain('groundStationSpots(state)');
     expect(renderer).toContain('groundDropMarks(state)');
     expect(renderer).toContain('vehicleFrames(state, frame.prevVehicles, frame.alpha, frame.nowSteps, this.vehicleHeadings)');
     const layers = renderer.slice(renderer.indexOf('private readonly layers = {'), renderer.indexOf('private statics!'));

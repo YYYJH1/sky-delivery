@@ -1,14 +1,16 @@
 import { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK, LARGE_ORDER_LINE, LATE_NIGHT_LINE, ORIGINAL_BUSINESS_LINES } from '../../content/business_v1.ts';
-import { SHOP_DISH_KINDS_V1 } from '../../content/shop_kinds_v1.ts';
+import { MOUNTAIN_EXPRESS_HOSPITAL_SHARE, MOUNTAIN_EXPRESS_HOSPITAL_SHOPS } from '../../content/mountain_rules_v1.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
+import { mapForCity } from '../cities.ts';
 import { DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PREP_MAX_SECONDS, PREP_MIN_SECONDS, STEPS_PER_SECOND } from '../constants.ts';
 import { fleetFlightSpeed } from '../equipment.ts';
-import { createRng, nextInt, nextRange, shuffleInPlace } from '../rng.ts';
+import { createRng, nextFloat, nextInt, nextRange, shuffleInPlace } from '../rng.ts';
 import { addOrder, nearestStation, orderById } from '../systems/orders.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { BusinessArrival, BusinessBatch, BusinessDayRecord, BusinessEvent, BusinessExpansion, BusinessLineState, BusinessResult, BusinessState, BusinessTip, LargeOrderOffer, Order, SimState, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD, dist } from '../world.ts';
+import { shopDishKind } from './city-rules.ts';
 import { districtActivityArrivals, settleDistrictActivity } from './district-activities.ts';
 import { OPERATING_WEEK_MEAL_SECOND_TICK, operatingWeekMealPlan } from './operating-week.ts';
 import { resultStep } from './rating.ts';
@@ -273,7 +275,7 @@ export function businessDayStart(state: SimState, day: number): void {
         return;
       }
       const candidates = campaign.shopOpen.flatMap((open, shop) => {
-        const dish = SHOP_DISH_KINDS_V1[shop];
+        const dish = shopDishKind(state.config.city, shop);
         return open && dish !== undefined && rule.dishes.includes(dish) ? [shop] : [];
       });
       shuffleInPlace(state.rng.business, candidates);
@@ -288,7 +290,7 @@ export function businessDayStart(state: SimState, day: number): void {
 
 function participatingShops(state: SimState, dishes: readonly string[]): number[] {
   return state.campaign?.shopOpen.flatMap((open, shop) => {
-    const dish = SHOP_DISH_KINDS_V1[shop];
+    const dish = shopDishKind(state.config.city, shop);
     return open && dish !== undefined && (dishes.length === 0 || dishes.includes(dish)) ? [shop] : [];
   }) ?? [];
 }
@@ -313,6 +315,26 @@ function teaBuildings(state: SimState, count: number): number[] {
   return buildings;
 }
 
+/**
+ * 急送业务送往的医院：地图里有医院，并且它所在的片区已经开通时，返回它的楼编号，否则 -1。
+ * 原城和水乡的地图没有医院，急送单按普通的办法选楼，随机数的用法也相同。
+ */
+function expressHospital(state: SimState): number {
+  const index = mapForCity(state.config.city).buildings.findIndex((building) => building.kind === 'hospital');
+  const building = state.world.buildings[index];
+  return building !== undefined && state.campaign?.districts[building.district]?.open === true ? index : -1;
+}
+
+/** 离医院最近的几家已开张的店里随机选一家，距离相同取编号小的。 */
+function shopNearHospital(state: SimState, shops: readonly number[], hospital: number): number {
+  const place = state.world.buildings[hospital] as { x: number; y: number };
+  const near = shops
+    .map((shop) => ({ shop, d: dist(place.x, place.y, (state.world.merchants[shop] as { x: number }).x, (state.world.merchants[shop] as { y: number }).y) }))
+    .sort((a, b) => a.d - b.d || a.shop - b.shop)
+    .slice(0, MOUNTAIN_EXPRESS_HOSPITAL_SHOPS);
+  return (near[nextInt(state.rng.business, near.length)] as { shop: number }).shop;
+}
+
 function staggeredOrders(state: SimState, line: number, schedule: BusinessSchedule): BusinessArrival[] {
   const rule = BUSINESS_LINES[line];
   if (rule?.duration === undefined) return [];
@@ -329,15 +351,19 @@ function staggeredOrders(state: SimState, line: number, schedule: BusinessSchedu
   const available = state.world.buildings.flatMap((building, index) =>
     state.campaign?.districts[building.district]?.open === true ? [index] : []);
   const planned: BusinessArrival[] = [];
+  const hospital = line === EXPRESS_LINE ? expressHospital(state) : -1;
   for (let i = 0; i < schedule.count; i++) {
-    const shop = shops[nextInt(state.rng.business, shops.length)] as number;
+    const drawn = shops[nextInt(state.rng.business, shops.length)] as number;
+    // 地图里有医院时，一部分急送单送往医院，店取离医院最近的几家
+    const toHospital = hospital >= 0 && nextFloat(state.rng.business) < MOUNTAIN_EXPRESS_HOSPITAL_SHARE;
+    const shop = toHospital ? shopNearHospital(state, shops, hospital) : drawn;
     const district = state.world.merchants[shop]?.district;
     const separate = line === CROSS_DISTRICT_LINE || cross[i] === true;
-    const targets = tea ? buildings : available.filter((id) =>
+    const targets = toHospital ? [hospital] : tea ? buildings : available.filter((id) =>
       (state.world.buildings[id]?.district !== district) === separate);
     if (targets.length === 0) continue;
     const merchant = state.world.merchants[shop];
-    if (line === EXPRESS_LINE && merchant !== undefined) {
+    if (line === EXPRESS_LINE && merchant !== undefined && !toHospital) {
       targets.sort((a, b) => {
         const first = state.world.buildings[a]!;
         const second = state.world.buildings[b]!;

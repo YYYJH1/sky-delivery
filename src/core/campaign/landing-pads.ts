@@ -1,11 +1,10 @@
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
-import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { mapForCity } from '../cities.ts';
+import { isOriginalCity, mapForCity } from '../cities.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { nearestStation } from '../systems/orders.ts';
 import type { SimState } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
-import { bayCap, bayPrice, dronePrice } from './prices.ts';
+import { bayCap, bayPrice, dronePrice, maxStationsOf } from './prices.ts';
 import { extensionRoof } from './roof-extensions.ts';
 
 export function isLandingPad(state: SimState, id: number): boolean {
@@ -20,10 +19,11 @@ export function regularStationCount(state: SimState): number {
   return state.stations.filter((station) => !station.removed && !isLandingPad(state, station.id)).length;
 }
 
-/** 旧三区共四个常规站位。南岸与东站开通后各有一个只能建在本区的站位。 */
+/** 旧三区共四个常规站位。南岸与东站开通后各有一个只能建在本区的站位，这两个站位只在原城。水乡和山城的片区共用四个站位。 */
 export function regularStationSlots(state: SimState, district?: number): number {
   const campaign = state.campaign;
   const roofs = mapForCity(state.config.city).roofs;
+  const original = isOriginalCity(state.config.city);
   let old = 0;
   let market = 0;
   let east = 0;
@@ -31,15 +31,16 @@ export function regularStationSlots(state: SimState, district?: number): number 
     if (station.removed || isLandingPad(state, station.id)) continue;
     const site = campaign?.stations[station.id];
     const location = site === undefined ? undefined : roofs[site.roof]?.district;
-    if (location === DISTRICT_EAST_STATION) east++;
-    else if (location === DISTRICT_SOUTH_MARKET) market++;
+    if (original && location === DISTRICT_EAST_STATION) east++;
+    else if (original && location === DISTRICT_SOUTH_MARKET) market++;
     else old++;
   }
-  const marketSlots = Number(campaign?.districts[DISTRICT_SOUTH_MARKET]?.open === true && market === 0);
-  const eastSlots = Number(campaign?.districts[DISTRICT_EAST_STATION]?.open === true && east === 0);
-  const oldSlots = Math.max(0, ECONOMY_V1.maxStations - old);
-  if (district === DISTRICT_SOUTH_MARKET) return marketSlots;
-  if (district === DISTRICT_EAST_STATION) return eastSlots;
+  const marketSlots = Number(original && campaign?.districts[DISTRICT_SOUTH_MARKET]?.open === true && market === 0);
+  const eastSlots = Number(original && campaign?.districts[DISTRICT_EAST_STATION]?.open === true && east === 0);
+  const oldSlots = Math.max(0, maxStationsOf(state.config.city) - old);
+  // 片区 3 在原城是南岸街市、在山城是山顶景区，片区 4 只有原城有（东站街区）。南岸街市和东站街区各有自己的站位，山顶景区和别的片区一样占常规站位
+  if (original && district === DISTRICT_SOUTH_MARKET) return marketSlots;
+  if (original && district === DISTRICT_EAST_STATION) return eastSlots;
   return district === undefined ? oldSlots + marketSlots + eastSlots : oldSlots;
 }
 

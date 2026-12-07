@@ -7,7 +7,7 @@ import { CAMPAIGN_RULES_V1 } from '../content/rules_v1.ts';
 import { RULE_IDS, STR, districtName, fmt, peakName, ruleCard } from '../content/strings.zh.ts';
 import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.zh.ts';
 import { isUnlocked, lastPeakTicket, ruleLock, ruleOpen, ruleSetInForce } from '../core/index.ts';
-import type { Command, RuleSet, SimState, UnlockKey } from '../core/index.ts';
+import type { Command, RuleLock, RuleSet, SimState } from '../core/index.ts';
 import type { ForecastOption } from './forecast.ts';
 import { wholeMoney } from './money.ts';
 import type { PeakKey } from './schedule.ts';
@@ -107,16 +107,18 @@ export interface BoardView {
 }
 
 /** 没开放的卡和栏，各写哪一条条件。 */
-function lockText(key: UnlockKey, city?: CityId): string | null {
+function lockText(key: RuleLock, city?: CityId): string | null {
   switch (key) {
     case 'poolColumn':
-      return STR.board.locked.pool;
+      return city === 'mountain' ? STR.city.mountainPool : STR.board.locked.pool;
     case 'zoneColumn':
       return STR.board.locked.zone;
     case 'prioDistrict':
-      return city === 'waterTown' ? STR.city.marketPrio : STR.board.locked.prioDistrict;
+      return city === 'waterTown' ? STR.city.marketPrio : city === 'mountain' ? STR.city.valleyPrio : STR.board.locked.prioDistrict;
     case 'roundtrip':
-      return city === 'waterTown' ? STR.city.marketRoundtrip : STR.board.locked.roundtrip;
+      return city === 'waterTown' ? STR.city.marketRoundtrip : city === 'mountain' ? STR.city.valleyRoundtrip : STR.board.locked.roundtrip;
+    case 'firstBusiness':
+      return STR.board.locked.income;
     default:
       return null;
   }
@@ -180,7 +182,7 @@ export function layoutCards(cards: readonly BoardCard[]): BoardCard[] {
 }
 
 /** 「合单策略」和「协同策略」整栏一起开放，整栏锁着时返回锁它的那一项。「调度策略」的卡各有各的条件，没有整栏的锁。 */
-function columnLockOf(state: SimState, column: RuleColumnKey): UnlockKey | null {
+function columnLockOf(state: SimState, column: RuleColumnKey): RuleLock | null {
   const first = offeredRules(column)[0];
   return column === 'select' || first === undefined ? null : ruleLock(state, column, first);
 }
@@ -189,7 +191,7 @@ function columnOf(state: SimState, column: RuleColumnKey, selectedId: string, pe
   const title = STR.board.columns[column];
   // 没开放时整栏只写条件
   const columnLock = columnLockOf(state, column);
-  if (columnLock !== null) return { key: column, title, locked: true, lockText: lockText(columnLock), cards: [] };
+  if (columnLock !== null) return { key: column, title, locked: true, lockText: lockText(columnLock, state.config.city), cards: [] };
   const cards: BoardCard[] = [];
   let prioDone = false;
   for (const id of offer?.[column] ?? offeredRules(column)) {

@@ -416,6 +416,8 @@ describe('词表：标题画面、菜单里新增的两项、设置页、制作�
         author: 'Jiahao You',
         showLicenses: '查看许可全文',
         hideLicenses: '收起',
+        licenseIntro: '《楼顶外卖站》的游戏代码以 MIT 许可发布。下面列出游戏用到的第三方程序库和字体。每一项附有许可证原文或许可说明的位置。',
+        desktopRuntimeNote: 'Electron 运行时所含 Chromium 等组件的许可说明见程序目录中的 LICENSES.chromium.html。',
       },
     });
   });

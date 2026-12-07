@@ -134,7 +134,7 @@ describe('引用关系', () => {
           continue;
         }
         const target = resolve(dirname(file), imp.specifier);
-        const inUi = target.startsWith(`${UI}/`) && /\.tsx?$/.test(target);
+        const inUi = target.startsWith(`${UI}/`) && /\.(tsx?|css)$/.test(target);
         const inContent = target.startsWith(`${join(SRC, 'content')}/`) && target.endsWith('.ts');
         const inRender = target.startsWith(`${join(SRC, 'render')}/`) && target.endsWith('.ts');
         const allowed = inUi || inContent || inRender || LICENSE_TEXTS.includes(target) || target === CORE_INDEX || target === APP_INDEX || target === SAVE_INDEX || target === AUDIO_INDEX;
@@ -223,14 +223,14 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'credits-panel.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'title-screen.tsx', 'tutorial-panel.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'components.tsx', 'credits-panel.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'ground-panels.tsx', 'handbook-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'title-screen.tsx', 'transfer-panels.tsx', 'tutorial-panel.tsx', 'valley-night-map.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
 
   it('quoteCommand 只在生成界面数据和处理命令时调用', () => {
     const users = UI_FILES.filter((file) => /\bquoteCommand\b/.test(bareCodeOf(file))).map(base).sort();
-    expect(users).toEqual(['business.ts', 'game.ts', 'procurement.ts', 'reasons.ts', 'roofs.ts', 'tags.ts', 'view-model.ts']);
+    expect(users).toEqual(['business.ts', 'game.ts', 'ground.ts', 'procurement.ts', 'reasons.ts', 'roofs.ts', 'tags.ts', 'transfer.ts', 'view-model.ts']);
   });
 
   it('界面里读状态的字段集中在几个地方：部件里没有 state.campaign 之类的读法', () => {
@@ -244,7 +244,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'credits-panel.tsx', 'title-screen.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts', 'fullscreen.ts'];
+  const IMPURE = ['main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'credits-panel.tsx', 'handbook-panel.tsx', 'title-screen.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts', 'fullscreen.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];

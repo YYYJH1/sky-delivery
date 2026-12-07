@@ -3,7 +3,7 @@
 // 口碑的计数、各项开放、日结和小结的记录、便签都是空的，价签、调度台的栏和卡、新片区都还没有开放。
 import { CONTENT_VERSION } from '../../content/version.ts';
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
-import { startingMapForCity } from '../cities.ts';
+import { groundForCity, startingMapForCity, transferForCity } from '../cities.ts';
 import { createFleetEquipment } from '../equipment.ts';
 import { createBusinessRng, createRng } from '../rng.ts';
 import { createDrones } from '../systems/drones.ts';
@@ -12,6 +12,8 @@ import type { SimConfig, SimState } from '../types.ts';
 import type { StationPlan } from '../world.ts';
 import { createBusinessState } from './business.ts';
 import { emptyTally } from './fleet.ts';
+import { attachCampaignGround } from './ground.ts';
+import { attachCampaignTransfer } from './transfer.ts';
 import { buildCampaignWorld, refreshShops } from './map.ts';
 import { emptyProcurement } from './procurement.ts';
 import { emptyServiceProgress } from './progress.ts';
@@ -38,7 +40,7 @@ export function createCampaignState(config: SimConfig): SimState {
     procurement: emptyProcurement(),
     returnRule: config.returnRule,
     stations,
-    drones: createDrones(plans),
+    drones: createDrones(plans, config),
     orders: [],
     orderBase: 0,
     pending: [],
@@ -86,5 +88,9 @@ export function createCampaignState(config: SimConfig): SimState {
     },
   };
   refreshShops(state);
+  const ground = groundForCity(config.city);
+  if (ground !== undefined) attachCampaignGround(state, ground);
+  const transfer = transferForCity(config.city);
+  if (transfer !== undefined) attachCampaignTransfer(state, transfer);
   return state;
 }

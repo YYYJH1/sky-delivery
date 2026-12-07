@@ -1,5 +1,5 @@
 import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
-import { DAY_STEPS, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, dayOf, southMarketFairNextDay, southMarketFairOffer } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, dayOf, isOriginalCity, southMarketFairNextDay, southMarketFairOffer } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
 
@@ -9,7 +9,7 @@ export type SouthFairCommand = Extract<Command, { type: 'bookSouthMarketFair' }>
 
 export function southFairView(state: SimState) {
   const campaign = state.campaign;
-  if (state.config.city === 'waterTown' || campaign?.districts[DISTRICT_SOUTH_MARKET]?.open !== true) return null;
+  if (!isOriginalCity(state.config.city) || campaign?.districts[DISTRICT_SOUTH_MARKET]?.open !== true) return null;
   const fair = campaign.southMarketFair;
   const offer = southMarketFairOffer(state);
   const nextDay = fair?.result != null && offer === null ? southMarketFairNextDay(state) : null;

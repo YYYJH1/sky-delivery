@@ -99,14 +99,17 @@ export function plazaGroundHotspots(): number[] {
   return PLAZA_GROUND_NODES.flatMap((node) => node.buildings ?? []).filter((building) => building !== PLAZA_GROUND_DROP.building);
 }
 
-/** 地图册预览里的地面配送：车能走的路段，两端的世界坐标，和广场内收货点的位置。 */
+/** 地图册预览里的地面配送：车能走的路段，两端的世界坐标，和广场内收货点的位置。只有题面把收货点挪过位置的关卡有收货点。 */
 export interface ChallengeMapGround {
   readonly roads: readonly (readonly [x0: number, y0: number, x1: number, y1: number])[];
-  readonly drop: { readonly x: number; readonly y: number };
+  readonly drop?: { readonly x: number; readonly y: number };
 }
 
+/** 广场地面配送的预览：一定有广场内收货点。 */
+export type PlazaGroundMapGround = ChallengeMapGround & { readonly drop: { readonly x: number; readonly y: number } };
+
 /** 广场地面配送的预览：环路取自这一关的路网，收货点取自关卡挪过的位置，不读地图表。 */
-export function plazaGroundMapGround(): ChallengeMapGround {
+export function plazaGroundMapGround(): PlazaGroundMapGround {
   const { nodes, edges } = PLAZA_GROUND_NETWORK;
   return {
     roads: edges.filter((edge) => edge.modes.includes('vehicle')).map(({ a, b }) => [nodes[a]!.x, nodes[a]!.y, nodes[b]!.x, nodes[b]!.y] as const),

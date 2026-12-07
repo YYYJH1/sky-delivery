@@ -4,6 +4,8 @@ import {
 } from '../src/core/index.ts';
 import type { FlightRestriction, GroundDispatchMode, Order, RoadNetwork, SimState } from '../src/core/index.ts';
 import { insideFlightRestriction } from '../src/core/flight-path.ts';
+import { bestRide, makeVehicleDrafts } from '../src/core/ground/index.ts';
+import { getPoolRule } from '../src/core/dispatch/index.ts';
 import { groundState, orderOn, run, runTo } from './ground-helpers.ts';
 
 /**
@@ -337,5 +339,41 @@ describe('限飞期间车照常走，无人机绕行或等待', () => {
     expect(both).toBe(true);
     expect(across.status).toBe(OrderStatus.Delivered);
     expect(inside.status).toBe(OrderStatus.Delivered);
+  });
+});
+
+describe('店或楼不在路网上的订单，车送不了', () => {
+  /** 路网上只挂了店 0 和楼 0：店 1、楼 1 都不在路网上。 */
+  function partialNetwork(): RoadNetwork {
+    return createRoadNetwork({
+      nodes: [{ x: 0, y: 0 }, { x: 330, y: 0, shops: [0] }, { x: 330, y: 220, buildings: [0] }, { x: 0, y: 220 }],
+      edges: [{ a: 0, b: 1 }, { a: 1, b: 2 }, { a: 2, b: 3 }, { a: 3, b: 0 }],
+    });
+  }
+
+  it('取餐点或送达点不在路网上：没有车能接，空闲的车和手上有任务的车都一样，返回 null', () => {
+    const state = groundState({ vehicles: 2, network: partialNetwork() });
+    const pool = getPoolRule('any');
+    // 手上有任务：第一张订单交给 0 号车，它的路线上有两个点
+    const first = orderOn(state, { merchant: 0, building: 0 });
+    const drafts = makeVehicleDrafts(state.ground!);
+    const ride = bestRide(state, drafts, first, state.step, pool);
+    expect(ride).not.toBeNull();
+    drafts[ride!.vehicle]!.route = ride!.route;
+    for (const spec of [{ merchant: 1, building: 0 }, { merchant: 0, building: 1 }, { merchant: 1, building: 1 }]) {
+      const order = orderOn(state, spec);
+      expect(bestRide(state, drafts, order, state.step, pool), `${spec.merchant}、${spec.building}`).toBeNull();
+      expect(bestRide(state, makeVehicleDrafts(state.ground!), order, state.step, pool)).toBeNull();
+    }
+    // 店和楼都在路网上的订单照常能接
+    expect(bestRide(state, makeVehicleDrafts(state.ground!), orderOn(state, { merchant: 0, building: 0 }), state.step, pool)).not.toBeNull();
+  });
+
+  it('不在路网上的订单整局都由无人机送：车不接，订单不会没人接', () => {
+    const state = groundState({ drone: 'near', vehicles: 1, network: partialNetwork() });
+    const order = orderOn(state, { merchant: 1, building: 1 });
+    runTo(state, 500);
+    expect(carrier(order)).toBe('drone');
+    expect(order.tDeliver).toBeGreaterThan(0);
   });
 });

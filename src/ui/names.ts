@@ -1,10 +1,10 @@
 // 楼名：按楼的种类生成，不逐栋起名。
 // 老街的住宅楼是「{n} 号院」，写字楼区的写字楼是「{字母}座」，大学城的宿舍楼是「{n} 号宿舍楼」，
-// 编号在各片区内从 1 或 A 开始。订单悬停时写成「{片区} {楼名}」，例如「老街 7 号院」。
+// 编号在各片区里按楼的种类从 1 或 A 开始数，所以东坡的医院不占住宅的序号。订单悬停时写成「{片区} {楼名}」，例如「老街 7 号院」。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
 import type { BuildingKind } from '../content/table_types.ts';
-import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
+import { STR, districtName, fmt, shopsOf } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
 import type { DistrictActivityDistrict } from '../core/index.ts';
@@ -32,6 +32,10 @@ export function buildingName(kind: BuildingKind, ordinal: number): string {
       return fmt(STR.hud.buildingName.office, { letter: letterOf(ordinal) });
     case 'dorm':
       return fmt(STR.hud.buildingName.dorm, { index: ordinal + 1 });
+    case 'inn':
+      return fmt(STR.hud.buildingName.inn, { index: ordinal + 1 });
+    case 'hospital':
+      return STR.hud.buildingName.hospital;
   }
 }
 
@@ -46,14 +50,16 @@ export interface BuildingSpec {
 }
 
 /**
- * 一批楼的楼名，下标和传入的顺序相同。序号按片区各自从头数，
- * 所以老街的第一栋是「1 号院」，写字楼区的第一栋是「A 座」。
+ * 一批楼的楼名，下标和传入的顺序相同。序号按片区和楼的种类各自从头数，
+ * 所以老街的第一栋是「1 号院」，写字楼区的第一栋是「A 座」，东坡的医院不占住宅的序号。
+ * 原城和水乡的每个片区只有一种楼，序号和只按片区数时相同。
  */
 export function buildingNames(buildings: readonly BuildingSpec[]): string[] {
-  const seen = new Map<number, number>();
+  const seen = new Map<string, number>();
   return buildings.map((b) => {
-    const ordinal = seen.get(b.district) ?? 0;
-    seen.set(b.district, ordinal + 1);
+    const group = `${b.district}/${b.kind}`;
+    const ordinal = seen.get(group) ?? 0;
+    seen.set(group, ordinal + 1);
     return buildingName(b.kind, ordinal);
   });
 }
@@ -73,8 +79,19 @@ const WATER_BUILDING_PLACES = WATER_BUILDINGS.map((building, index) =>
   placeName(building.district, WATER_BUILDING_NAMES[index]!, 'waterTown'),
 );
 
+const MOUNTAIN_BUILDINGS = mapForCity('mountain').buildings;
+const MOUNTAIN_BUILDING_NAMES = buildingNames(MOUNTAIN_BUILDINGS);
+const MOUNTAIN_BUILDING_PLACES = MOUNTAIN_BUILDINGS.map((building, index) =>
+  placeName(building.district, MOUNTAIN_BUILDING_NAMES[index]!, 'mountain'),
+);
+
+/** 这座城里每栋楼带片区的写法，下标是楼的编号。 */
+function placesOf(city?: CityId): readonly string[] {
+  return city === 'waterTown' ? WATER_BUILDING_PLACES : city === 'mountain' ? MOUNTAIN_BUILDING_PLACES : MAP_BUILDING_PLACES;
+}
+
 export function placeOfBuilding(building: number, city?: CityId): string {
-  return (city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES)[building] ?? String(building + 1);
+  return placesOf(city)[building] ?? String(building + 1);
 }
 
 /** 订单悬停要用的订单字段。 */
@@ -98,9 +115,8 @@ export function orderHoverText(order: HoverOrder, nowSteps: number, city?: CityI
 }
 
 function orderLineText(order: HoverOrder, nowSteps: number, city?: CityId): string {
-  const places = city === 'waterTown' ? WATER_BUILDING_PLACES : MAP_BUILDING_PLACES;
-  const place = places[order.building];
-  const shop = SHOPS[order.merchant];
+  const place = placesOf(city)[order.building];
+  const shop = shopsOf(city)[order.merchant];
   if (place === undefined || shop === undefined) throw new RangeError(`ui: order points at an unknown shop or building (${String(order.merchant)}, ${String(order.building)})`);
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
   const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });

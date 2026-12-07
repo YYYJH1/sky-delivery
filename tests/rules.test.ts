@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ruleName } from '../src/content/strings.zh.ts';
 import {
+  DISTRICT_EAST_STATION,
   DroneState,
   OrderStatus,
   PICK_SECONDS,
@@ -24,8 +25,9 @@ import {
 import type { DispatchContext, Drone, Order, PoolRule, SelectRule, SimState, ZoneRule } from '../src/core/index.ts';
 import { RULE_REGISTRY, getSelectRule } from '../src/core/dispatch/registry.ts';
 import { planRound } from '../src/core/dispatch/run.ts';
-import { deadlineRule, fifoRule, prioCampusRule, prioOfficeRule, prioOldRule, roundtripRule } from '../src/core/dispatch/select.ts';
+import { deadlineRule, fifoRule, incomeRule, prioCampusRule, prioOfficeRule, prioOldRule, roundtripRule } from '../src/core/dispatch/select.ts';
 import { dist } from '../src/core/world.ts';
+import { campaignOf, campaignState } from './campaign-helpers.ts';
 import { OPENING, makeOrder } from './helpers.ts';
 
 /** pendingIds 缺省为全部订单。orders 的下标必须等于订单编号，所以状态里第一张订单的编号 orderBase 是 0。 */
@@ -173,6 +175,145 @@ describe('短程优先', () => {
   it('「先到先送」在同一局面里派出先下单的', () => {
     const { state, far } = farThenNear('fifo');
     expect(dispatchRound(state).dispatched).toEqual([far.id]);
+  });
+});
+
+describe('收入优先', () => {
+  // 现在是第 1000 步（100 秒），每张订单飞到店 2 秒，出餐早已完成，取餐 1.2 秒、店到楼 1 秒（距离 110）、送达 1.2 秒，
+  // 所以预计 105.4 秒送达。承诺时间 300 步（30 秒），打赏要在承诺时间的六成（18 秒）以内送达。
+  const make = (id: number, tOrder: number, amount: number, extra: Partial<Order> = {}): Order =>
+    makeOrder({ id, tOrder, prepDone: tOrder, dMB: 110, amount, ...extra });
+
+  it('所有有可用无人机能接的订单一起，按「预计收入 / 整趟用时」从高到低排', () => {
+    // 都是 99 秒下单，预计 6.4 秒送达，在六成以内，预计收入是金额的 1.1 倍
+    // 0：6 元，整趟 10 秒，值 0.66。1：9 元，整趟 10 秒，值 0.99。2：6 元，整趟 5 秒，值 1.32。3：10.8 元，整趟 24 秒，值 0.495
+    const orders = [make(0, 990, 6), make(1, 990, 9), make(2, 990, 6), make(3, 990, 10.8)];
+    expect(incomeRule.rank(ctxWithTrip(orders, [2, 2, 2, 2], [10, 10, 5, 24], 1000))).toEqual([2, 1, 0, 3]);
+  });
+
+  it('金额高的大单整趟用时长一些，也排在金额低的近单前面，短程优先相反', () => {
+    // 近单：5.5 元，整趟 10 秒，值 0.605。大单：9.9 元，整趟 14 秒，值 0.778
+    const orders = [make(0, 990, 5.5), make(1, 990, 9.9)];
+    const ctx = ctxWithTrip(orders, [2, 2], [10, 14], 1000);
+    expect(incomeRule.rank(ctx)).toEqual([1, 0]);
+    expect(roundtripRule.rank(ctx)).toEqual([0, 1]);
+  });
+
+  it('预计送达越晚收入越低：超过承诺时间按超时折扣算，不再分赶得上和赶不上两组', () => {
+    // 金额和整趟用时都相同。预计 105.4 秒送达
+    // 0：99 秒下单，用时 64 步，在六成以内，收入 6 加打赏 0.6，值 0.66
+    // 1：80 秒下单，用时 254 步，在承诺时间以内，收入 6，值 0.6
+    // 2：60 秒下单，用时 454 步，超过承诺时间一半，收入 6 × (1 - 0.7 × 0.5133) = 3.845，值 0.3845
+    const orders = [make(0, 990, 6), make(1, 800, 6), make(2, 600, 6)];
+    const ctx = ctxWithTrip(orders, [2, 2, 2], [10, 10, 10], 1000);
+    expect(incomeRule.rank(ctx)).toEqual([0, 1, 2]);
+    // 已经赶不上的订单只要单位用时的收入更高，也排在赶得上的订单前面，时限优先相反
+    const late = [make(0, 990, 5), make(1, 600, 9)]; // 0：值 0.55。1：用时 454 步，收入 9 × 0.6411 = 5.77，值 0.577
+    expect(incomeRule.rank(ctxWithTrip(late, [2, 2], [10, 10], 1000))).toEqual([1, 0]);
+    expect(deadlineRule.rank(ctxWithTrip(late, [2, 2], [10, 10], 1000))).toEqual([0, 1]);
+  });
+
+  it('取消时限取订单实际的：送往的片区星级越高越短，预计取餐时刻超过它的订单按 0 算', () => {
+    // 订单 0：50 秒下单，金额 100，预计 102 秒取餐，已经等了 52 秒。订单 1：99 秒下单，金额 6
+    const run = (star: number): number[] => {
+      const state = campaignState();
+      campaignOf(state).districts[0]!.star = star;
+      state.orders = [make(0, 500, 100), make(1, 990, 6)];
+      return incomeRule.rank({ state, now: 1000, pendingIds: [0, 1], flyTime: [2, 2], tripTime: () => [10, 10] });
+    };
+    expect(run(1)).toEqual([0, 1]); // 取消时限 90 秒
+    expect(run(2)).toEqual([0, 1]); // 90 秒
+    expect(run(3)).toEqual([0, 1]); // 65 秒
+    expect(run(4)).toEqual([1, 0]); // 50 秒：取走之前就取消
+    expect(run(5)).toEqual([1, 0]); // 40 秒
+  });
+
+  it('沙盒模式的取消时限固定是 90 秒，列车批次的订单只有一个承诺时间（30 秒）', () => {
+    const sandbox = ctxWithTrip([make(0, 100, 100), make(1, 990, 6)], [2, 2], [10, 10], 1000); // 订单 0：10 秒下单，已经等了 92 秒
+    expect(incomeRule.rank(sandbox)).toEqual([1, 0]);
+    const nearly = ctxWithTrip([make(0, 120, 100), make(1, 990, 6)], [2, 2], [10, 10], 1000); // 12 秒下单，等了 90 秒，还来得及
+    expect(incomeRule.rank(nearly)).toEqual([0, 1]);
+    const run = (activity: boolean): number[] => {
+      const state = campaignState();
+      state.orders = [make(0, 700, 100, activity ? { districtActivity: DISTRICT_EAST_STATION } : {}), make(1, 990, 6)];
+      return incomeRule.rank({ state, now: 1000, pendingIds: [0, 1], flyTime: [2, 2], tripTime: () => [10, 10] });
+    };
+    expect(run(false)).toEqual([0, 1]); // 70 秒下单，等了 32 秒，一星的取消时限是 90 秒
+    expect(run(true)).toEqual([1, 0]); // 列车批次 30 秒内没取走就取消
+  });
+
+  it('限飞空域里预计送达的步取核心给的预测，不用直线飞行的估计', () => {
+    // 两张订单的下单时间、金额和整趟用时都相同，只有预测的送达步不同：订单 0 在第 1500 步，订单 1 在第 1060 步
+    const orders = [make(0, 990, 6), make(1, 990, 6)];
+    const ctx = { ...ctxWithTrip(orders, [2, 2], [10, 10], 1000), deliveryStep: [1500, 1060] };
+    expect(incomeRule.rank(ctx)).toEqual([1, 0]);
+    expect(incomeRule.rank(ctxWithTrip(orders, [2, 2], [10, 10], 1000))).toEqual([0, 1]); // 没有预测时两张一样，按编号
+  });
+
+  it('没有可用无人机能接的订单排在最后，预计取消的排在它们前面。用时相同时按下单时间，再按编号', () => {
+    const orders = [
+      make(0, 990, 50), // 没有无人机能接，金额再高也排在最后
+      make(1, 100, 1), // 10 秒下单，已经等了 92 秒，预计取消
+      make(2, 990, 6),
+      make(3, 990, 6), // 与订单 2 的值相同，编号大
+      make(4, 985, 6), // 与订单 2 的值相同，下单更早
+    ];
+    expect(incomeRule.rank(ctxWithTrip(orders, [Infinity, 2, 2, 2, 2], [Infinity, 10, 10, 10, 10], 1000))).toEqual([4, 2, 3, 1, 0]);
+  });
+
+  it('只排待派的订单：下标对应 pendingIds，不是订单编号', () => {
+    const orders = Array.from({ length: 6 }, (_, id) => make(id, 990, 6));
+    expect(incomeRule.rank(ctxWithTrip(orders, [2, 2], [10, 5], 1000, [4, 1]))).toEqual([1, 0]);
+  });
+
+  it('整趟用时为 0 时不出现 NaN：排在最前', () => {
+    const orders = [make(0, 990, 6), make(1, 990, 6)];
+    expect(incomeRule.rank(ctxWithTrip(orders, [2, 2], [10, 0], 1000))).toEqual([1, 0]);
+  });
+
+  it('只读：排序包含每张待派订单，不改状态', () => {
+    const state = createState({ scenario: 'threeDistricts', drones: 4, peakRate: 82, gateInterval: 0.8, seed: 42, rules: { select: 'income' } });
+    advance(state, 600);
+    const before = hashState(state);
+    const round = buildRound(state);
+    expect(round.ctx.pendingIds.length).toBeGreaterThan(1);
+    const ranked = incomeRule.rank(round.ctx);
+    expect([...ranked].sort((a, b) => a - b)).toEqual(round.ctx.pendingIds.map((_, k) => k));
+    expect(hashState(state)).toBe(before);
+  });
+
+  /** 一座站、一架飞机、同一家店的两张订单：近的小单先下单，远的大单后下单。 */
+  function smallNearThenBigFar(select: string) {
+    const state = createState({ ...OPENING, drones: 1, rules: { select } });
+    const shop = state.world.merchants[0] as { x: number; y: number };
+    const distances = state.world.buildings.map((b) => dist(shop.x, shop.y, b.x, b.y));
+    const near = addOrder(state, { merchant: 0, building: distances.indexOf(Math.min(...distances)), portion: 1, prepSteps: 40, tOrder: 100 });
+    const far = addOrder(state, { merchant: 0, building: distances.indexOf(Math.max(...distances)), portion: 2, prepSteps: 40, tOrder: 105 });
+    state.step = 150;
+    return { state, near, far };
+  }
+
+  it('一轮派单：大单整趟用时更长，单位用时的收入仍然更高，收入优先先派大单，先到先送和短程优先先派小单', () => {
+    const { state, near, far } = smallNearThenBigFar('income');
+    const trip = buildRound(state).ctx.tripTime();
+    expect(trip[1] as number).toBeGreaterThan(trip[0] as number);
+    expect(far.amount / (trip[1] as number)).toBeGreaterThan(near.amount / (trip[0] as number));
+    const result = dispatchRound(state);
+    expect(result.dispatched).toEqual([far.id]);
+    expect(result.early).toEqual([far.id]); // 比按下单顺序更早，记一次提前派出
+    expect(near.status).toBe(OrderStatus.Pending);
+    for (const select of ['fifo', 'roundtrip']) {
+      const other = smallNearThenBigFar(select);
+      expect(dispatchRound(other.state).dispatched).toEqual([other.near.id]);
+    }
+  });
+
+  it('核心里名称按界面上的写法，经营模式可以直接选用', () => {
+    expect(ruleIds('select')).toContain('income');
+    expect(RULE_NAMES.income).toBe(ruleName('income'));
+    const state = createState({ ...OPENING, drones: 1 });
+    setRules(state, { select: 'income' });
+    expect(state.rules.select).toBe('income');
   });
 });
 
@@ -718,7 +859,7 @@ describe('规则注册表', () => {
   });
 
   it('每一栏列出已有的卡', () => {
-    expect(ruleIds('select')).toEqual(['fifo', 'deadline', 'roundtrip', 'prioOld', 'prioOffice', 'prioCampus']);
+    expect(ruleIds('select')).toEqual(['fifo', 'deadline', 'roundtrip', 'prioOld', 'prioOffice', 'prioCampus', 'income']);
     expect(ruleIds('zone')).toEqual(['global', 'hybrid', 'strict']);
     expect(ruleIds('pool')).toEqual(['single', 'same', 'any']);
   });

@@ -3,7 +3,7 @@
 // 不另写一份派单逻辑，也不修改状态：这两个函数和规则的 rank 都只读状态。
 import type { SimState } from '../types.ts';
 import { getSelectRule } from './registry.ts';
-import { buildRound, planRound, roundSequence } from './run.ts';
+import { buildRound, executableItems, planRound, roundSequence } from './run.ts';
 
 export interface DispatchPreview {
   /**
@@ -27,7 +27,7 @@ export function previewDispatch(state: SimState): DispatchPreview {
   const { ctx } = round;
   if (ctx.pendingIds.length === 0) return { ids: [], dispatching: 0 };
   const sequence = roundSequence(round, getSelectRule(state.rules.select));
-  const plan = planRound(round, sequence);
+  const plan = executableItems(state, round, planRound(round, sequence));
   const first = plan.map((item) => ctx.pendingIds[item.k] as number);
   const taken = new Set(first);
   const rest = sequence.map((k) => ctx.pendingIds[k] as number).filter((id) => !taken.has(id));

@@ -18,13 +18,21 @@
 // - 取点的位置固定时，送点的位置从前往后试。取点和送点之间的某个点让载量超了或让已有订单推迟过多，更靠后的送点位置会包含同一个点，也不可行，不用再试。
 // - 同乘只与取点之前机上有几张订单、取点之后有没有别的取餐点有关（见 ridesWithOthers），不用生成路线就能判断。
 // - 只为最后选中的位置生成路线数组。
-import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, StopKind, TAKEOFF_STEPS } from '../constants.ts';
-import { fleetActionSteps, fleetStepDistance } from '../equipment.ts';
+// 有限飞区时（hasFlightRestriction）每一段飞行取整步、等出餐要悬停耗电、回站要选站，预测的运算与上面不同，由 restrictedInsertion 做（见 scanRestrictedDraft），
+// 做法同样是共用取点之前的部分、不可行就不再往下试，运算用的是 restricted-route.ts 里预测用的同一份，所以与逐个位置整条重算的结果逐位相同。
+import { hasFlightRestriction } from '../airspace.ts';
+import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, StopKind, TAKEOFF_STEPS } from '../constants.ts';
+import { fleetActionSteps } from '../equipment.ts';
+import { droneCapacity, droneReserve, droneStepDistance } from '../fleet-kinds.ts';
+import { isAirFree } from '../systems/drones.ts';
 import { orderById } from '../systems/orders.ts';
 import { backDistance } from '../systems/stations.ts';
+import { backReach, hasTransfers, returnOption, routeNeedsTransfer, tripNeedsTransfer } from '../transfer/plan.ts';
+import type { FlightPoint } from '../flight-path.ts';
 import type { Drone, Order, RouteStop, SimState } from '../types.ts';
 import { dist } from '../world.ts';
-import { lockedFlightStops, predictRestrictedRoute, stopsForOrder } from './restricted-route.ts';
+import { TAIL_DONE, TAIL_GENERIC, contextFor, predictRestrictedRoute, returnLeg, stopsForOrder, timedTable, visitStop, walkRemaining } from './restricted-route.ts';
+import type { LegOut, TimedContext, TimedTable, Walker } from './restricted-route.ts';
 import type { PoolRule, ZoneRule } from './types.ts';
 
 // ---- 一条路线的表 ----
@@ -59,8 +67,12 @@ interface RouteTable {
   overloadAt: number;
   /** 路线上最后一个送达点的编号，没有时为 -1 */
   lastDrop: number;
-  /** 从最后一个送达点回站的距离，用到时才算，没算时为 NaN */
+  /** 从最后一个送达点直接回站的距离，用到时才算，没算时为 NaN */
   back: number;
+  /** 从最后一个送达点回站的距离，有中转站时取直接回站和补完电能飞到站的最近的中转站里较近的，用到时才算，没算时为 NaN。只有路线可以借中转站时才用（far） */
+  backVia: number;
+  /** 原路线可以借中转站：飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单。没有中转站时为假 */
+  far: boolean;
   tab: number[];
 }
 
@@ -72,15 +84,21 @@ export interface DraftDrone {
   from: { id: number; station: number };
   /** 当前试算路线的表，路线改变时清掉 */
   forecast: RouteTable | null;
+  /** 有限飞区时当前试算路线的预测表。没算过为 undefined，路线走不通为 null，路线改变时清掉 */
+  timed: TimedTable | null | undefined;
 }
 
-/** 给每架飞机做一份试算。飞机停在停机位上时，出发站就是它所在的站。 */
+/**
+ * 给每架飞机做一份试算。飞机停在停机位上时，出发站就是它所在的站。
+ * 回站路上接单的飞机（空中接单）这一趟从它预约的站算起。
+ */
 export function makeDrafts(state: SimState): DraftDrone[] {
   return state.drones.map((d) => ({
     drone: d,
     route: d.route,
-    from: { id: d.id, station: d.departed >= 0 ? d.departed : d.station },
+    from: { id: d.id, station: isAirFree(d) ? d.target : d.departed >= 0 ? d.departed : d.station },
     forecast: null,
+    timed: undefined,
   }));
 }
 
@@ -91,17 +109,19 @@ export function draftAssign(draft: DraftDrone, order: Order): void {
     { kind: StopKind.Drop, order: order.id },
   ];
   draft.forecast = null;
+  draft.timed = undefined;
 }
 
 /** 订单插进一架飞机的路线：试算里它的路线换成算好的新路线。 */
 export function draftInsert(draft: DraftDrone, route: RouteStop[]): void {
   draft.route = route;
   draft.forecast = null;
+  draft.timed = undefined;
 }
 
-/** 机上份量：订单份量和载量的较小值，保证单张订单一定送得动。 */
-function unitsOf(state: SimState, order: Order): number {
-  return Math.min(order.portion, state.capacity);
+/** 机上份量：订单份量和这架飞机的载量的较小值，保证单张订单一定送得动。 */
+function unitsOf(state: SimState, order: Order, d: Pick<Drone, 'kind'>): number {
+  return Math.min(order.portion, droneCapacity(state, d));
 }
 
 /** 路线预测的起点：起始时刻和路线开头已经锁定的点数。锁定的是正在等出餐、正在取餐或送达的那一个。 */
@@ -124,14 +144,18 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
   }
 }
 
-/** 订单交给这架停在停机位上的飞机时的预计送达时刻。 */
-export function predictIdle(state: SimState, d: Drone, order: Order, now: number): number {
-  if (state.config.flightRestriction !== undefined) {
-    return predictRestrictedRoute(state, d, stopsForOrder(order), now)?.finish ?? Infinity;
+/**
+ * 订单交给这架没有任务的飞机时的预计送达时刻：停在停机位上的要先起飞，回站路上接单的（空中接单）从现在的位置直接飞往店。
+ * 飞行、取餐和送达都用实际飞行一样的每步距离和动作步数。
+ */
+export function predictIdle(state: SimState, d: Drone, order: Order, now: number, timed?: TimedContext): number {
+  if (hasFlightRestriction(state)) {
+    return predictRestrictedRoute(state, d, stopsForOrder(order), now, undefined, timed)?.finish ?? Infinity;
   }
   const shop = state.world.merchants[order.merchant] as { x: number; y: number };
-  const stepDistance = fleetStepDistance(state);
-  let t = now + fleetActionSteps(state, TAKEOFF_STEPS) + dist(d.x, d.y, shop.x, shop.y) / stepDistance;
+  const stepDistance = droneStepDistance(state, d);
+  const takeoff = isAirFree(d) ? 0 : fleetActionSteps(state, TAKEOFF_STEPS);
+  let t = now + takeoff + dist(d.x, d.y, shop.x, shop.y) / stepDistance;
   if (t < order.prepDone) t = order.prepDone;
   return t + fleetActionSteps(state, PICK_STEPS) + order.dMB / stepDistance + fleetActionSteps(state, DROP_STEPS);
 }
@@ -144,10 +168,10 @@ export function predictIdle(state: SimState, d: Drone, order: Order, now: number
 function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], now: number): RouteTable {
   const { t0, locked } = routeStart(state, d, route, now);
   const { merchants, buildings } = state.world;
-  const stepDistance = fleetStepDistance(state);
+  const stepDistance = droneStepDistance(state, d);
   const pickSteps = fleetActionSteps(state, PICK_STEPS);
   const dropSteps = fleetActionSteps(state, DROP_STEPS);
-  const capacity = state.capacity;
+  const capacity = droneCapacity(state, d);
   const L = route.length;
   const S = L + 1;
   const tab = new Array<number>(SEGMENTS * S).fill(0);
@@ -170,7 +194,7 @@ function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], no
     const order = orderById(state, stop.order) as Order;
     const pickup = stop.kind === StopKind.Pickup;
     const place = pickup ? (merchants[order.merchant] as { x: number; y: number }) : (buildings[order.building] as { x: number; y: number });
-    const units = unitsOf(state, order);
+    const units = unitsOf(state, order, d);
     tab[PX * S + k] = place.x;
     tab[PY * S + k] = place.y;
     tab[PICK * S + k] = pickup ? 1 : 0;
@@ -213,7 +237,8 @@ function analyzeRoute(state: SimState, d: Drone, route: readonly RouteStop[], no
     if (tab[PICK * S + k] === 1) nextPick = k;
     tab[NEXT_PICK * S + k] = nextPick;
   }
-  return { finish: t, length: L, locked, overloadAt, lastDrop, back: Number.NaN, tab };
+  const far = hasTransfers(state) && (d.farTrip === true || routeNeedsTransfer(state, d, route));
+  return { finish: t, length: L, locked, overloadAt, lastDrop, back: Number.NaN, backVia: Number.NaN, far, tab };
 }
 
 /**
@@ -264,38 +289,133 @@ export interface InsertionChoice {
   increase: number;
 }
 
-function restrictedInsertion(
-  state: SimState, drafts: readonly DraftDrone[], order: Order, now: number, pool: PoolRule, zone: ZoneRule,
-): InsertionChoice | null {
-  const [pickup, drop] = stopsForOrder(order);
-  let best: InsertionChoice | null = null;
-  for (const draft of drafts) {
-    const { drone, route } = draft;
-    if (route.length === 0 || blocked(state, draft, order, now, pool, zone)) continue;
-    const base = predictRestrictedRoute(state, drone, route, now);
-    if (base === null) continue;
-    for (let i = lockedFlightStops(drone); i <= route.length; i++) {
-      for (let j = i; j <= route.length; j++) {
-        const next = [...route.slice(0, i), pickup, ...route.slice(i, j), drop, ...route.slice(j)];
-        if (!ridesWithOthers(drone, next, order.id)) continue;
-        const candidate = predictRestrictedRoute(state, drone, next, now);
-        if (candidate === null || candidate.energy > drone.battery) continue;
-        let delaysExisting = false;
-        for (const [id, baseline] of base.deliveries) {
-          if (candidate.deliveries.get(id)! > baseline + pool.pushLimit) {
-            delaysExisting = true;
-            break;
+/** 有限飞区时一次 bestInsertion 里选中的位置：drafts 里的下标（没有为 -1）、取点和送点各插在原路线的哪个点之前。模块里只有这一份，不会重入。 */
+const timedScan = { draft: -1, i: 0, j: 0, increase: Infinity, arrival: 0 };
+const ORIGIN = { x: 0, y: 0 };
+/** 沿新路线走的三个游标：取点之前和取点本身、取点之后到送点之前、送点和送点之后。 */
+const walkPick: Walker = { time: 0, energy: 0, load: 0, at: ORIGIN, reached: 0 };
+const walkMiddle: Walker = { time: 0, energy: 0, load: 0, at: ORIGIN, reached: 0 };
+const walkTail: Walker = { time: 0, energy: 0, load: 0, at: ORIGIN, reached: 0 };
+const backLeg: LegOut = { distance: 0, arrival: 0 };
+
+function copyWalker(to: Walker, from: Walker): void {
+  to.time = from.time;
+  to.energy = from.energy;
+  to.load = from.load;
+  to.at = from.at;
+}
+
+/** walkRemaining 遇到要特别算的飞行时的做法：逐个点按 visitStop 走完，结果与 walkRemaining 相同。 */
+function walkRemainingGeneric(ctx: TimedContext, table: TimedTable, j: number, tail: Walker, pushLimit: number, reserve: number, battery: number): boolean {
+  for (let s = j; s < table.length; s++) {
+    if (!visitStop(ctx, tail, table.speed, table.capacity, table.target[s] as FlightPoint, table.taking[s] as boolean, table.prep[s] as number, table.units[s] as number)) return false;
+    if (!(table.taking[s] as boolean) && tail.time > (table.done[s] as number) + pushLimit) return false;
+    if (tail.time - table.finish >= timedScan.increase || tail.energy + HOVER_MARGIN + reserve > battery) return false;
+  }
+  return true;
+}
+
+/**
+ * 有限飞区时，在一架飞机的试算路线里找增加量最小的可行插入，比 timedScan 里已有的更小才替换。
+ * 与逐个位置生成新路线、沿整条路线预测（predictRestrictedRoute）的做法给出完全相同的结果，只是不再重复算相同的部分：
+ * - 新路线里取点之前的部分与原路线完全相同，直接取预测表。
+ * - 取点的位置固定时，送点的位置从前往后试，取点和送点之间的路线一点一点往后走。走到某一点时超载、飞不过去、点落在限飞区里，
+ *   或者让已有订单推迟过多，更靠后的送点位置会包含同一个点，也不可行，不用再试。
+ * 每一步的运算、每个浮点数的运算次序都与沿新路线预测时相同（visitStop 和 returnLeg 是预测用的同一份），所以选中哪架飞机的哪个位置、预计送达时刻、增加量都逐位相同。
+ * 取点位置先按从小到大，送点位置也按从小到大试，增加量相同时留下先试到的。
+ * 沿路线走的时刻和耗电都只增不减，所以走到一半时刻的增加量已经不小于选中的，或者耗电加上悬停余量和保留电量已经超过电池，
+ * 这个位置和更靠后的送点位置都不会再被选中，不用再往下走。
+ */
+function scanRestrictedDraft(ctx: TimedContext, index: number, drone: Drone, table: TimedTable, order: Order, shop: FlightPoint, home: FlightPoint, pushLimit: number): void {
+  const { length, speed, capacity } = table;
+  const units = Math.min(order.portion, capacity);
+  const reserve = droneReserve(ctx.state, drone);
+  const battery = drone.battery;
+  // 有中转站时，加上这张订单的路线可以借中转站：原路线可以借，或者这张订单满电也直接回不了站
+  const far = ctx.transfers && (table.far || tripNeedsTransfer(ctx.state, drone, shop, home, order.dMB));
+  const pick = walkPick;
+  const middle = walkMiddle;
+  const tail = walkTail;
+  for (let i = table.locked; i <= length; i++) {
+    // 同乘：取点之前机上已经有订单，或者取点和送点之间有别的取餐点
+    const together = (table.aboard[i] as number) > 0;
+    const nextPick = table.nextPick[i] as number;
+    if (!together && nextPick >= length) continue;
+    if ((table.load[i] as number) + units > capacity) continue;
+    pick.time = table.time[i] as number;
+    pick.energy = table.energy[i] as number;
+    pick.load = table.load[i] as number;
+    pick.at = table.at[i] as FlightPoint;
+    if (!visitStop(ctx, pick, speed, capacity, shop, true, order.prepDone, units)) continue;
+    if (pick.time - table.finish >= timedScan.increase || pick.energy + HOVER_MARGIN + reserve > battery) continue;
+    copyWalker(middle, pick);
+    for (let j = i; ; j++) {
+      if (together || nextPick < j) {
+        // 送点插在第 j 个点之前，再沿原路线剩下的点（第 j 到 L - 1 个）走完
+        copyWalker(tail, middle);
+        if (visitStop(ctx, tail, speed, capacity, home, false, 0, units)) {
+          const arrival = tail.time;
+          let feasible = tail.time - table.finish < timedScan.increase && !(tail.energy + HOVER_MARGIN + reserve > battery);
+          if (feasible) {
+            const status = walkRemaining(ctx, table, j, tail, pushLimit, timedScan.increase, reserve, battery);
+            if (status === TAIL_GENERIC) feasible = walkRemainingGeneric(ctx, table, j, tail, pushLimit, reserve, battery);
+            else feasible = status === TAIL_DONE;
+          }
+          const back = feasible ? returnLeg(ctx, drone, tail.at, tail.time, backLeg) : null;
+          let enough = false;
+          if (back !== null) {
+            // 回站的一段与 predictRestrictedRoute 相同：路线可以借中转站，并且送完剩下的电不够直接飞回站时，先飞到中转站补电再回站，需要的电量只算到中转站
+            let toBack = backLeg.distance;
+            if (far) {
+              const option = returnOption(ctx.state, drone, tail.at, back, battery - tail.energy - HOVER_MARGIN, tail.time);
+              if (option !== null && option.transfer >= 0) toBack = option.first;
+            }
+            enough = !(tail.energy + toBack + HOVER_MARGIN + reserve > battery);
+          }
+          if (enough) {
+            const increase = tail.time - table.finish;
+            if (timedScan.draft < 0 || increase < timedScan.increase) {
+              timedScan.draft = index;
+              timedScan.i = i;
+              timedScan.j = j;
+              timedScan.increase = increase;
+              timedScan.arrival = arrival;
+            }
           }
         }
-        if (delaysExisting) continue;
-        const increase = candidate.finish - base.finish;
-        if (best === null || increase < best.increase) {
-          best = { droneId: drone.id, route: next, arrival: candidate.deliveries.get(order.id)!, increase };
-        }
       }
+      if (j === length) break;
+      // 把原路线的第 j 个点放进取点和送点之间
+      if (!visitStop(ctx, middle, speed, capacity, table.target[j] as FlightPoint, table.taking[j] as boolean, table.prep[j] as number, table.units[j] as number)) break;
+      if (!(table.taking[j] as boolean) && middle.time > (table.done[j] as number) + pushLimit) break;
+      if (middle.time - table.finish >= timedScan.increase || middle.energy + HOVER_MARGIN + reserve > battery) break;
     }
   }
-  return best;
+}
+
+function restrictedInsertion(
+  state: SimState, drafts: readonly DraftDrone[], order: Order, now: number, pool: PoolRule, zone: ZoneRule, timed: TimedContext | undefined,
+): InsertionChoice | null {
+  const shop = state.world.merchants[order.merchant];
+  const home = state.world.buildings[order.building];
+  if (shop === undefined || home === undefined) return null;
+  const ctx = contextFor(state, now, timed);
+  timedScan.draft = -1;
+  timedScan.increase = Infinity;
+  for (let n = 0; n < drafts.length; n++) {
+    const draft = drafts[n] as DraftDrone;
+    if (draft.route.length === 0 || blocked(state, draft, order, now, pool, zone)) continue;
+    const table = draft.timed === undefined ? (draft.timed = timedTable(ctx, draft.drone, draft.route)) : draft.timed;
+    if (table === null) continue;
+    scanRestrictedDraft(ctx, n, draft.drone, table, order, shop, home, pool.pushLimit);
+  }
+  if (timedScan.draft < 0) return null;
+  const draft = drafts[timedScan.draft] as DraftDrone;
+  const route = draft.route;
+  const pickup: RouteStop = { kind: StopKind.Pickup, order: order.id };
+  const drop: RouteStop = { kind: StopKind.Drop, order: order.id };
+  const next = [...route.slice(0, timedScan.i), pickup, ...route.slice(timedScan.i, timedScan.j), drop, ...route.slice(timedScan.j)];
+  return { droneId: draft.drone.id, route: next, arrival: timedScan.arrival, increase: timedScan.increase };
 }
 
 /** 一次 bestInsertion 里新订单的量，和到现在为止选中的位置。模块里只有这一份，bestInsertion 不会重入。 */
@@ -304,9 +424,9 @@ const scan = {
   my: 0,
   bx: 0,
   by: 0,
-  units: 0,
+  portion: 0,
   prepDone: 0,
-  capacity: 0,
+  dMB: 0,
   pushLimit: 0,
   /** 选中的位置：drafts 里的下标（没有为 -1）、取点和送点各插在原路线的哪个点之前 */
   draft: -1,
@@ -321,15 +441,21 @@ const scan = {
  * 取点插在第 i 个点之前，送点插在第 j 个点之前（i 不大于 j，j 等于 L 是放在最后），先按 i 再按 j 从小到大试，所以增加量相同时留下先试到的。
  */
 function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable): void {
-  const { mx, my, bx, by, units, prepDone, capacity, pushLimit } = scan;
-  const stepDistance = fleetStepDistance(state);
+  const { mx, my, bx, by, portion, prepDone, dMB, pushLimit } = scan;
+  const capacity = droneCapacity(state, d);
+  const units = Math.min(portion, capacity);
+  const reserve = droneReserve(state, d);
+  const stepDistance = droneStepDistance(state, d);
   const pickSteps = fleetActionSteps(state, PICK_STEPS);
   const dropSteps = fleetActionSteps(state, DROP_STEPS);
   const L = table.length;
   const S = L + 1;
   const tab = table.tab;
   const iEnd = table.overloadAt < L ? table.overloadAt : L;
-  let backNew = Number.NaN; // 新订单的送达点回站的距离，用到时才算
+  let backNew = Number.NaN; // 新订单的送达点直接回站的距离，用到时才算
+  const transfers = hasTransfers(state);
+  let newFar = -1; // 路线（加上新订单）可以借中转站吗：-1 还没算，0 不可以，1 可以
+  let viaNew = Number.NaN; // 新订单的送达点回站、取直接回站和经中转站里较近的，用到时才算
   for (let i = table.locked; i <= iEnd; i++) {
     // 取点之前的部分与原路线相同。机上份量再加上新订单的份量不能超过载量
     const loadBefore = tab[LOAD * S + i];
@@ -380,7 +506,8 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
           }
         }
         if (feasible) {
-          // 电量：新路线的总距离，加上最后一个送达点回站的距离（回归属站，买了就近降落之后是最近的站）、悬停余量和保留电量
+          // 电量：新路线的总距离，加上最后一个送达点回站的距离（回归属站，买了就近降落之后是最近的站）、悬停余量和保留电量。
+          // 直接回站不够电时，路线可以借中转站（原路线或新订单满电也直接回不了站）才再试经中转站：回站取补完电能飞到站的最近的中转站
           let back: number;
           if (table.lastDrop >= j) {
             if (Number.isNaN(table.back)) table.back = backDistance(state, d, tab[PX * S + table.lastDrop], tab[PY * S + table.lastDrop]);
@@ -389,7 +516,21 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
             if (Number.isNaN(backNew)) backNew = backDistance(state, d, bx, by);
             back = backNew;
           }
-          if (!(dTravel + back + HOVER_MARGIN + RESERVE > d.battery)) {
+          let enough = !(dTravel + back + HOVER_MARGIN + reserve > d.battery);
+          if (!enough && transfers) {
+            if (newFar < 0) newFar = table.far || tripNeedsTransfer(state, d, { x: mx, y: my }, { x: bx, y: by }, dMB) ? 1 : 0;
+            if (newFar === 1) {
+              if (table.lastDrop >= j) {
+                if (Number.isNaN(table.backVia)) table.backVia = backReach(state, d, tab[PX * S + table.lastDrop], tab[PY * S + table.lastDrop]);
+                back = table.backVia;
+              } else {
+                if (Number.isNaN(viaNew)) viaNew = backReach(state, d, bx, by);
+                back = viaNew;
+              }
+              enough = !(dTravel + back + HOVER_MARGIN + reserve > d.battery);
+            }
+          }
+          if (enough) {
             const increase = dTime - table.finish;
             if (scan.draft < 0 || increase < scan.increase) {
               scan.draft = index;
@@ -434,17 +575,18 @@ export function bestInsertion(
   now: number,
   pool: PoolRule,
   zone: ZoneRule,
+  timed?: TimedContext,
 ): InsertionChoice | null {
-  if (state.config.flightRestriction !== undefined) return restrictedInsertion(state, drafts, order, now, pool, zone);
+  if (hasFlightRestriction(state)) return restrictedInsertion(state, drafts, order, now, pool, zone, timed);
   const shop = state.world.merchants[order.merchant] as { x: number; y: number };
   const home = state.world.buildings[order.building] as { x: number; y: number };
   scan.mx = shop.x;
   scan.my = shop.y;
   scan.bx = home.x;
   scan.by = home.y;
-  scan.units = unitsOf(state, order);
+  scan.portion = order.portion;
   scan.prepDone = order.prepDone;
-  scan.capacity = state.capacity;
+  scan.dMB = order.dMB;
   scan.pushLimit = pool.pushLimit;
   scan.draft = -1;
   scan.increase = Infinity;

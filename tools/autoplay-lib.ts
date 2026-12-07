@@ -43,11 +43,27 @@
 // 4 只买飞机（dronesOnly）。只买飞机和放下这些飞机必须的停机位，不建站，不升起降口，不买货箱，换卡和均衡相同。
 //   开通写字楼区和大学城不算「买其他」：它们是片区的开通，不是对运力的投入，不开通就无法继续往前走。
 // 5 不操作（idle）。点完开局的五张订单之后什么也不做，作为参照。
+//
+// ---- 山城 ----
+// 山城（city 为 mountain）里均衡和全程不换卡两种玩法在上面的清单之外，多做下面几件事。其余玩法（只扩建一座站、只买飞机、不操作）不建谷地和东坡的站，用不上它们。
+//   甲 谷地建站是地面车的底座：谷地有了第一座普通站之后，在环路上挂着的店和楼最多的路口建一座地面站，买满两辆车。
+//      谷地最近一天的准时率不到 90% 时，再建第二座地面站，也买满两辆车。
+//   乙 东坡开通并建了站之后，东坡最近一天的退单率不低于四星线（4%）时，按顺序补一样办法：第一座中转站（便宜、早期），第一架货运机（贵、中期），
+//      第二座中转站，就近降落，长续航电池，第二架货运机。
+//      中转站建在离东坡站最近的空位上。货运机放进西坡最后建的那座站（跨谷单从西坡的店出发），没有两个空停机位时先加停机位。
+//      每补一样，隔两个游戏日再看，让日结的统计看得到效果。东坡的退单率低于四星线之后不再补。
+//      钱够了（余额不少于货运机价格的三倍）也买货运机，不看退单率。
+//   丙 站位按片区留：谷地、东坡、山顶景区各留一座普通站的名额，名额用完之前不在别处建第二座站。
+//      东坡开通并建了站之后，西坡再建第二座站（跨谷单从西坡的店出发，要有足够的飞机），有名额才建。
+//      新片区建了第一座站之后，先给它配到 4 架本地飞机，再看别的购买。
+//   丁 货运机的两个停机位：东坡有了站、货运机开放、一架也没买过、东坡还没到四星时，放货运机的那座站留着两个停机位不放普通无人机
+//      （买飞机、加停机位和采购员的目标都按这个数留）。
+// PlayOptions 的 skipMethods 让自动玩家不用其中几样办法（甲的地面站和车、乙的中转站、就近降落、货运机和长续航电池、丙的西坡第二座站），核对各样办法的作用时用。
 import { createPlay } from '../src/app/play.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import type { CityId } from '../src/content/cities_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
-import { FLEET_UPGRADES_V1, GROUP_MEAL_LINE, LANDING_PADS_V1, applyCommand, businessMaxTier, businessShopSeconds, createState, EVENING_WINDOW, fleetOf, fleetUpgradeLevel, hashState, isLandingPad, isUnlocked, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mechanicAvailable, milestoneOptions, NOON_WINDOW, orderById, procurementAvailable, quoteCommand, regularStationCount, ruleOpen, stationBayCap, step, DAY_STEPS, mapForCity } from '../src/core/index.ts';
+import { DroneState, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, OrderStatus, LANDING_PADS_V1, applyCommand, cargoAvailable, endingStar, isOriginalCity, businessMaxTier, businessShopSeconds, createState, enableDailyRewards, EVENING_WINDOW, fleetBayUnits, fleetOf, fleetUpgradeLevel, groundStationAt, hashState, isLandingPad, isUnlocked, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, liveGroundStations, maxStationsOf, mechanicAvailable, milestoneOptions, NOON_WINDOW, orderById, procurementAvailable, quoteCommand, regularStationCount, ruleOpen, stationBayCap, stationCount, step, transferStationAt, transferStationCount, vehiclesOf, DAY_STEPS, mapForCity } from '../src/core/index.ts';
 import type { BusinessDayRecord, CampaignState, Command, CommandResult, Order, PeakRecord, RuleColumn, RuleSet, SimState, Station } from '../src/core/index.ts';
 
 // ---- 常量 ----
@@ -64,6 +80,8 @@ const MAX_BUYS_PER_DECISION = 12;
 const OLD = 0;
 const OFFICE = 1;
 const CAMPUS = 2;
+/** 山城的第四个片区山顶景区。原城的片区 3 是南岸街市，不在自动玩家的开通清单里。 */
+const SUMMIT = 3;
 
 export type PolicyId = 'balanced' | 'singleStation' | 'noCards' | 'dronesOnly' | 'idle';
 export const POLICY_IDS: readonly PolicyId[] = ['balanced', 'singleStation', 'noCards', 'dronesOnly', 'idle'];
@@ -233,8 +251,24 @@ export interface RunRecord {
   final: { money: number; spent: number; stars: number[]; open: boolean[]; stations: number; drones: number; bays: number; rules: { select: string; zone: string; pool: string } };
   shadow?: ShadowStat;
   expansion?: { milestones: number; claimed: number; pending: number; firstUnlock: Record<string, number> };
+  /** 山城才有：几样办法的使用量，整局合计。送达的订单里，地面车送的、货运机送的，以及飞机到中转站补电的次数 */
+  mountain?: MountainUse;
   hash: string;
 }
+
+export interface MountainUse {
+  vehicleOrders: number;
+  cargoOrders: number;
+  transferVisits: number;
+  /** 结局之前做过几次决定，其中几次什么也没买、也没有在攒钱，手上的钱却不少于 IDLE_MONEY：钱堆着没东西买 */
+  decisions: number;
+  idleDecisions: number;
+  /** 空转的决定出现在哪些游戏日（从 1 数起）：下标是游戏日，值是那一天空转的次数 */
+  idleByDay: number[];
+}
+
+/** 一次决定里什么也没买、也没有要攒的东西时，手上的钱不少于这个数才算堆着。 */
+export const IDLE_MONEY = 300;
 
 /** 午晚两套策略里「调度策略」各选哪张卡，用来比较换卡的价值。写字楼区开通之后才分成两套，没开放的卡先用「时限优先」。 */
 export interface SelectCards {
@@ -263,6 +297,10 @@ export interface PlayOptions {
   campusSetup?: boolean;
   /** 历史对照用。禁止所有业务订单，包括开局试单。 */
   business?: boolean;
+  /** 开通日结二选一：每天日结出两张奖励卡，自动玩家不挑，午高峰开始时按第一张算。缺省不开通，与没有这项内容时逐步相同。 */
+  dailyRewards?: boolean;
+  /** 山城里不用的办法，核对各样办法的作用时用。缺省全用 */
+  skipMethods?: readonly MountainMethod[];
   /** 命令和推进经过 createPlay，每场高峰同时按开局的卡算出对照，写进记录的 shadow 字段。对照只加记录，不改变游戏，也不改变自动玩家的决定。缺省不算 */
   shadow?: boolean;
   /** 经过 createPlay 时（shadow 为真）是否开效果记录里不购买的副本，缺省不开：只要小结的对照时，不必为每笔购买多推几份状态 */
@@ -360,15 +398,15 @@ function fewestDrones(state: SimState, stations: readonly Station[]): Station | 
 }
 
 /** 添飞机或加停机位：有空停机位的站里飞机最少的添飞机，没有空停机位而且没到屋顶上限的站里飞机最少的加停机位。都没有返回 null。 */
-function growthCommand(state: SimState, spec: PolicySpec): Command | null {
+function growthCommand(state: SimState, spec: PolicySpec, memory: MountainMemory): Command | null {
   const live = liveStations(state);
   if (spec.buys.drone) {
-    const withFree = live.filter((s) => fleetOf(state, s.id) < s.bays);
+    const withFree = live.filter((s) => fleetOf(state, s.id) < s.bays - heldBays(state, s.id, memory));
     const pick = fewestDrones(state, withFree);
     if (pick !== null) return { type: 'buyDrone', station: pick.id };
   }
   if (spec.buys.bay) {
-    const growable = live.filter((s) => fleetOf(state, s.id) >= s.bays && s.bays < stationBayCap(state, s.id));
+    const growable = live.filter((s) => fleetOf(state, s.id) >= s.bays - heldBays(state, s.id, memory) && s.bays < stationBayCap(state, s.id));
     const pick = fewestDrones(state, growable);
     if (pick !== null) return { type: 'buyBay', station: pick.id };
   }
@@ -401,6 +439,8 @@ export function gateCommand(state: SimState, last: PeakRecord | undefined): Comm
 
 /** 建新站：已开通的片区里，优先选还没有站的片区，其次站最少的片区，片区编号小的优先，片区里选址见 chooseRoof。 */
 function stationCommand(state: SimState): Command | null {
+  // 山城的谷地、东坡、山顶景区各留一座站的名额，名额用完之前不在别处建第二座
+  if (isMountain(state) && regularStationCount(state) + stationsStillNeeded(state) >= maxStationsOf(state.config.city)) return null;
   const campaign = campaignOf(state);
   const live = liveStations(state).filter((station) => !isLandingPad(state, station.id));
   const open = campaign.districts.map((d, k) => ({ k, open: d.open })).filter((d) => d.open);
@@ -422,7 +462,7 @@ function fullRoofChoices(state: SimState, spec: PolicySpec, expanded: boolean): 
   const box: Command | null = spec.buys.box ? { type: 'buyDoubleBox' } : null;
   const gate = spec.buys.gate ? gateCommand(state, last) : null;
   // 给尚未开通的大学城留一座普通站点，特别是两次操作之间可能跨过几天时。
-  const reserveCampus = expanded && campaign.districts[CAMPUS]?.open !== true && regularStationCount(state) >= ECONOMY_V1.maxStations - 1;
+  const reserveCampus = expanded && campaign.districts[CAMPUS]?.open !== true && regularStationCount(state) >= maxStationsOf(state.config.city) - 1;
   const station = spec.buys.station && !reserveCampus ? stationCommand(state) : null;
   const main = last?.main.id;
   let order: (Command | null)[];
@@ -435,6 +475,200 @@ function fullRoofChoices(state: SimState, spec: PolicySpec, expanded: boolean): 
 /** 这个片区里有没有没退回的站。 */
 function hasStationIn(state: SimState, district: number): boolean {
   return liveStations(state).some((s) => !isLandingPad(state, s.id) && stationDistrict(state, s.id) === district);
+}
+
+// ---- 山城的几样办法 ----
+
+/** 两次补救之间隔的步数：两个游戏日，让日结的统计看得到上一样的效果。 */
+const REMEDY_GAP = 2 * DAY_STEPS;
+/** 货运机最多买几架。 */
+const MOUNTAIN_CARGO_LIMIT = 2;
+/** 谷地最近一天的准时率（百分数）不到这条线，就建第二座地面站。 */
+const VALLEY_ONTIME_LINE = 90;
+
+/** 山城里的几样办法，核对各样办法的作用时可以让自动玩家不用其中几样（PlayOptions 的 skipMethods）。 */
+export type MountainMethod = 'ground' | 'transfer' | 'nearest' | 'cargo' | 'battery' | 'westSecond';
+export const MOUNTAIN_METHODS: readonly MountainMethod[] = ['ground', 'transfer', 'nearest', 'cargo', 'battery', 'westSecond'];
+
+/** 山城里要记的一点点：上一次买补救办法的步，以及不用哪几样办法。 */
+export interface MountainMemory {
+  lastRemedyStep: number;
+  skip: ReadonlySet<MountainMethod>;
+}
+
+export function newMountainMemory(skip: readonly MountainMethod[] = []): MountainMemory {
+  return { lastRemedyStep: -REMEDY_GAP, skip: new Set(skip) };
+}
+
+function isMountain(state: SimState): boolean {
+  return state.config.city === 'mountain';
+}
+
+/** 一个片区最近一次日结的那一行，没有时为 undefined。 */
+function latestLine(state: SimState, district: number): { n: number; onTimePct: number | null; cancelPct: number | null } | undefined {
+  const days = campaignOf(state).days;
+  return days[days.length - 1]?.districts.find((line) => line.district === district);
+}
+
+/** 山城里谷地、东坡、山顶景区各留一座普通站的名额：这几个片区里还没有普通站的有几个。 */
+function stationsStillNeeded(state: SimState): number {
+  return [OFFICE, CAMPUS, SUMMIT].filter((district) => !hasStationIn(state, district)).length;
+}
+
+/** 东坡的普通站，有几座取编号小的。 */
+function eastStation(state: SimState): Station | undefined {
+  return liveStations(state).find((station) => !isLandingPad(state, station.id) && stationDistrict(state, station.id) === CAMPUS);
+}
+
+/** 没有退回的货运机数。 */
+function cargoCount(state: SimState): number {
+  return state.drones.filter((drone) => !drone.removed && drone.kind === 'cargo').length;
+}
+
+/** 货运机放在哪座站：西坡最后建的那座普通站（跨谷单从西坡的店出发），没有时为 undefined。 */
+function cargoHost(state: SimState): Station | undefined {
+  const west = liveStations(state).filter((station) => !isLandingPad(state, station.id) && stationDistrict(state, station.id) === OLD);
+  return west[west.length - 1];
+}
+
+/**
+ * 放货运机的站要留着不放普通无人机的停机位数：东坡有了站、货运机开放、还没买过、东坡还没到四星时留两个，给第一架货运机。
+ * 买飞机、加停机位和采购员都按这个数留。
+ */
+function heldBays(state: SimState, station: number, memory: MountainMemory): number {
+  if (!isMountain(state) || memory.skip.has('cargo') || !cargoAvailable(state) || cargoCount(state) > 0 || eastStation(state) === undefined) return 0;
+  if (cargoHost(state)?.id !== station || (campaignOf(state).districts[CAMPUS]?.star ?? 0) >= STARS_V1.endingStar) return 0;
+  return 2;
+}
+
+/** 新片区的第一座站先配到这么多架本地飞机。 */
+const MOUNTAIN_STARTER_FLEET = 4;
+
+/** 新片区的第一座站配飞机：谷地、东坡、山顶景区各自的第一座站，飞机不到 MOUNTAIN_STARTER_FLEET 架时先添飞机，没有空停机位就加停机位。 */
+function starterCommands(state: SimState, memory: MountainMemory): Command[] {
+  const out: Command[] = [];
+  for (const district of [OFFICE, CAMPUS, SUMMIT]) {
+    const station = liveStations(state).find((s) => !isLandingPad(state, s.id) && stationDistrict(state, s.id) === district);
+    if (station === undefined || fleetOf(state, station.id) >= Math.min(MOUNTAIN_STARTER_FLEET, stationBayCap(state, station.id))) continue;
+    if (fleetOf(state, station.id) < station.bays - heldBays(state, station.id, memory)) out.push({ type: 'buyDrone', station: station.id });
+    else if (station.bays < stationBayCap(state, station.id)) out.push({ type: 'buyBay', station: station.id });
+  }
+  return out;
+}
+
+/** 地面站的路口：还没有站的路口里，挂着的店和楼最多的一个，并列取编号小的。没有可建的路口时返回 -1。 */
+function groundNode(state: SimState): number {
+  const ground = state.ground;
+  const rules = ground?.rules;
+  if (ground === undefined || rules === undefined) return -1;
+  let best = -1;
+  let bestCount = -1;
+  for (const node of rules.stationNodes) {
+    if (groundStationAt(ground, node) >= 0) continue;
+    const spot = ground.network.nodes[node];
+    const attached = (spot?.shops.length ?? 0) + (spot?.buildings.length ?? 0);
+    if (attached > bestCount) {
+      best = node;
+      bestCount = attached;
+    }
+  }
+  return best;
+}
+
+/**
+ * 甲：谷地建站是地面车的底座。谷地有了第一座普通站之后，先建第一座地面站，把车位买满，
+ * 谷地最近一天的准时率不到 VALLEY_ONTIME_LINE 时再建第二座。
+ */
+function groundCommands(state: SimState, memory: MountainMemory): Command[] {
+  if (memory.skip.has('ground')) return [];
+  const ground = state.ground;
+  const rules = ground?.rules;
+  if (ground === undefined || rules === undefined || !hasStationIn(state, rules.district)) return [];
+  const stations = liveGroundStations(ground);
+  for (const id of stations) if (vehiclesOf(ground, id) < rules.vehicleSlots) return [{ type: 'buyVehicle', station: id }];
+  const valley = latestLine(state, rules.district);
+  const behind = valley !== undefined && valley.n >= STARS_V1.minSample && (valley.onTimePct ?? 100) < VALLEY_ONTIME_LINE;
+  if (stations.length > 0 && !(stations.length < rules.maxStations && behind)) return [];
+  const node = groundNode(state);
+  return node < 0 ? [] : [{ type: 'buildGroundStation', node }];
+}
+
+/** 中转站的位置：没有站的候选位置里离东坡站最近的一处，没有时返回 -1。 */
+function transferSpot(state: SimState): number {
+  const transfer = state.transfer;
+  const rules = transfer?.rules;
+  const east = eastStation(state);
+  if (transfer === undefined || rules === undefined || east === undefined) return -1;
+  let best = -1;
+  let bestDistance = Infinity;
+  rules.spots.forEach((spot, i) => {
+    if (transferStationAt(transfer, i) >= 0) return;
+    const d = distance(spot, east);
+    if (d < bestDistance) {
+      best = i;
+      bestDistance = d;
+    }
+  });
+  return best;
+}
+
+/** 货运机放进 cargoHost：有两个空停机位就买，没有就加停机位（没到屋顶上限时）。 */
+function cargoCommand(state: SimState): Command | null {
+  const host = cargoHost(state);
+  if (host === undefined || !cargoAvailable(state) || cargoCount(state) >= MOUNTAIN_CARGO_LIMIT) return null;
+  if (host.bays - fleetBayUnits(state, host.id) >= 2) return { type: 'buyCargoDrone', station: host.id };
+  return host.bays < stationBayCap(state, host.id) ? { type: 'buyBay', station: host.id } : null;
+}
+
+/**
+ * 东坡开通并建了站之后，西坡再建第二座普通站：跨谷单从西坡的店出发，一座站的飞机不够。有站位的名额才建（谷地、东坡、山顶景区的名额先留）。
+ */
+function westSecondCommands(state: SimState, memory: MountainMemory): Command[] {
+  if (memory.skip.has('westSecond') || campaignOf(state).districts[CAMPUS]?.open !== true || eastStation(state) === undefined) return [];
+  const west = liveStations(state).filter((station) => !isLandingPad(state, station.id) && stationDistrict(state, station.id) === OLD);
+  if (west.length !== 1 || regularStationCount(state) + stationsStillNeeded(state) >= maxStationsOf(state.config.city)) return [];
+  const roof = chooseRoof(state, OLD);
+  return roof < 0 ? [] : [{ type: 'buildStation', roof }];
+}
+
+/**
+ * 乙：东坡开通并建了站之后，东坡最近一天的退单率不低于四星线时，按顺序补一样办法，上一次补过之后隔够两个游戏日：
+ * 第一座中转站，第一架货运机，第二座中转站，就近降落，长续航电池，第二架货运机。返回还没买的几样，按这个顺序。
+ * 就近降落排在中转站和货运机之后：买了就近降落，回站按最近的站算，跨谷单大多不再需要中转站，中转站就没有用武之地了。
+ */
+function remedyCommands(state: SimState, memory: MountainMemory): Command[] {
+  const campaign = campaignOf(state);
+  if (campaign.districts[CAMPUS]?.open !== true || eastStation(state) === undefined) return [];
+  const east = latestLine(state, CAMPUS);
+  const line = STARS_V1.rules.find((rule) => rule.star === STARS_V1.endingStar)?.cancelBelow ?? 4;
+  if (east === undefined || east.n < STARS_V1.minSample || east.cancelPct === null || east.cancelPct < line) return [];
+  if (state.step - memory.lastRemedyStep < REMEDY_GAP) return [];
+  const transfers = state.transfer === undefined ? 0 : transferStationCount(state.transfer);
+  const spot = transferSpot(state);
+  const cargo = cargoCommand(state);
+  const owned = cargoCount(state);
+  const out: Command[] = [];
+  const { skip } = memory;
+  if (!skip.has('transfer') && transfers < 1 && spot >= 0) out.push({ type: 'buildTransferStation', spot });
+  if (!skip.has('cargo') && owned < 1 && cargo !== null) out.push(cargo);
+  if (!skip.has('transfer') && transfers < 2 && spot >= 0) out.push({ type: 'buildTransferStation', spot });
+  if (!skip.has('nearest') && !campaign.nearestOwned && stationCount(state) >= ECONOMY_V1.nearestLandingMinStations) out.push({ type: 'buyNearestLanding' });
+  if (!skip.has('battery') && state.equipment.mechanicHired && state.equipment.batteryFactor !== FLEET_UPGRADES_V1.battery.factor) out.push({ type: 'upgradeBattery' });
+  if (!skip.has('cargo') && owned < 2 && cargo !== null) out.push(cargo);
+  return out;
+}
+
+/** 钱够了买货运机：余额不少于货运机价格的三倍时买，不看退单率。 */
+function richCargoCommands(state: SimState, memory: MountainMemory): Command[] {
+  if (memory.skip.has('cargo')) return [];
+  const command = cargoCommand(state);
+  if (command === null || command.type !== 'buyCargoDrone') return [];
+  return campaignOf(state).money >= 3 * quoteCommand(state, command).price ? [command] : [];
+}
+
+/** 买了这几样就算补过一样办法，开始隔两个游戏日。 */
+function isRemedy(command: Command): boolean {
+  return command.type === 'buildTransferStation' || command.type === 'buyNearestLanding' || command.type === 'upgradeBattery' || command.type === 'buyCargoDrone';
 }
 
 /** 有第三个普通站点后，在已开通片区的空屋顶中选一处起降点。 */
@@ -478,12 +712,13 @@ function maintenanceCommand(state: SimState, growth: Command | null, policy: Mai
 }
 
 /** 购物清单，按优先级。每个命令的开放条件由核心的报价判断，这里不重复。 */
-export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: MaintenancePolicy, expanded = false, campusSetup = false): Command[] {
+export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: MaintenancePolicy, expanded = false, campusSetup = false, memory: MountainMemory = newMountainMemory()): Command[] {
   const campaign = campaignOf(state);
   const list: Command[] = [];
   const office = campaign.districts[OFFICE] as { open: boolean };
   const campus = campaign.districts[CAMPUS] as { open: boolean };
-  const prepareCampus = campusSetup && expanded && state.config.city !== 'waterTown';
+  const prepareCampus = campusSetup && expanded && isOriginalCity(state.config.city);
+  const mountain = state.config.city === 'mountain';
   const padSlot = prepareCampus && landingPadCount(state) < landingPadLimit(state);
   // 片区还没显示或上一个片区还没到三星时，核心的报价说不能买，清单跳过它，继续看后面的
   if (spec.buys.district && !office.open) list.push({ type: 'openDistrict', district: OFFICE });
@@ -508,17 +743,21 @@ export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: Ma
       else if (spec.buys.bay && starter.bays < stationBayCap(state, starter.id)) list.push({ type: 'buyBay', station: starter.id });
     }
   }
-  for (const district of [OFFICE, CAMPUS]) {
-    const open = (campaign.districts[district] as { open: boolean }).open;
+  // 山城的山顶景区在东坡开通之后开通，规则同前两个片区：先开通，再建第一座站
+  if (spec.buys.district && mountain && campus.open && campaign.districts[SUMMIT]?.open === false) list.push({ type: 'openDistrict', district: SUMMIT });
+  for (const district of mountain ? [OFFICE, CAMPUS, SUMMIT] : [OFFICE, CAMPUS]) {
+    const open = campaign.districts[district]?.open === true;
     if (spec.buys.station && open && !hasStationIn(state, district)) {
       const roof = chooseRoof(state, district);
       if (roof >= 0) list.push({ type: 'buildStation', roof });
     }
   }
+  // 山城的几样办法：谷地的地面站和车，东坡退单多时补的中转站、就近降落和货运机
+  if (mountain && spec.buys.station) list.push(...(spec.buys.drone ? starterCommands(state, memory) : []), ...groundCommands(state, memory), ...westSecondCommands(state, memory), ...remedyCommands(state, memory), ...richCargoCommands(state, memory));
   // 第二座站建成且已有基本运力后，先用双层货箱再看全机队改装。
   if (expanded && spec.buys.box && state.capacity < ECONOMY_V1.doubleBoxCapacity &&
     regularStationCount(state) >= 2 && state.drones.length >= 5) list.push({ type: 'buyDoubleBox' });
-  const growth = growthCommand(state, spec);
+  const growth = growthCommand(state, spec, memory);
   if (maintenance !== undefined && (spec.id === 'balanced' || spec.id === 'noCards')) {
     const command = maintenanceCommand(state, growth, maintenance);
     if (command !== null) list.push(command);
@@ -551,7 +790,7 @@ function wantedRules(state: SimState, peak: PeakName | null, selectCards?: Selec
     } else {
       // 午高峰优先写字楼区，直到它到了结局的星级：那之后再优先它就是白白把老街和大学城的订单排到后面
       const office = campaignOf(state).districts[OFFICE] as { star: number };
-      want.select = peak === 'noon' && isUnlocked(state, 'prioDistrict') && office.star < STARS_V1.endingStar ? 'prioOffice' : 'deadline';
+      want.select = peak === 'noon' && isUnlocked(state, 'prioDistrict') && office.star < endingStar(state.config.city) ? 'prioOffice' : 'deadline';
     }
   }
   if (isUnlocked(state, 'zoneColumn')) want.zone = hasStationIn(state, CAMPUS) ? 'global' : 'hybrid';
@@ -586,12 +825,18 @@ export function ruleCommands(state: SimState, spec: PolicySpec, selectCards?: Se
 function targetOf(command: Command): number | null {
   switch (command.type) {
     case 'buyDrone':
+    case 'buyCargoDrone':
     case 'buyBay':
     case 'upgradeGate':
+    case 'buyVehicle':
       return command.station;
     case 'buildStation':
     case 'buildLandingPad':
       return command.roof;
+    case 'buildGroundStation':
+      return command.node;
+    case 'buildTransferStation':
+      return command.spot;
     case 'openDistrict':
       return command.district;
     case 'upgradeFlightSpeed':
@@ -656,15 +901,16 @@ function claimRewards(state: SimState, run: (command: Command) => CommandResult)
   }
 }
 
-function manageProcurement(state: SimState, run: (command: Command) => CommandResult, reserve: number): void {
+function manageProcurement(state: SimState, run: (command: Command) => CommandResult, reserve: number, memory: MountainMemory): void {
   if (!state.procurement.hired) return;
   if (state.procurement.reserve !== reserve) run({ type: 'setProcurementReserve', reserve });
   for (const station of liveStations(state)) {
     const cap = stationBayCap(state, station.id);
-    const count = isLandingPad(state, station.id) && state.config.city !== 'waterTown' ? Math.min(2, cap) : cap;
+    const count = isLandingPad(state, station.id) && isOriginalCity(state.config.city) ? Math.min(2, cap) : cap;
+    const drones = Math.max(0, count - heldBays(state, station.id, memory));
     const target = state.procurement.targets.find((entry) => entry.station === station.id);
-    if (target?.bays !== count || target.drones !== count) {
-      run({ type: 'setProcurementTarget', station: station.id, bays: count, drones: count });
+    if (target?.bays !== count || target.drones !== drones) {
+      run({ type: 'setProcurementTarget', station: station.id, bays: count, drones });
     }
   }
 }
@@ -763,6 +1009,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   const spec = POLICIES[policyId];
   const state = createState({ mode: 'campaign', seed, city: options.city, keepHistory: options.keepHistory ?? false });
   if (options.newCareer === true) state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+  if (options.dailyRewards === true) enableDailyRewards(state);
   const campaign = campaignOf(state);
   campaign.money += options.startMoney ?? 0;
   if (options.business === false) campaign.business.lines = [];
@@ -776,6 +1023,10 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   let cardChanges = 0;
   let cardStep: number | null = null;
   const peakOrders = emptyPeakOrders(campaign.districts.length, days);
+  const memory = newMountainMemory(options.skipMethods);
+  const use: MountainUse | null = isMountain(state) ? { vehicleOrders: 0, cargoOrders: 0, transferVisits: 0, decisions: 0, idleDecisions: 0, idleByDay: [] } : null;
+  const charging: boolean[] = [];
+  let useScanStep = 0;
   let crossRiver: CrossRiver | null = null;
   let nextOrder = 0;
 
@@ -814,12 +1065,13 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   /** 清单上第一个可以买的东西：钱够就买，钱不够就等着攒。买了返回 true。 */
   let reserved = 0;
   const buyNext = (): boolean => {
-    for (const command of shoppingList(state, spec, maintenance, managed, options.campusSetup)) {
+    for (const command of shoppingList(state, spec, maintenance, managed, options.campusSetup, memory)) {
       const quote = quoteCommand(state, command);
       if (quote.ok) {
         const result = run(command);
         if (!result.ok) return false;
         recordPurchase(command, quote.price);
+        if (isRemedy(command)) memory.lastRemedyStep = state.step;
         return true;
       }
       if (quote.reason === 'notEnoughMoney') {
@@ -844,9 +1096,18 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
         }
       }
       reserved = 0;
+      const bought = purchases.length;
       for (let n = 0; n < MAX_BUYS_PER_DECISION; n++) if (!buyNext()) break;
+      if (use !== null && campaign.ending === null && state.step > 0) {
+        use.decisions += 1;
+        if (purchases.length === bought && reserved === 0 && campaign.money >= IDLE_MONEY) {
+          use.idleDecisions += 1;
+          const day = Math.floor(state.step / DAY_STEPS) + 1;
+          use.idleByDay[day] = (use.idleByDay[day] ?? 0) + 1;
+        }
+      }
       if (managed) {
-        manageProcurement(state, run, reserved);
+        manageProcurement(state, run, reserved, memory);
         for (const line of campaign.business.lines.keys()) {
           const command = businessCommand(state, policyId, line, true);
           if (command !== null) run(command);
@@ -858,9 +1119,25 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     }
     if (play === null) step(state);
     else play.step();
+    if (use !== null && state.transfer !== undefined && state.transfer.stations.length > 0) {
+      for (const drone of state.drones) {
+        const now = drone.state === DroneState.Charge;
+        if (now && charging[drone.id] !== true) use.transferVisits += 1;
+        charging[drone.id] = now;
+      }
+    }
     if (state.step % DAY_STEPS === 0) {
       // 一天最后一步结束，日结之前
       collectOrders();
+      if (use !== null) {
+        // 这一天里送达的订单：车送的和货运机送的各有几单。送达的订单还留在 state.orders 里
+        for (const order of state.orders) {
+          if (order.status !== OrderStatus.Delivered || order.tDeliver <= useScanStep || order.tDeliver > state.step) continue;
+          if (order.vehicle !== undefined) use.vehicleOrders += 1;
+          else if (state.drones[order.drone]?.kind === 'cargo') use.cargoOrders += 1;
+        }
+        useScanStep = state.step;
+      }
       const live = liveStations(state);
       snapshots.push({
         balance: campaign.money,
@@ -915,6 +1192,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     hash: hashState(state),
   };
   if (options.expanded === true) record.expansion = expansionRecord(state, purchases);
+  if (use !== null) record.mountain = use;
   if (options.shadow === true) {
     const gains = campaign.peaks.map((p) => (p.baseline === null ? null : p.onTime - p.baseline.onTime));
     const known = gains.filter((g): g is number => g !== null);

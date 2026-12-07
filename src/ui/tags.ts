@@ -1,7 +1,7 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, dronePrice, eastStationShown, gatePrice, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, mechanicAvailable, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, southMarketShown, stationBasePrice } from '../core/index.ts';
+import { AIR_PICKUP_PRICE, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, cargoAvailable, dronePrice, districtShown, gatePrice, isOriginalCity, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, maxStationsOf, mechanicAvailable, nearestLandingPrice, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
@@ -39,10 +39,11 @@ export function tagFromQuote(quote: CommandQuote, money: number): TagState {
   return { price: quote.price, ok: quote.ok, dim: quote.kind === 'buy' && money < quote.price, reason: quote.reason };
 }
 
-/** 一座站上「加停机位」和「添飞机」两张价签。 */
+/** 一座站上「加停机位」和「添飞机」两张价签，开放了货运机的城市（山城）再加一张「购买货运机」。 */
 export interface StationTags {
   readonly addBay: TagState;
   readonly addDrone: TagState;
+  readonly addCargo?: TagState;
 }
 
 export function stationTags(state: SimState, station: number): StationTags {
@@ -50,6 +51,7 @@ export function stationTags(state: SimState, station: number): StationTags {
   return {
     addBay: tagFromQuote(quoteCommand(state, { type: 'buyBay', station }), money),
     addDrone: tagFromQuote(quoteCommand(state, { type: 'buyDrone', station }), money),
+    ...(cargoAvailable(state) ? { addCargo: tagFromQuote(quoteCommand(state, { type: 'buyCargoDrone', station }), money) } : {}),
   };
 }
 
@@ -61,7 +63,7 @@ export function buildTag(state: SimState, candidates: readonly CandidateRoof[], 
   const money = state.campaign?.money ?? 0;
   const pad = kind === 'buildLandingPad';
   const count = pad ? landingPadCount(state) : regularStationCount(state);
-  const price = pad ? landingPadBasePrice(count) : stationBasePrice(count);
+  const price = pad ? landingPadBasePrice(count) : stationBasePrice(count, state.config.city);
   const eligible = pad ? candidates : candidates.filter((roof) => roof.reason !== 'stationLimit');
   if (pad ? count >= landingPadLimit(state) : regularStationSlots(state) <= 0 || (candidates.length > 0 && eligible.length === 0)) {
     return { price, ok: false, dim: money < price, reason: pad ? 'landingPadLimit' : 'stationLimit' };
@@ -82,7 +84,7 @@ export type UpgradeKey = keyof typeof STR.upgrades;
  * 第二行写什么：
  * desc 能买，写说明。owned 已经买过。locked 没开放，写开放的条件（就近降落要有第二座站，起降口 3 级要先到 2 级）。
  * needStation 没选中站点，起降口两行都要先选一座站。
- * toggle 就近降落买下之后变成开关，写现在开着还是关着，旁边是切换的按钮。
+ * toggle 就近降落和空中接单买下之后变成开关，写现在开着还是关着，旁边是切换的按钮。
  */
 export type UpgradeNote = 'desc' | 'owned' | 'locked' | 'needStation' | 'toggle';
 
@@ -94,7 +96,9 @@ export interface UpgradeItem {
   readonly dim: boolean;
   readonly click: ClickAction;
   readonly lockText?: string;
-  /** 只有 note 是 toggle 时有：就近降落现在开着。 */
+  /** 说明下面多写的一行，写法同适用条件。只有有每天定时限飞的城市（山城）的空中接单有：暂停的时段。 */
+  readonly pause?: string;
+  /** 只有 note 是 toggle 时有：就近降落或空中接单现在开着。 */
   readonly on?: boolean;
 }
 
@@ -169,6 +173,30 @@ export function tripleBoxItem(state: SimState): UpgradeItem | null {
 }
 
 /**
+ * 空中接单。结局之后才列出。买下之后变成开关：点击发出 setAirPickup，免费，开着时点一下关，关着时点一下开，成功之后给一条系统提示。
+ */
+export function airPickupItem(state: SimState): UpgradeItem | null {
+  const campaign = state.campaign;
+  if (campaign === null || campaign.ending === null) return null;
+  // 有每天定时的限飞时（山城的夜市限飞），空中接单在限飞时段里和快要开始时暂停，说明下面多写一行暂停的时段
+  const pause = state.config.dailyRestriction === undefined ? {} : { pause: STR.upgrades.airPickup.pause };
+  const owned = state.equipment.airPickup;
+  if (owned !== undefined) {
+    return {
+      key: 'airPickup',
+      price: AIR_PICKUP_PRICE,
+      note: 'toggle',
+      dim: false,
+      click: { kind: 'run', command: { type: 'setAirPickup', on: !owned }, done: owned ? STR.system.airPickupOff : STR.system.airPickupOn },
+      on: owned,
+      ...pause,
+    };
+  }
+  const command = { type: 'buyAirPickup' } as const;
+  return { ...quoted('airPickup', quoteCommand(state, command), command, campaign.money), ...pause };
+}
+
+/**
  * 就近降落。只有一座站时没开放，有两座以上能买。买下之后变成开关：点击发出 setNearestLanding，免费，
  * 开着（state.returnRule 是 nearest）时点一下关，关着时点一下开，成功之后给一条系统提示。
  */
@@ -178,7 +206,7 @@ export function nearbyLandingItem(state: SimState): UpgradeItem {
     const on = state.returnRule === 'nearest';
     return {
       key: 'nearbyLanding',
-      price: ECONOMY_V1.nearestLandingPrice,
+      price: nearestLandingPrice(state.config.city),
       note: 'toggle',
       dim: false,
       click: { kind: 'run', command: { type: 'setNearestLanding', on: !on }, done: on ? STR.system.nearestOff : STR.system.nearestOn },
@@ -197,13 +225,13 @@ export function gateItem(state: SimState, station: number | null): UpgradeItem {
   const campaign = state.campaign;
   const money = campaign?.money ?? 0;
   if (station === null) {
-    const price = gatePrice(2);
+    const price = gatePrice(2, state.config.city);
     return { key: 'gate2', price, note: 'needStation', dim: money < price, click: { kind: 'hint', hint: 'noStationSelected' } };
   }
   const info = campaign?.stations[station];
   const level = info === undefined ? 1 : info.gateLevel;
   if (level >= ECONOMY_V1.gateSeconds.length) {
-    return { key: 'gate3', price: gatePrice(3), note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } };
+    return { key: 'gate3', price: gatePrice(3, state.config.city), note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } };
   }
   const command: Command = { type: 'upgradeGate', station };
   const quote = quoteCommand(state, command);
@@ -221,16 +249,16 @@ export function gateRows(state: SimState, station: number | null): readonly [Upg
   const money = campaign?.money ?? 0;
   const owned = (key: 'gate2' | 'gate3', price: number): UpgradeItem => ({ key, price, note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } });
   if (station === null) {
-    const price = gatePrice(3);
+    const price = gatePrice(3, state.config.city);
     return [gateItem(state, null), { key: 'gate3', price, note: 'needStation', dim: money < price, click: { kind: 'hint', hint: 'noStationSelected' } }];
   }
   const level = campaign?.stations[station]?.gateLevel ?? 1;
   const next = gateItem(state, station);
-  const second: UpgradeItem = level >= 2 ? owned('gate2', gatePrice(2)) : next;
+  const second: UpgradeItem = level >= 2 ? owned('gate2', gatePrice(2, state.config.city)) : next;
   let third: UpgradeItem;
-  if (level >= 3) third = owned('gate3', gatePrice(3));
+  if (level >= 3) third = owned('gate3', gatePrice(3, state.config.city));
   else if (level === 2) third = next;
-  else third = { key: 'gate3', price: gatePrice(3), note: 'locked', dim: false, click: { kind: 'none' } };
+  else third = { key: 'gate3', price: gatePrice(3, state.config.city), note: 'locked', dim: false, click: { kind: 'none' } };
   return [second, third];
 }
 
@@ -281,7 +309,7 @@ function officePreview(state: SimState, district: number, openingPrice: number):
   return {
     readyDay: day === null ? null : day + 1,
     roofs,
-    budget: Number.isFinite(station) && regularStationCount(state) < ECONOMY_V1.maxStations
+    budget: Number.isFinite(station) && regularStationCount(state) < maxStationsOf(state.config.city)
       ? { total, station, fleet, shortfall: Math.max(0, total - wholeMoney(state.campaign?.money ?? 0)) }
       : null,
   };
@@ -289,7 +317,7 @@ function officePreview(state: SimState, district: number, openingPrice: number):
 
 function campusStartupBudget(state: SimState, district: number, openingPrice: number): number | undefined {
   const campaign = state.campaign;
-  if (campaign === null || state.config.city === 'waterTown' || !isUnlocked(state, 'priceTags')) return undefined;
+  if (campaign === null || !isOriginalCity(state.config.city) || !isUnlocked(state, 'priceTags')) return undefined;
   const pads = landingPadCount(state);
   if (pads >= landingPadLimit(state)) return undefined;
   let cheapest = Infinity;
@@ -311,16 +339,17 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
   const out: OpenDistrictTag[] = [];
   campaign.districts.forEach((d, district) => {
     const key = showKeyOf(district);
-    const southMarket = district === DISTRICT_SOUTH_MARKET;
-    const eastStation = district === DISTRICT_EAST_STATION;
-    const shown = southMarket ? southMarketShown(state) : eastStation ? eastStationShown(state) : key !== null && isUnlocked(state, key);
-    if (d.open || !shown) return;
+    // 南岸街市和东站街区只在原城，山城的片区 3 是山顶景区，不在这两类里
+    const original = isOriginalCity(state.config.city);
+    const southMarket = original && district === DISTRICT_SOUTH_MARKET;
+    const eastStation = original && district === DISTRICT_EAST_STATION;
+    if (d.open || !districtShown(state, district)) return;
     const command: Command = { type: 'openDistrict', district };
     const quote = quoteCommand(state, command);
     const startupBudget = key === 'showCampus' ? campusStartupBudget(state, district, quote.price) : undefined;
     const bundle: CampusBundle | undefined = startupBudget === undefined ? undefined
       : { total: startupBudget, shortfall: Math.max(0, startupBudget - wholeMoney(money)) };
-    const office = key === 'showOffice' && state.config.city !== 'waterTown' ? officePreview(state, district, quote.price) : undefined;
+    const office = key === 'showOffice' && original ? officePreview(state, district, quote.price) : undefined;
     const localRoof = southMarket || eastStation ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
     const localBudget = quote.price + localRoof + OFFICE_STARTER_FLEET_PRICE;
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,

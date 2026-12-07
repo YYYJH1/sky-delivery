@@ -36,7 +36,7 @@ export function tipText(tip: TipRecord, city?: CityId): string {
     case 'gateBusy':
       return fmt(STR.tips.gateBusy, { station: stationNumeral((tip.station ?? 0) + 1) });
     case 'openOffice':
-      return city === 'waterTown' ? STR.city.marketTip : STR.tips.openOffice;
+      return city === 'waterTown' ? STR.city.marketTip : city === 'mountain' ? STR.city.valleyTip : STR.tips.openOffice;
     case 'businessOpened':
       return other === null ? fmt(STR.tips.businessOpened, { count: tip.business?.count ?? BUSINESS_V1.trialCount })
         : fmt(STR.business.otherOpened, { line: other });
@@ -82,5 +82,6 @@ export function endingText(state: SimState): string | null {
   if (campaign === null || ending === null) return null;
   const gain = gainTotal(campaign.peaks);
   const line = gainTotalLine(gain.total, gain.peaks);
-  return fmt(STR.system.ending, { orders: ending.orders, days: ending.days }) + (line ?? '');
+  const template = state.config.city === 'mountain' ? STR.system.endingMountain : STR.system.ending;
+  return fmt(template, { orders: ending.orders, days: ending.days }) + (line ?? '');
 }

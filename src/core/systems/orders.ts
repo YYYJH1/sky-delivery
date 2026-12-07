@@ -11,6 +11,7 @@ import {
   PREP_MIN_SECONDS,
   STEPS_PER_SECOND,
 } from '../constants.ts';
+import { rewardAmountFactor } from '../campaign/daily-reward-effects.ts';
 import { nextFloat, nextRange, poisson } from '../rng.ts';
 import type { Order, SimState } from '../types.ts';
 import { dist } from '../world.ts';
@@ -110,7 +111,7 @@ export function addOrder(state: SimState, spec: OrderSpec): Order {
     district: building.district,
     portion: spec.portion,
     units: 0,
-    amount: (AMOUNT_BASE + AMOUNT_PER_DISTANCE * dMB) * (spec.portion === 2 ? BIG_ORDER_MULTIPLIER : 1) * (spec.amountMultiplier ?? 1),
+    amount: (AMOUNT_BASE + AMOUNT_PER_DISTANCE * dMB) * (spec.portion === 2 ? BIG_ORDER_MULTIPLIER : 1) * (spec.amountMultiplier ?? 1) * rewardAmountFactor(state, tOrder),
     dMB,
     prepDone: tOrder + spec.prepSteps,
     home: nearestStation(state, merchant.x, merchant.y),

@@ -1,15 +1,25 @@
 /// <reference path="../src/ui/raw-text.d.ts" />
 // 制作人员页：字体和程序库的清单与随游戏附带的说明一致，许可全文怎样拆成块排版，打进游戏的原文就是文件的内容，
+// 第一份说明开头的段落换成写给玩家的一段，桌面版的程序库清单多一行 Electron 和一句说明，
 // 存档提示在网页版和桌面版的文字，桌面版的退出怎样收尾，界面接线（标题画面、结局纸条、菜单、Esc、键盘）。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { STR } from '../src/content/strings.zh.ts';
-import { CREDIT_FONTS, CREDIT_LIBRARIES, cellLines, inlineParts, parseDocument } from '../src/ui/credits.ts';
+import { CREDIT_DESKTOP_RUNTIME, CREDIT_FONTS, CREDIT_LIBRARIES, cellLines, creditLibraries, inlineParts, parseDocument, replaceFirstParagraph } from '../src/ui/credits.ts';
 import type { DocBlock } from '../src/ui/credits.ts';
 import { FONT_SOURCES_TEXT, THIRD_PARTY_TEXT } from '../src/ui/credits-text.ts';
 import { quitDesktop, storageHint } from '../src/ui/desktop.ts';
+
+/**
+ * 制作人员页的部件是 .tsx，测试用的 tsconfig 没有 jsx 设置，不能静态引用，这里用变量路径在运行时载入。
+ * 清单部件不用 hook，直接调用就得到 Preact 的元素树，不开浏览器就能读。
+ */
+const PANEL_PATH = '../src/ui/credits-panel.tsx';
+const { CreditList } = (await import(/* @vite-ignore */ PANEL_PATH)) as {
+  CreditList: (props: { part: string; title: string; entries: readonly { name: string; license: string }[]; note?: string }) => unknown;
+};
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UI = join(ROOT, 'src', 'ui');
@@ -63,7 +73,7 @@ describe('字体和程序库的清单与随游戏附带的说明一致', () => {
   });
 
   it('清单里的名称没有重复，也没有中文：中文都在词表里', () => {
-    for (const list of [CREDIT_FONTS, CREDIT_LIBRARIES]) {
+    for (const list of [CREDIT_FONTS, CREDIT_LIBRARIES, creditLibraries(true)]) {
       expect(new Set(list.map((entry) => entry.name)).size).toBe(list.length);
       for (const entry of list) expect(`${entry.name}${entry.license}`).not.toMatch(/[㐀-鿿＀-￯　-〿]/);
     }
@@ -171,7 +181,7 @@ describe('许可全文拆成块', () => {
     const blocks = parseDocument(notices);
     const code = blocks.filter((block) => block.kind === 'code').map((block) => (block.kind === 'code' ? block.text : ''));
     const raw = [...notices.matchAll(/^```[^\n]*\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '');
-    expect(raw).toHaveLength(13);
+    expect(raw).toHaveLength(14);
     expect(code).toEqual(raw);
     for (const text of ['Permission is hereby granted, free of charge', 'Redistribution and use in source and binary forms', 'ISC License']) {
       expect(code.some((block) => block.includes(text)), text).toBe(true);
@@ -201,6 +211,170 @@ describe('许可全文拆成块', () => {
         for (const row of table.rows) expect(row).toHaveLength(table.header.length);
       }
     }
+  });
+});
+
+describe('第一份说明开头的段落换成写给玩家的一段', () => {
+  const heading = (text: string): DocBlock => ({ kind: 'heading', level: 1, text });
+  const paragraph = (text: string): DocBlock => ({ kind: 'paragraph', text });
+  const INTRO = STR.shell.credits.licenseIntro;
+
+  it('换的是第一个段落：别的块原样不动，还是同一个对象，传进来的数组不改', () => {
+    const blocks: DocBlock[] = [heading('标题'), paragraph('第一段'), { kind: 'list', items: ['a'] }, paragraph('第二段'), { kind: 'code', text: 'MIT' }];
+    const before = [...blocks];
+    const out = replaceFirstParagraph(blocks, '新的一段');
+    expect(out).toEqual([blocks[0], paragraph('新的一段'), blocks[2], blocks[3], blocks[4]]);
+    for (const i of [0, 2, 3, 4]) expect(out[i], `第 ${i} 块`).toBe(blocks[i]);
+    expect(blocks).toEqual(before);
+    expect(blocks[1]).toEqual(paragraph('第一段'));
+    expect(out).not.toBe(blocks);
+  });
+
+  it('文档里没有段落时，块原样返回；段落在标题前面时换的还是第一个', () => {
+    const blocks: DocBlock[] = [heading('标题'), { kind: 'code', text: 'x' }];
+    expect(replaceFirstParagraph(blocks, '新的一段')).toEqual(blocks);
+    expect(replaceFirstParagraph([], '新的一段')).toEqual([]);
+    expect(replaceFirstParagraph([paragraph('a'), heading('b'), paragraph('c')], 'z')).toEqual([paragraph('z'), heading('b'), paragraph('c')]);
+  });
+
+  it('第三方许可说明：第一块是标题，第二块是原来写给仓库读者的那一段，换完只有这一块不一样', () => {
+    const blocks = parseDocument(notices);
+    expect(blocks[0]).toEqual({ kind: 'heading', level: 1, text: '第三方许可说明' });
+    expect(blocks[1]?.kind).toBe('paragraph');
+    expect(JSON.stringify(blocks[1])).toContain('本仓库的游戏代码');
+    const out = replaceFirstParagraph(blocks, INTRO);
+    expect(out).toHaveLength(blocks.length);
+    expect(out[1]).toEqual(paragraph(INTRO));
+    expect(JSON.stringify(out)).not.toContain('本仓库');
+    out.forEach((block, i) => {
+      if (i !== 1) expect(block, `第 ${i} 块`).toBe(blocks[i]);
+    });
+    // 之后的表格和许可证原文原样都在：代码块个数不变，每一块和原来相同
+    expect(out.filter((block) => block.kind === 'code')).toEqual(blocks.filter((block) => block.kind === 'code'));
+    expect(out.filter((block) => block.kind === 'table')).toEqual(blocks.filter((block) => block.kind === 'table'));
+  });
+
+  it('写给玩家的一段：游戏名加书名号，游戏代码以 MIT 许可发布，列出第三方程序库和字体，每一项附有许可证原文或许可说明的位置，不提仓库，不用分号和破折号', () => {
+    expect(INTRO).toContain('《楼顶外卖站》');
+    expect(INTRO).toContain('MIT 许可发布');
+    expect(INTRO).toContain('第三方程序库和字体');
+    expect(INTRO).toContain('许可证原文或许可说明的位置');
+    // 桌面版运行时里的 Chromium 等组件只给出许可说明的位置（LICENSES.chromium.html），不承诺附有原文
+    expect(INTRO).not.toMatch(/每一项附有许可证原文。/);
+    expect(INTRO).not.toMatch(/仓库|LICENSE|node_modules|package|[；;—–]|不是.*而是|而不是|并非|而非/);
+    expect(INTRO).not.toContain('，每一项');
+  });
+
+  it('页面只换第一份说明开头的段落，字体来源说明照原样排版', () => {
+    const panel = codeOf(read('credits-panel.tsx'));
+    expect(panel).toContain('replaceFirstParagraph(parseDocument(THIRD_PARTY_TEXT), TEXT.licenseIntro), parseDocument(FONT_SOURCES_TEXT)');
+    expect(panel.match(/replaceFirstParagraph\(/g)).toHaveLength(1);
+    expect(parseDocument(sources)[1]?.kind).toBe('paragraph');
+  });
+});
+
+describe('桌面版的程序库清单多一行 Electron，清单下多一句说明，网页版没有', () => {
+  const blocks = parseDocument(notices);
+  const headingAt = (text: string): number => blocks.findIndex((block) => block.kind === 'heading' && block.text === text);
+  const runtimeAt = headingAt('桌面版的运行时');
+
+  it('网页版的清单还是打进游戏页面的十个库，没有 Electron；桌面版在最后多一行 Electron，许可证 MIT', () => {
+    expect(creditLibraries(false)).toBe(CREDIT_LIBRARIES);
+    expect(CREDIT_LIBRARIES.map((entry) => entry.name)).not.toContain('Electron');
+    expect(creditLibraries(true)).toHaveLength(CREDIT_LIBRARIES.length + 1);
+    expect(creditLibraries(true).slice(0, CREDIT_LIBRARIES.length)).toEqual([...CREDIT_LIBRARIES]);
+    expect(creditLibraries(true).at(-1)).toEqual({ name: 'Electron', license: 'MIT' });
+    expect(CREDIT_DESKTOP_RUNTIME).toEqual({ name: 'Electron', license: 'MIT' });
+  });
+
+  it('Electron 不在第三方许可说明的 npm 包表里：它写在最后一节「桌面版的运行时」，那一节里没有表格', () => {
+    const [packages] = tablesOf(notices);
+    expect((packages?.rows ?? []).map((row) => row[0])).not.toContain('Electron');
+    expect(runtimeAt).toBeGreaterThan(0);
+    expect(blocks.filter((block) => block.kind === 'heading' && block.level === 2).at(-1)).toEqual({ kind: 'heading', level: 2, text: '桌面版的运行时' });
+    expect(blocks.slice(runtimeAt).some((block) => block.kind === 'table')).toBe(false);
+  });
+
+  it('「桌面版的运行时」写名称、版本、许可证、版权行和许可证原文，Electron 的许可证和清单里写的一样', () => {
+    const section = blocks.slice(runtimeAt);
+    const electron = section.findIndex((block) => block.kind === 'heading' && block.text === 'Electron 45.6.1');
+    expect(electron).toBeGreaterThan(0);
+    const texts = section.map((block) => (block.kind === 'paragraph' ? block.text : '')).join('\n');
+    expect(texts).toContain(`许可证：${CREDIT_DESKTOP_RUNTIME.license}。版权：Copyright (c) Electron contributors / Copyright (c) 2013-2020 GitHub Inc.`);
+    const code = section.filter((block) => block.kind === 'code').map((block) => (block.kind === 'code' ? block.text : ''));
+    expect(code).toHaveLength(1);
+    expect(code[0]?.startsWith('Copyright (c) Electron contributors\nCopyright (c) 2013-2020 GitHub Inc.\n\nPermission is hereby granted, free of charge')).toBe(true);
+    expect(code[0]?.endsWith('WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.')).toBe(true);
+    // 程序目录里 Electron 自己的许可文件，和 Chromium 等组件的许可说明
+    expect(texts).toContain('`LICENSE.electron.txt`');
+    expect(texts).toContain('`LICENSES.chromium.html`');
+    expect(texts).toContain('Chromium、Node.js');
+  });
+
+  it('桌面版清单下的那句话说的是同一个文件：Electron 运行时所含 Chromium 等组件的许可说明，见程序目录中的 LICENSES.chromium.html', () => {
+    const note = STR.shell.credits.desktopRuntimeNote;
+    expect(note).toBe('Electron 运行时所含 Chromium 等组件的许可说明见程序目录中的 LICENSES.chromium.html。');
+    expect(note).toContain('Electron');
+    expect(note).toContain('Chromium');
+    expect(note).toContain('程序目录');
+    expect(note).toContain('LICENSES.chromium.html');
+    expect(note).not.toMatch(/[；;—–]/);
+    expect(note.match(/。/g)).toHaveLength(1);
+    expect(notices).toContain('`LICENSES.chromium.html`');
+  });
+
+  /** 清单部件展开之后的 data-part、文字和条目数。 */
+  function rendered(props: { entries: readonly { name: string; license: string }[]; note?: string }): { parts: string[]; texts: string[]; items: number } {
+    const parts: string[] = [];
+    const texts: string[] = [];
+    let items = 0;
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+      } else if (typeof node === 'string' || typeof node === 'number') {
+        texts.push(String(node));
+      } else if (node !== null && typeof node === 'object') {
+        const { type, props: own } = node as { type?: unknown; props?: Record<string, unknown> };
+        if (typeof own?.['data-part'] === 'string') parts.push(own['data-part']);
+        if (type === 'li') items += 1;
+        walk(own?.children);
+      }
+    };
+    walk(CreditList({ part: 'credits-libraries', title: STR.shell.credits.libraries, ...props }));
+    return { parts, texts, items };
+  }
+
+  it('清单部件：网页版十行，没有说明；桌面版十一行，最后一行是 Electron 和 MIT，清单下多一个说明段落', () => {
+    const web = rendered({ entries: creditLibraries(false) });
+    expect(web.items).toBe(10);
+    expect(web.parts).toEqual(['credits-libraries']);
+    expect(web.texts).not.toContain('Electron');
+    expect(web.texts.join('')).not.toContain('LICENSES.chromium.html');
+    const desktop = rendered({ entries: creditLibraries(true), note: STR.shell.credits.desktopRuntimeNote });
+    expect(desktop.items).toBe(11);
+    expect(desktop.parts).toEqual(['credits-libraries', 'credits-libraries-note']);
+    expect(desktop.texts.slice(desktop.texts.indexOf('tiny-lru'))).toEqual(['tiny-lru', 'BSD-3-Clause', 'Electron', 'MIT', STR.shell.credits.desktopRuntimeNote]);
+    expect(desktop.texts.join('')).toContain('LICENSES.chromium.html');
+  });
+
+  it('页面按 desktopShell 决定：清单和说明都只在桌面版出现，字体的清单照旧', () => {
+    const panel = codeOf(read('credits-panel.tsx'));
+    expect(panel).toContain('import { actions, desktopShell } from');
+    expect(panel).toContain('const desktop = desktopShell.value;');
+    expect(panel).toContain('entries={creditLibraries(desktop)} note={desktop ? TEXT.desktopRuntimeNote : undefined}');
+    expect(panel).toContain('<CreditList part="credits-fonts" title={TEXT.fonts} entries={CREDIT_FONTS} />');
+    expect(panel).not.toContain('CREDIT_LIBRARIES');
+  });
+
+  it('桌面版的清单更高，许可全文的框相应收短：面板带 credits-desktop 类，类里把框以外的部分占的高度调大', () => {
+    const panel = codeOf(read('credits-panel.tsx'));
+    expect(panel).toContain("class={desktop ? 'block paper menu credits-panel credits-desktop' : 'block paper menu credits-panel'}");
+    const css = readFileSync(join(UI, 'shell.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(/\.credits-license-text\s*\{[^}]*max-height:\s*max\(220px, calc\(max\(100vh, 720px\) \/ var\(--s\) - var\(--credits-above\)\)\)/.test(css)).toBe(true);
+    expect(/\.credits-panel\s*\{[^}]*--credits-above:\s*(\d+)px/.exec(css)?.[1]).toBe('700');
+    const desktopAbove = Number(/\.credits-panel\.credits-desktop\s*\{[^}]*--credits-above:\s*(\d+)px/.exec(css)?.[1]);
+    // 多出来的一行清单和一句说明高 62 像素（1920 × 1080 的窗口里量得的）
+    expect(desktopAbove).toBe(762);
   });
 });
 
@@ -340,7 +514,7 @@ describe('制作人员页的接线', () => {
     expect(panel).toContain('{TEXT.make}');
     expect(panel).toContain('{TEXT.author}');
     expect(panel).toContain('title={TEXT.fonts} entries={CREDIT_FONTS}');
-    expect(panel).toContain('title={TEXT.libraries} entries={CREDIT_LIBRARIES}');
+    expect(panel).toContain('title={TEXT.libraries} entries={creditLibraries(desktop)}');
     expect(panel).toContain('<h3>{TEXT.licenses}</h3>');
     expect(panel).not.toMatch(/[㐀-鿿＀-￯　-〿]/);
   });
@@ -356,5 +530,7 @@ describe('制作人员页的接线', () => {
     expect(credits).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(credits).not.toMatch(/rgba?\(/);
     expect(credits).toMatch(/\.credits-doc-code\s*\{[^}]*white-space:\s*pre-wrap/);
+    // 桌面版清单下的说明有自己的样式，字号比清单小
+    expect(credits).toMatch(/\.credits-note\s*\{[^}]*font-size:\s*16px/);
   });
 });

@@ -37,9 +37,11 @@ const V7 = {
   ],
 };
 
+/** 读进版本 7 的样本。读入时给经营档开通的日结二选一会改变之后的局面，这里比的是版本 7 的代码记下的哈希，所以先拿掉。 */
 function loaded(): SimState {
   const result = parseSave(v7Text());
   if (!result.ok) throw new Error(result.reason.message);
+  delete campaignOf(result.state).dailyReward;
   return result.state;
 }
 
@@ -89,7 +91,9 @@ describe('旧格式的存档（版本 7）', () => {
     expect(districtActivityRecords(state)).toEqual([]);
     expect(campaign.districtActivityLog).toBeUndefined();
     expect(campaign.districtActivity).toMatchObject({ day: V7.day, result: { onTime: 3, total: 8 } });
-    // 迁移没有加任何字段：整个状态与样本里的逐字段相同
+    // 版本 7 到 8 的迁移没有加任何字段。后面版本 9 的迁移给经营档开通日结二选一，拿掉它之后整个状态与样本里的逐字段相同
+    expect(campaign.dailyReward).toEqual({ day: -1, cards: [], choice: null, locked: true, lent: 0 });
+    delete campaign.dailyReward;
     expect(state).toEqual((JSON.parse(v7Text()) as { state: SimState }).state);
     expect(hashState(state)).toBe(V7.hash);
   });
@@ -119,7 +123,7 @@ describe('旧格式的存档（版本 7）', () => {
     expect(records[0]!.peakPct === null || (records[0]!.peakPct >= 0 && records[0]!.peakPct <= 100)).toBe(true);
   });
 
-  it('带记录的存档写出来是版本 8，读回来状态和哈希都不变', () => {
+  it('带记录的存档写出来是当前的版本，读回来状态和哈希都不变', () => {
     const state = withRecord();
     const saved = serializeSave(state, WALL);
     if (!saved.ok) throw new Error(saved.reason.message);

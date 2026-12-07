@@ -38,6 +38,8 @@ export interface SavePanelView {
   readonly careers: readonly CareerCard[];
   readonly careerToken: string | null;
   readonly waterTownUnlocked: boolean;
+  /** 山城可以新开了：水乡有过结局，或者山城已有存档。没有这一项的旧视图按没开放算。 */
+  readonly mountainUnlocked?: boolean;
   readonly loading: boolean;
   readonly busy: boolean;
   readonly liveStep: number;

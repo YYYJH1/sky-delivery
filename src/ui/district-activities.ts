@@ -1,6 +1,6 @@
 import { SHOPS, STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, mapForCity } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, isOriginalCity, mapForCity } from '../core/index.ts';
 import type { Command, DistrictActivityDistrict, DistrictActivityMode, DistrictActivityRecord, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
 import { eastTrainFeedback } from './staff.ts';
@@ -102,7 +102,7 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
 
 export function districtActivitiesView(state: SimState) {
   const campaign = state.campaign;
-  if (state.config.city === 'waterTown' || campaign?.ending == null) return null;
+  if (!isOriginalCity(state.config.city) || campaign?.ending == null) return null;
   const tabs = [0, 1, DISTRICT_CAMPUS, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION].filter((district) => campaign.districts[district]?.open === true)
     .map((district) => ({ district, name: districtName(district as DistrictIndex) }));
   const booked = campaign.districtActivity;

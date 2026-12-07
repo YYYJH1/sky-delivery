@@ -145,8 +145,8 @@ describe('存档往返', () => {
     expect(report.stepsCompared).toBe(200 * 600);
     expect(report.mismatches).toEqual([]);
 
-    // 这 200 个时刻覆盖了各种局面：飞机的九种状态、订单的五种结局都出现过
-    expect([...report.droneStates].sort()).toEqual(Object.values(DroneState).sort());
+    // 这 200 个时刻覆盖了各种局面：飞机的九种状态、订单的五种结局都出现过（在中转站旁边排队和补电两种状态要有中转站才有，见 tests/transfer-station.test.ts）
+    expect([...report.droneStates].sort()).toEqual(Object.values(DroneState).filter((state) => state !== DroneState.TransferQueue && state !== DroneState.Charge).sort());
     expect([...report.orderStatuses].sort()).toEqual(Object.values(OrderStatus).sort());
     // 中途换过策略卡、点击过订单插队，状态里这些字段都有值：换卡记录、插队、同乘、提前派出、多个停靠点、起降口排队
     expect(report.seen).toEqual({ manual: true, shared: true, early: true, multiStop: true, queued: true, ruleChanges: report.seen.ruleChanges });

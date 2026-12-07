@@ -8,7 +8,7 @@ import type { Order, RouteStop, SimState } from '../types.ts';
 import { GROUND_CAPACITY, GROUND_STEP_DIST, VehicleState } from './constants.ts';
 import { edgeLength, nodeOfBuilding, nodeOfShop, roadDistance, shortestPath } from './network.ts';
 import type { RoadNetwork } from './network.ts';
-import type { GroundDispatchMode, GroundState, GroundVehicle } from './types.ts';
+import type { GroundDispatchMode, GroundRules, GroundState, GroundVehicle } from './types.ts';
 
 // ---- 创建 ----
 
@@ -20,12 +20,32 @@ export interface GroundSpec {
   vehicles: readonly { station: number; capacity?: number }[];
   /** 派单方式，缺省按预计送达的时刻选。 */
   mode?: GroundDispatchMode;
+  /** 经营模式里玩家建站和买车的规则，缺省没有：地面站和车都由题面给出。 */
+  rules?: GroundRules;
 }
 
 const MODES: readonly GroundDispatchMode[] = ['eta', 'reserveDuringRestriction'];
 
 export function isGroundDispatchMode(value: unknown): value is GroundDispatchMode {
   return typeof value === 'string' && (MODES as readonly string[]).includes(value);
+}
+
+/** 检查并复制建站和买车的规则：节点在路网上，价格是非负整数，数量上限和载量是正整数。 */
+function checkedRules(rules: GroundRules, nodeCount: number): GroundRules {
+  const whole = (name: string, value: number, min: number): void => {
+    if (!Number.isSafeInteger(value) || value < min) throw new RangeError(`ground rule ${name} must be an integer of at least ${min}`);
+  };
+  whole('district', rules.district, 0);
+  whole('stationPrice', rules.stationPrice, 0);
+  whole('maxStations', rules.maxStations, 1);
+  whole('vehiclePrice', rules.vehiclePrice, 0);
+  whole('vehicleSlots', rules.vehicleSlots, 1);
+  whole('vehicleCapacity', rules.vehicleCapacity, 1);
+  for (const node of rules.stationNodes) {
+    if (!Number.isInteger(node) || node < 0 || node >= nodeCount) throw new RangeError(`ground rule lists a station node ${String(node)} that is not on the road network`);
+  }
+  if (new Set(rules.stationNodes).size !== rules.stationNodes.length) throw new RangeError('ground rule lists a station node twice');
+  return { ...rules, stationNodes: [...rules.stationNodes] };
 }
 
 /** 按题面数据建地面配送的状态：车都停在各自的地面站上，空着。 */
@@ -55,7 +75,10 @@ export function createGround(spec: GroundSpec): GroundState {
       tEnd: 0,
     };
   });
-  return { network, mode, stations: spec.stations.map((node) => ({ node })), vehicles };
+  return {
+    network, mode, stations: spec.stations.map((node) => ({ node })), vehicles,
+    ...(spec.rules === undefined ? {} : { rules: checkedRules(spec.rules, network.nodes.length) }),
+  };
 }
 
 /**

@@ -116,8 +116,17 @@ describe('校验：经营模式的字段表', () => {
     expect(hashState(shareChanged)).not.toBe(hashState(state));
   });
 
-  it('campaign 的每一个字段缺失，都能指出缺的是哪一个', () => {
+  it('campaign 的每一个必要字段缺失，都能指出缺的是哪一个，可选字段缺失照常能读', () => {
+    // 站长手册随第一场高峰的小结出现，缺省就是手册还是空的
+    const optional = ['handbook'];
     for (const key of Object.keys(campaignOf(RICH))) {
+      if (optional.includes(key)) {
+        const result = parseSave(tampered(RICH, (save) => {
+          delete save.state.campaign[key];
+        }));
+        expect(result.ok, `缺可选的 ${key}`).toBe(true);
+        continue;
+      }
       const result = failure(
         tampered(RICH, (save) => {
           delete save.state.campaign[key];
@@ -500,6 +509,7 @@ function withoutAddedFields(state: SimState, from: 1 | 2 | 3 | 4): SimState {
   for (const order of copy.orders) delete order.line;
   delete copy.campaign.business;
   delete copy.campaign.progress;
+  delete copy.campaign.dailyReward;
   for (const day of copy.campaign.days) delete day.business;
   if (copy.campaign.tally?.peak !== undefined) delete copy.campaign.tally.peak.handlingSteps;
   for (const peak of copy.campaign.peaks) {
@@ -554,6 +564,8 @@ function expectMigratedFrom(migrated: SimState, original: SimState, from: 1 | 2 
   expect(migrated.orders.map((o) => o.id)).toEqual(migrated.orders.map((_, i) => i));
   expect(migrated.orders.every((o) => o.line === -1)).toBe(true);
   expect(migrated.equipment).toEqual(createFleetEquipment());
+  // 版本 9 的迁移给经营档开通日结二选一：还没有出过卡的初始值
+  expect(campaignOf(migrated).dailyReward).toEqual({ day: -1, cards: [], choice: null, locked: true, lent: 0 });
   expect(migrated.rng.business).toEqual(createBusinessRng(migrated.config.seed));
   expect(campaignOf(migrated).business.lines[GROUP_MEAL_LINE]).toMatchObject({
     phase: 'locked',

@@ -2,11 +2,12 @@
 // 高峰小结生成时从右侧送出，只露出标题和时段，不打断游戏。点一下展开并暂停，「继续」恢复，十几秒不点就收起，
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
+// 小结底部的「看这场的航线」收起小结，在地图上叠这场高峰的航线，地图上方的回看条（RouteReplayStrip）在这里，游戏照常走。
 import { STR } from '../content/strings.zh.ts';
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
-import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, summaryPhase } from './state.ts';
+import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, mapFailed, routeClock, routeStrip, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
-import type { CompareBlock, FleetBlock, RecordNote, SummaryDistrictLine, TicketRow } from './tickets.ts';
+import type { CompareBlock, FleetBlock, RecordNote, RewardView, SummaryDistrictLine, TicketRow } from './tickets.ts';
 import type { UiData } from './view-model.ts';
 
 /** 有一行带纪录的小字时，所有行都留出放它的一列，数还是对齐的。 */
@@ -273,6 +274,11 @@ export function SummaryTicket({ d }: { d: UiData }) {
           )}
         </div>
         <div class="actions">
+          {s.openRoutes === null || mapFailed.value ? null : (
+            <button type="button" data-part="summary-routes" onClick={() => actions.openRoutes(s.index)}>
+              {s.openRoutes}
+            </button>
+          )}
           {s.openBoard === null ? null : (
             <button type="button" data-part="summary-board" onClick={actions.clickSummaryBoard}>
               {s.openBoard}
@@ -284,6 +290,74 @@ export function SummaryTicket({ d }: { d: UiData }) {
         </div>
       </Sheet>
     </div>
+  );
+}
+
+/**
+ * 航线回看条：地图上叠着一场高峰的航线时，贴在日程纸条下面，和它放在上方正中的同一列里（Schedule 的 children），
+ * 所以总在纸条实际的底边下面，纸条下面有没有预告行都不压。上一行是标题、画到的游戏时刻、「重放」和「收起」，
+ * 下一行是各站的趟数和单数，站名前的色块是这座站的航线的颜色，末尾一句图例。回看时游戏照常走，所以这条纸只占上方正中，不压右边的小票。
+ */
+export function RouteReplayStrip() {
+  const view = routeStrip.value;
+  if (view === null) return null;
+  return (
+    <Sheet kind="strip" seed={65} class="block paper route-strip" part="route-replay" attrs={{ role: 'region', 'aria-label': view.title }}>
+      <div class="route-head">
+        <strong class="route-title" data-part="route-title">{view.title}</strong>
+        <span class="route-clock" data-part="route-clock">{routeClock.value}</span>
+        <button type="button" class="business-action" data-part="route-restart" onClick={actions.replayRoutes}>{STR.routes.replay}</button>
+        <button type="button" class="business-action" data-part="route-close" onClick={actions.closeRoutes}>{STR.routes.close}</button>
+      </div>
+      <div class="route-stations" data-part="route-stations">
+        {view.stations.map((row, i) => (
+          <span key={row.text} class="route-station" data-part={`route-station-${i}`}>
+            <i class="route-swatch" style={{ background: row.color }} aria-hidden="true" />
+            {row.text}
+          </span>
+        ))}
+        <span class="route-legend" data-part="route-legend">{view.legend}</span>
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * 日结小票下面的两张奖励卡：每张是一张便签，点一下选中，选中的一张圈上名称，写「已选」，没挑过时第一张写「预选」。
+ * 午高峰开始之后奖励已经生效，卡不能再点，只留选中的标记。
+ */
+function RewardCards({ reward }: { reward: RewardView }) {
+  return (
+    <section class="reward" data-part="dayend-reward">
+      <h3 class="reward-heading">{reward.heading}</h3>
+      <p class="reward-hint" data-part="dayend-reward-hint">{reward.hint}</p>
+      {reward.cards.map((card, index) => {
+        const chosen = index === reward.selected;
+        const mark = chosen ? (reward.picked ? STR.dayEnd.reward.chosen : STR.dayEnd.reward.defaulted) : null;
+        return (
+          <Sheet
+            key={card.kind}
+            kind="sticky"
+            seed={140 + index}
+            class={chosen ? 'reward-card chosen' : 'reward-card'}
+            part={`dayend-reward-${card.kind}`}
+            button
+            disabled={reward.locked}
+            onClick={() => actions.clickRewardCard(index)}
+            attrs={{ 'aria-pressed': chosen ? 'true' : 'false' }}
+          >
+            <span class="reward-name">
+              {card.name}
+              {chosen ? <MarkCircle seed={120 + index} /> : null}
+            </span>
+            <span class="reward-effect">{card.effect}</span>
+            <span class="reward-when">{card.when}</span>
+            {mark === null ? null : <span class="reward-mark" data-part="dayend-reward-mark">{mark}</span>}
+          </Sheet>
+        );
+      })}
+      {reward.note === null ? null : <p class="reward-note" data-part="dayend-reward-note">{reward.note}</p>}
+    </section>
   );
 }
 
@@ -340,6 +414,12 @@ export function DayEndTicket({ d }: { d: UiData }) {
                   <div key={line}>{line}</div>
                 ))}
               </div>
+            </>
+          )}
+          {e.reward === null ? null : (
+            <>
+              <Sep />
+              <RewardCards reward={e.reward} />
             </>
           )}
         </div>

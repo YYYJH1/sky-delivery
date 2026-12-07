@@ -319,10 +319,10 @@ function decoratedCity(): SimState {
 }
 
 describe('站点小卡里的屋顶装饰选项', () => {
-  it('选项按撤下、盆栽、灯串、条纹遮阳棚、信号旗的顺序，名称取自词表', () => {
+  it('选项按撤下、盆栽、灯串、条纹遮阳棚、信号旗、风向袋、鸽笼、晾衣绳的顺序，名称取自词表', () => {
     const view = decorationView(decoratedCity(), 0, false);
-    expect(view?.choices.map(({ id }) => id)).toEqual(['none', 'plants', 'lantern', 'awning', 'flag']);
-    expect(view?.choices.map(({ label }) => label)).toEqual(['撤下装饰', '盆栽', '灯串', '条纹遮阳棚', '信号旗']);
+    expect(view?.choices.map(({ id }) => id)).toEqual(['none', 'plants', 'lantern', 'awning', 'flag', 'windsock', 'dovecote', 'clothesline']);
+    expect(view?.choices.map(({ label }) => label)).toEqual(['撤下装饰', '盆栽', '灯串', '条纹遮阳棚', '信号旗', '风向袋', '鸽笼', '晾衣绳']);
     expect(view?.selected).toBe('none');
   });
 
@@ -343,9 +343,11 @@ describe('站点小卡里的屋顶装饰选项', () => {
     expect(view?.choices.find(({ id }) => id === 'flag')?.locked).toBeNull();
     expect(view?.choices.find(({ id }) => id === 'plants')?.locked).toBe(fmt(STR.cityLife.decorationGate, { star: starNumeral(3) }));
     campaignOf(state).districts[0]!.star = 5;
-    expect(decorationView(state, 0, true)?.choices.every(({ locked }) => locked === null)).toBe(true);
+    const choices = decorationView(state, 0, true)?.choices ?? [];
+    // 站长手册换来的三种装饰另看达成的项数，没有达成时锁着
+    expect(choices.filter(({ locked }) => locked !== null).map(({ id }) => id)).toEqual(['windsock', 'dovecote', 'clothesline']);
     // 星级够了，信号旗还是要看成绩
-    expect(decorationView(state, 0, false)?.choices.filter(({ locked }) => locked !== null).map(({ id }) => id)).toEqual(['flag']);
+    expect(decorationView(state, 0, false)?.choices.filter(({ locked }) => locked !== null).map(({ id }) => id)).toEqual(['flag', 'windsock', 'dovecote', 'clothesline']);
   });
 
   it('装了信号旗：选中的是它，换成别的或者撤下都行', () => {

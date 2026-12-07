@@ -5,18 +5,21 @@
 // 2 口碑：每个开通的片区按最近两天的统计升星或掉星，星级变了就重算开张的店
 // 3 记录，包括每个片区的一行、当天各时刻的运力占用和购买改装之后的效果，以及当天片区活动的记录里相邻片区晚高峰的准时率
 // 4 靠日结判断的开放项：「调度策略」一栏最晚在第二天的日结时开放，片区的显示，「短程优先」，「{片区}优先」，价签
-// 5 结局：三个片区都到了四星
+// 5 结局：原城和水乡是三个片区都到了四星，山城是四个片区都到了四星
+// 6 开通了日结二选一的经营档，出第二天的两张奖励卡
+// 7 站长手册：用这一天的记录和日结之后的局面判定手册里的目标（handbook.ts）
 import { mapForCity } from '../cities.ts';
-import { STARS_V1 } from '../../content/stars_v1.ts';
 import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import type { DayDistrictRecord, DayRecord, Order, SimState } from '../types.ts';
-import { DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { endingDistrictCount, endingStar, showRules } from './city-rules.ts';
 import { settleBusiness } from './business.ts';
+import { offerDailyReward } from './daily-reward.ts';
 import { recordDistrictActivityPeaks } from './district-activities.ts';
 import { settleEffects } from './effects.ts';
 import { takeDayBusy } from './fleet.ts';
+import { judgeHandbookDay } from './handbook.ts';
 import { expandEastStation, expandSouthMarket, refreshShops } from './map.ts';
 import { settleOperatingWeekDay } from './operating-week.ts';
 import { newShopAt } from './places.ts';
@@ -123,7 +126,7 @@ export function settleDay(state: SimState, day: number): DayRecord {
   // 靠日结判断的开放项。便签随开放项一起放出，顺序是：调度台、价签、写字楼区
   if (day >= UNLOCKS_V1.selectLatestDay) unlock(state, 'selectColumn');
   refreshUnlocks(state);
-  for (const rule of UNLOCKS_V1.show) {
+  for (const rule of showRules(state.config.city)) {
     const from = campaign.districts[rule.after];
     const key = showKeyOf(rule.district);
     if (from !== undefined && key !== null && from.open && from.star >= rule.star) unlock(state, key);
@@ -132,11 +135,13 @@ export function settleDay(state: SimState, day: number): DayRecord {
   if (roundtrip !== undefined && roundtrip.open && roundtrip.star >= UNLOCKS_V1.roundtripStar) unlock(state, 'roundtrip');
   if (prioDistrictOpens(state, byDistrict)) unlock(state, 'prioDistrict');
 
-  if (campaign.ending === null && campaign.districts.slice(0, DISTRICT_SOUTH_MARKET).every((d) => d.open && d.star >= STARS_V1.endingStar)) {
+  if (campaign.ending === null && campaign.districts.slice(0, endingDistrictCount(state)).every((d) => d.open && d.star >= endingStar(state.config.city))) {
     campaign.ending = { step: state.step, days: day + 1, orders: campaign.delivered };
   }
   expandSouthMarket(state);
   expandEastStation(state);
+  offerDailyReward(state, day);
+  judgeHandbookDay(state, record); // 站长手册：看日结之后的局面，只写 campaign.handbook
   return record;
 }
 

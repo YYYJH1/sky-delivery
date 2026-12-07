@@ -46,7 +46,7 @@ export function createState(overrides: ConfigOverrides = {}, prebuiltWorld?: Wor
     procurement: emptyProcurement(),
     returnRule: config.returnRule,
     stations,
-    drones: createDrones(plans),
+    drones: createDrones(plans, config),
     orders: [],
     orderBase: 0,
     pending: [],

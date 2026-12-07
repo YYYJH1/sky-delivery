@@ -1,3 +1,4 @@
+import { restrictionAt } from './airspace.ts';
 import { fleetStepDistance } from './equipment.ts';
 import type { FlightRestriction, SimState } from './types.ts';
 import { dist } from './world.ts';
@@ -27,13 +28,41 @@ function axisInterval(from: number, to: number, min: number, max: number): reado
   return [Math.min(a, b), Math.max(a, b)];
 }
 
-function intersection(r: FlightRestriction, from: FlightPoint, to: FlightPoint): readonly [number, number] | null {
+export function intersection(r: FlightRestriction, from: FlightPoint, to: FlightPoint): readonly [number, number] | null {
   const x = axisInterval(from.x, to.x, r.x0, r.x1);
   const y = axisInterval(from.y, to.y, r.y0, r.y1);
   if (x === null || y === null) return null;
   const lo = Math.max(0, x[0], y[0]);
   const hi = Math.min(1, x[1], y[1]);
   return lo <= hi ? [lo, hi] : null;
+}
+
+/**
+ * 线段 from 到 to 碰没碰到限飞区的矩形（边界算碰到），不看时间。结果与 intersection(r, from, to) !== null 逐位相同，运算一样，只是不分配数组。
+ * 派单试算里每一段飞行都要问一次，绝大多数线段离矩形很远。
+ */
+export function segmentTouchesRestriction(r: FlightRestriction, from: FlightPoint, to: FlightPoint): boolean {
+  let xLow = 0;
+  let xHigh = 1;
+  if (from.x === to.x) {
+    if (!(from.x >= r.x0 && from.x <= r.x1)) return false;
+  } else {
+    const a = (r.x0 - from.x) / (to.x - from.x);
+    const b = (r.x1 - from.x) / (to.x - from.x);
+    xLow = Math.min(a, b);
+    xHigh = Math.max(a, b);
+  }
+  let yLow = 0;
+  let yHigh = 1;
+  if (from.y === to.y) {
+    if (!(from.y >= r.y0 && from.y <= r.y1)) return false;
+  } else {
+    const a = (r.y0 - from.y) / (to.y - from.y);
+    const b = (r.y1 - from.y) / (to.y - from.y);
+    yLow = Math.min(a, b);
+    yHigh = Math.max(a, b);
+  }
+  return Math.max(0, xLow, yLow) <= Math.min(1, xHigh, yHigh);
 }
 
 /** The boundary belongs to the restricted area during the half-open time window. */
@@ -54,7 +83,18 @@ export function flightExitPoint(r: FlightRestriction, p: FlightPoint): FlightPoi
   return edges.reduce((best, candidate) => dist(p.x, p.y, candidate.x, candidate.y) < dist(p.x, p.y, best.x, best.y) ? candidate : best);
 }
 
-function around(r: FlightRestriction, from: FlightPoint, to: FlightPoint, speed: number, step: number): FlightLeg | null {
+/** 绕开限飞区的一条路线：经过的点（不含出发点，以终点结束）、总距离和沿它飞完要的步数（每一段各自向上取整）。 */
+export interface Detour {
+  readonly points: readonly FlightPoint[];
+  readonly distance: number;
+  readonly time: number;
+}
+
+/**
+ * 绕开限飞区的最短路线：先比步数，步数相同比距离。只与限飞区、两端的位置和速度有关，与出发的步无关，
+ * 所以同样的两端和速度可以只算一次。有一端在限飞区里，或者没有路时返回 null。
+ */
+export function detourAround(r: FlightRestriction, from: FlightPoint, to: FlightPoint, speed: number): Detour | null {
   if (insideFlightRestriction(r, from) || insideFlightRestriction(r, to)) return null;
   const x0 = r.x0 - CORNER_CLEARANCE;
   const x1 = r.x1 + CORNER_CLEARANCE;
@@ -93,22 +133,30 @@ function around(r: FlightRestriction, from: FlightPoint, to: FlightPoint, speed:
   if (previous[last] === -1) return null;
   const points: FlightPoint[] = [];
   for (let i = last; i > 0; i = previous[i]!) points.unshift(nodes[i]!);
-  return { points, distance: lengths[last]!, arrival: step + times[last]!, kind: 'detour' };
+  return { points, distance: lengths[last]!, time: times[last]! };
 }
 
-/** The points omit the origin and end at the requested destination. */
-export function planFlightLeg(state: SimState, from: FlightPoint, to: FlightPoint, departStep: number): FlightLeg | null {
+function around(r: FlightRestriction, from: FlightPoint, to: FlightPoint, speed: number, step: number): FlightLeg | null {
+  const detour = detourAround(r, from, to, speed);
+  return detour === null ? null : { points: detour.points, distance: detour.distance, arrival: step + detour.time, kind: 'detour' };
+}
+
+/**
+ * The points omit the origin and end at the requested destination.
+ * stepDistance is the distance flown per step, the fleet's by default and a given aircraft's when its type is slower or faster.
+ */
+export function planFlightLeg(state: SimState, from: FlightPoint, to: FlightPoint, departStep: number, stepDistance?: number): FlightLeg | null {
   const step = Math.ceil(departStep);
-  const speed = fleetStepDistance(state);
+  const speed = stepDistance ?? fleetStepDistance(state);
   const distance = dist(from.x, from.y, to.x, to.y);
-  const r = state.config.flightRestriction;
+  const r = restrictionAt(state, step);
   if (r === undefined || flightSegmentAllowed(r, from, to, step, distance / speed)) {
     return { points: [to], distance, arrival: step + Math.ceil(distance / speed), kind: 'direct' };
   }
   if (step >= r.start && step < r.end && insideFlightRestriction(r, from)) {
     const exit = flightExitPoint(r, from);
     const first = dist(from.x, from.y, exit.x, exit.y);
-    const after = planFlightLeg(state, exit, to, step + Math.ceil(first / speed));
+    const after = planFlightLeg(state, exit, to, step + Math.ceil(first / speed), speed);
     return after === null ? null : { points: [exit, ...after.points], distance: first + after.distance, arrival: after.arrival, kind: 'exit' };
   }
   return around(r, from, to, speed, step);

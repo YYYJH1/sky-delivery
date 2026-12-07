@@ -2,18 +2,20 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { WATER_TOWN_MAP } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { EAST_STATION_MAP } from '../content/map_v1.ts';
+import { MOUNTAIN_MAP } from '../content/mountain_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
-import { mealShopIds, stageEntries } from './challenge-mode.ts';
+import { mealShopIds, orderSetScoreText, resolveChallengeCode, stageEntries } from './challenge-mode.ts';
 import type { StageEntry } from './challenge-mode.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
+import { isMountainOpen } from './cities.ts';
 import { bestScoreText } from './shift-records.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
-import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, uiData } from './state.ts';
+import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, orderSetRecords, uiData } from './state.ts';
 
 const COPY = STR.mapPicker;
-const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP };
-const CITY_IDS = ['original', 'waterTown'] as const;
+const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP, mountain: MOUNTAIN_MAP };
+const CITY_IDS = ['original', 'waterTown', 'mountain'] as const;
 const PREVIEW_ASPECT = 2.2;
 const STAGE_MAP_MARGIN = 130;
 type MapArea = Pick<MapDistrictV1, 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -80,21 +82,31 @@ function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = []
         const { x, y } = map.buildings[building]!;
         return <span key={building} class="map-preview-delivery" data-building={building} style={position(x, y)} />;
       })}
-      {ground === undefined ? null : <span class="map-preview-drop" data-ground-drop style={position(ground.drop.x, ground.drop.y)} />}
+      {ground?.drop === undefined ? null : <span class="map-preview-drop" data-ground-drop style={position(ground.drop.x, ground.drop.y)} />}
       {shops.map(({ x, y }) => <span key={`${x}-${y}`} class="map-preview-meal-shop" style={position(x, y)} />)}
       {airspace === undefined ? null : <span class="map-preview-airspace" style={rectangle(airspace)} />}
     </div>
   );
 }
 
-function CityCards() {
-  const { current, waterTownReached, progress } = cityTravel.value;
+/** 山城现在能不能进：山城的卡、谷地夜市的卡和挑战码用这一个判断，水乡的结局出现在会话中途时三处同时开放。 */
+export function mountainOpenNow(): boolean {
+  const { current, mountainReached } = cityTravel.value;
+  return isMountainOpen(current, mountainReached, uiData.value?.ending != null);
+}
+
+export function CityCards() {
+  const { current, waterTownReached, mountainReached, progress } = cityTravel.value;
   const data = uiData.value;
+  const ended = data?.ending != null;
+  const mountainIsOpen = mountainOpenNow();
   return (
     <div class="map-album-grid" data-part="map-cities">
       {CITY_IDS.map((city) => {
         const active = city === current;
-        const unlocked = city === 'original' || active || waterTownReached || data?.ending != null;
+        // 原城的结局开放水乡，水乡的结局开放山城，进过山城就说明两座城都开放过
+        const unlocked = city === 'original' || active
+          || (city === 'waterTown' ? waterTownReached || mountainReached || ended && current === 'original' : mountainIsOpen);
         const day = active ? data?.day : progress?.[city]?.day;
         const clock = active ? data?.clock : progress?.[city]?.clock;
         const name = progress?.[city]?.name;
@@ -111,7 +123,7 @@ function CityCards() {
               <p class="map-album-brief">{COPY.cities[city]}</p>
               {day !== undefined ? <p class="map-album-day" data-part={`map-city-day-${city}`}>{name ? `${name} · ` : ''}{fmt(COPY.day, { day })} {clock}</p> : null}
               {active ? null : !unlocked ? (
-                <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{COPY.unlock}</div>
+                <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{city === 'mountain' ? COPY.unlockMountain : COPY.unlock}</div>
               ) : reading ? null : (
                 <button type="button" class="business-action map-album-action" data-part="menu-switch-city" onClick={() => actions.switchCity(city)}>
                   {day === undefined ? COPY.start : COPY.resume}
@@ -126,7 +138,7 @@ function CityCards() {
 }
 
 /** 地图册里的一张题面卡：地图预览，题目，最佳成绩，进入的按钮。没开放时按钮写开放的条件。 */
-export function StageCard({ entry: { card, record, unlocked, lockedText, part } }: { entry: StageEntry }) {
+export function StageCard({ entry: { card, record, unlocked, lockedText, part, orderRecords } }: { entry: StageEntry }) {
   const { id, city, airspace, focusDistricts, stationRoofs, deliveryHotspots, shopIds, ground } = card;
   const text = STR.challenge.stages[id];
   // 团餐交接画两家团餐店，双渡口画两岸渡口取件的两家店
@@ -143,6 +155,7 @@ export function StageCard({ entry: { card, record, unlocked, lockedText, part } 
         <p class="map-challenge-area">{text.area}</p>
         <p class="map-album-brief">{text.brief}</p>
         {record === undefined ? null : <p class="map-album-day" data-part={`${part}-best`}>{bestScoreText(id, record)}</p>}
+        {orderRecords.length === 0 ? null : <p class="map-album-day" data-part={`${part}-orders`}>{orderSetScoreText(orderRecords[0]!)}</p>}
         <button type="button" class="business-action map-album-action" data-part={part} disabled={!unlocked} onClick={() => actions.openChallenge(id)}>
           {unlocked ? record === undefined ? COPY.startChallenge : COPY.replayChallenge : lockedText}
         </button>
@@ -152,14 +165,49 @@ export function StageCard({ entry: { card, record, unlocked, lockedText, part } 
 }
 
 /**
- * 老街首班单独放在六关前面：它的开放只看原城有没有日结过，六关按顺序解锁。双渡口单独放在六关后面，只看「渡口下午场」有没有成绩。
- * 广场地面配送接在双渡口后面，也单独一格，只看「广场接驳」有没有成绩。
+ * 输入挑战码：打开码里的那一关，订单编号带过去。码输错、来自另一个版本，或者这一关还没开放时，在输入框下面写原因。
  */
-function ChallengeCards() {
+function CodeEntry() {
+  const code = STR.challenge.code;
+  const [text, setText] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const submit = (event: Event) => {
+    event.preventDefault();
+    const entry = resolveChallengeCode(text, challengeRecords.value, firstShiftOpen.value, challengeAvailable.value, mountainOpenNow());
+    if (!entry.ok) {
+      setMessage(entry.message);
+      return;
+    }
+    setMessage(null);
+    actions.openChallenge(entry.id, entry.orders);
+  };
+  return (
+    <form class="map-code-entry" data-part="map-code-entry" onSubmit={submit} noValidate>
+      <label class="map-code-label" for="map-code-input">{code.enter}</label>
+      <input id="map-code-input" class="map-code-input" data-part="map-code-input" type="text" value={text} maxLength={16}
+        placeholder={code.placeholder} autoComplete="off" autoCapitalize="characters" spellcheck={false}
+        onInput={(event) => {
+          setText(event.currentTarget.value);
+          setMessage(null);
+        }} />
+      <button type="submit" class="business-action" data-part="map-code-open">{code.open}</button>
+      {message === null ? null : <p class="map-code-message" role="alert" data-part="map-code-message">{message}</p>}
+    </form>
+  );
+}
+
+/**
+ * 老街首班单独放在六关前面：它的开放只看原城有没有日结过，六关按顺序解锁。双渡口单独放在六关后面，只看「渡口下午场」有没有成绩。
+ * 广场地面配送接在双渡口后面，也单独一格，只看「广场接驳」有没有成绩。谷地夜市接在最后，也单独一格，只看山城能不能经营。
+ */
+export function ChallengeCards() {
   const available = challengeAvailable.value;
-  const { firstShift, sequence, twinFerries, plazaGround } = stageEntries(challengeRecords.value, firstShiftOpen.value, available);
+  const { firstShift, sequence, twinFerries, plazaGround, valleyNight } = stageEntries(
+    challengeRecords.value, firstShiftOpen.value, available, orderSetRecords.value, mountainOpenNow(),
+  );
   return (
     <div data-part="map-challenges">
+      <CodeEntry />
       <p class="map-album-legend map-album-tab-note" data-part="map-challenge-legend">
         <span><i class="map-legend-station" aria-hidden="true" />{COPY.stationLegend}</span>
         <span><i class="map-legend-delivery" aria-hidden="true" />{COPY.deliveryLegend}</span>
@@ -177,6 +225,9 @@ function ChallengeCards() {
       </div>
       <div class="map-album-grid" data-part="map-plaza-ground">
         <StageCard entry={plazaGround} />
+      </div>
+      <div class="map-album-grid" data-part="map-valley-night">
+        <StageCard entry={valleyNight} />
       </div>
     </div>
   );

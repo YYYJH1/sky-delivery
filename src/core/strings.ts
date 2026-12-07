@@ -7,6 +7,7 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   prioOld: '老街优先',
   prioOffice: '写字楼区优先',
   prioCampus: '大学城优先',
+  income: '收入优先',
   global: '全站协同',
   hybrid: '延迟支援',
   strict: '仅限最近站点',

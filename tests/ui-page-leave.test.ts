@@ -180,7 +180,7 @@ describe('六个内部跳转点都经过 page-leave.ts', () => {
   });
 
   it('进入挑战（openChallenge）：存档之后跳到挑战的网址', () => {
-    const part = between(body, 'actions.openChallenge = (id) => {', 'actions.startChallenge = ');
+    const part = between(body, 'actions.openChallenge = (id, orders = 0) => {', 'actions.startChallenge = ');
     expect(count(part, CALLS)).toBe(1);
     expect(part).toMatch(/assignPage\(leaveEnv\(\), challengeUrl\(/);
   });

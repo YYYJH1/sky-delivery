@@ -1,5 +1,5 @@
-// 经营模式里玩家的命令：建站、添飞机、加停机位、升级起降口、双层货箱、就近降落（买下，以及买下之后的开关）、开通片区、
-// 换策略卡、点击订单插队、便签标记已读、数据员的推演（扣一次推演次数），以及当天原价退回。
+// 经营模式里玩家的命令：建站、添飞机（普通无人机和货运机）、加停机位、升级起降口、双层货箱、就近降落（买下，以及买下之后的开关）、开通片区、
+// 换策略卡、点击订单插队、便签标记已读、数据员的推演（扣一次推演次数），地面配送（建地面站、买车、换派单方式），建中转站，以及当天原价退回。
 // 起降口升级、双层货箱、就近降落三种购买成功时，另记一条效果跟踪（effects.ts），购买之后的日结里写这项改装的指标现在的数值和不购买时的数值。
 // 不购买时的数来自会话层里的副本（src/app/twins.ts），核心只记跟踪。
 // 命令在两步之间生效。每个命令先检查条件，不满足时不执行，状态一点不变，返回一个英文的原因代码，界面按代码查词表。
@@ -7,52 +7,70 @@
 // 经营模式的调度台只有内容表 rules_v1 列出的卡，换成表外的卡（例如「单独配送」）同样失败，原因也是 ruleLocked。
 // quoteCommand 是只读的，返回某个命令现在的价格和能不能执行，给界面的价签用。
 import { BUSINESS_EXPANSION_V1, BUSINESS_LINES, GROUP_MEAL_LINE } from '../../content/business_v1.ts';
-import { ECONOMY_V1, SOUTH_MARKET_OPEN_PRICE } from '../../content/economy_v1.ts';
+import { CARGO_V1 } from '../../content/cargo_v1.ts';
+import { ECONOMY_V1 } from '../../content/economy_v1.ts';
 import { FLEET_UPGRADES_V1 } from '../../content/fleet_upgrades_v1.ts';
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
-import { EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../../content/postgame_upgrades_v1.ts';
-import { mapForCity } from '../cities.ts';
+import { AIR_PICKUP_PRICE, EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../../content/postgame_upgrades_v1.ts';
+import { isOriginalCity, mapForCity } from '../cities.ts';
 import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
 import { DAY_STEPS, DroneState, OrderStatus, STEPS_PER_SECOND } from '../constants.ts';
 import { hasRule } from '../dispatch/registry.ts';
+import { VehicleState } from '../ground/constants.ts';
+import { isGroundDispatchMode } from '../ground/vehicles.ts';
+import type { GroundDispatchMode } from '../ground/types.ts';
 import { fleetBatteryCapacity, fleetUpgradeLevel, mechanicAvailable, setHandlingFactor } from '../equipment.ts';
+import { bayUnits, cargoAvailable, droneBayUnits, fleetBayUnits, makeDrone } from '../fleet-kinds.ts';
 import { prioritizeOrder, setRules } from '../state.ts';
+import { reserveInFlightLandings } from '../systems/drones.ts';
 import { nearestStation, orderById } from '../systems/orders.ts';
-import { bayCount, droneCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
+import { bayCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
+import type { CampaignState, CampaignStation, DailyReward, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
+import { canChooseReward, chooseRewardCard } from './daily-reward.ts';
 import { watchPurchase } from './effects.ts';
 import { DISTRICT_ACTIVITIES, districtActivityDonors, districtActivityOffer, reservesDistrictActivityCrew } from './district-activities.ts';
+import { groundStationAt, groundStationCount, vehiclesOf } from './ground.ts';
+import { transferNeeded } from '../transfer/plan.ts';
+import { transferStationAt, transferStationCount, transferUsers } from '../transfer/stations.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
-import { EAST_STATION_OPEN_PRICE } from './east-station.ts';
+import { districtOpenPrice } from './city-rules.ts';
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
 import { eastStationShown, refreshShops, southMarketShown } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
 import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, OPERATING_WEEK_DAYS } from './operating-week.ts';
-import { bayPrice, dronePrice, gatePrice, gateUpgradesTotal, stationPrice } from './prices.ts';
+import { batteryPrice, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, fleetUpgradePrice, gatePrice, gateUpgradesTotal, maxStationsOf, mechanicPrice, nearestLandingPrice, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
-import { DECORATIONS, canDecorate, neighborhoodAvailable } from './neighborhood.ts';
+import { DECORATIONS, canDecorate, decorationsAvailable, neighborhoodAvailable } from './neighborhood.ts';
+import { isHandbookDecoration } from './handbook.ts';
 import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
 import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
 import { southMarketFairOffer } from './south-market-fair.ts';
-import { isUnlocked, refreshUnlocks, ruleOpen, showKeyOf } from './unlocks.ts';
+import { districtShown, isUnlocked, refreshUnlocks, ruleOpen, showKeyOf, unlock } from './unlocks.ts';
 
 export type Command =
   | { type: 'buildStation'; roof: number }
   | { type: 'buildLandingPad'; roof: number }
   | { type: 'extendStation'; station: number; roof: number }
   | { type: 'buyDrone'; station: number }
+  | { type: 'buyCargoDrone'; station: number } // 货运机：占两个停机位，航程长、载量大、速度慢，开放与否见 cargoAvailable
   | { type: 'buyBay'; station: number }
   | { type: 'upgradeGate'; station: number }
   | { type: 'buyDoubleBox' }
   | { type: 'buyTripleBox' }
+  | { type: 'buyAirPickup' } // 结局之后的改装：送完单的无人机在回站路上也能接单
+  | { type: 'setAirPickup'; on: boolean } // 买下空中接单之后，随时免费开启或关闭
   | { type: 'buyNearestLanding' }
   | { type: 'setNearestLanding'; on: boolean } // 买下就近降落之后，随时免费开启或关闭
   | { type: 'openDistrict'; district: number }
+  | { type: 'buildGroundStation'; node: number } // 在地面路网的路口建地面站，路口取自城市内容表里的可建路口
+  | { type: 'buyVehicle'; station: number } // 给一座地面站买一辆车，station 是地面站的编号
+  | { type: 'setGroundDispatchMode'; mode: GroundDispatchMode } // 车和无人机的派单方式，免费，随时可换
+  | { type: 'buildTransferStation'; spot: number } // 在中转站的候选位置建一座中转站，spot 是候选位置的下标（城市内容表 transfer.spots）
   | { type: 'setRules'; rules: Partial<RuleSet>; peak?: PeakName } // 开通写字楼区之后，peak 指定改午高峰还是晚高峰的一套，不写就改现在生效的那一套
   | { type: 'prioritizeOrder'; order: number }
   | { type: 'readTip'; tip: TipId; step?: number }
@@ -85,9 +103,13 @@ export type Command =
   | { type: 'setWeekMealPlan'; mode: OperatingWeekMealMode }
   | { type: 'enableRegulars' }
   | { type: 'decorateStation'; station: number; decoration: Decoration }
+  | { type: 'chooseDailyReward'; card: number } // 日结二选一：挑第 card 张奖励卡，午高峰开始之前可以改
   | { type: 'refundDrone'; drone: number }
   | { type: 'refundBay'; station: number }
-  | { type: 'refundStation'; station: number };
+  | { type: 'refundStation'; station: number }
+  | { type: 'refundVehicle'; vehicle: number }
+  | { type: 'refundGroundStation'; station: number }
+  | { type: 'refundTransferStation'; station: number };
 
 export type CommandType = Command['type'];
 
@@ -102,7 +124,8 @@ export type CommandFailure =
   | 'landingPadLimit'
   | 'fleetFull' // 这座站的飞机数已等于停机位数
   | 'noFreeBay' // 这座站没有空着的停机位（占用的和预约降落的已经占满）
-  | 'bayTotalFull' // 全城的飞机数已经不少于停机位总数。开过就近降落时，这座站自己有空位也可能碰到
+  | 'bayTotalFull' // 全城的飞机占的停机位数加上这架要占的已经超过停机位总数。开过就近降落时，这座站自己有空位也可能碰到
+  | 'cargoUnavailable' // 这座城市还没有开放货运机
   | 'bayLimit' // 停机位数已到屋顶的上限
   | 'gateMax' // 起降口已是最高级
   | 'alreadyOwned' // 双层货箱或就近降落已经买过，就近降落关着时也算买过
@@ -116,6 +139,15 @@ export type CommandFailure =
   | 'droneBusy' // 飞机不在停机位上，或手上有任务
   | 'baysInUse' // 退回之后停机位数会小于飞机数或占用数，或者停机位总数会小于飞机总数
   | 'stationNotEmpty' // 这座站还有飞机，先把飞机退掉
+  | 'groundNodeTaken' // 这个路口已经有地面站
+  | 'groundStationLimit' // 地面站数已到上限
+  | 'vehicleSlotsFull' // 这座地面站的车位已满
+  | 'vehicleBusy' // 车不在站里，或手上有任务
+  | 'groundStationHasVehicles' // 这座地面站还有车，先把车退掉
+  | 'transferSpotTaken' // 这个候选位置已经有中转站
+  | 'transferStationLimit' // 中转站数已到上限
+  | 'transferBusy' // 有飞机正在飞往、排队或补电，这座中转站现在退不了
+  | 'transferNeeded' // 有飞机在送远途的路线，送完要靠这座中转站补电，现在退不了
   | 'notEnoughMoney' // 余额不够
   | 'priceTagsLocked' // 价签还没开放：第一次日结之后余额达到内容表里的数才开放
   | 'doubleBoxLocked' // 双层货箱还没开放：它随价签开放，价签没开放时先报 priceTagsLocked，所以只有状态被外部改过之后才会遇到
@@ -155,6 +187,7 @@ export type CommandFailure =
   | 'weekMealInvalid'
   | 'neighborhoodLocked'
   | 'decorationLocked'
+  | 'dailyRewardUnavailable' // 没有可挑的奖励卡，或者午高峰已经开始，选择已经生效
   | 'procurementReserveInvalid';
 
 export type CommandResult = { ok: true; id: number } | { ok: false; reason: CommandFailure };
@@ -222,9 +255,9 @@ function isRefunded(items: readonly { removed: boolean }[], id: number): boolean
   return item !== undefined && item.removed;
 }
 
-/** 一座站退停机位之后，停机位数不能小于飞机数，也不能小于占用数加预约降落数。 */
+/** 一座站退停机位之后，停机位数不能小于自己机队占的停机位数，也不能小于占用数加预约降落数。 */
 function baysNeeded(state: SimState, s: Station): number {
-  return Math.max(fleetOf(state, s.id), s.occupied + inboundTo(state, s.id));
+  return Math.max(fleetBayUnits(state, s.id), s.occupied + inboundTo(state, s.id));
 }
 
 /** 新建或退回一座站之后，还在等待派单的订单重新找离店最近的站。已派出的订单是历史，不改。 */
@@ -248,7 +281,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const roof = Number.isInteger(command.roof) ? mapForCity(city).roofs[command.roof] : undefined;
       if (roof === undefined || campaign.roofStation[command.roof] === undefined) return fail('unknownTarget', 'buy');
       const pad = command.type === 'buildLandingPad';
-      const count = pad ? landingPadCount(state) : ECONOMY_V1.maxStations - regularStationSlots(state, 0);
+      const count = pad ? landingPadCount(state) : maxStationsOf(city) - regularStationSlots(state, 0);
       const price = pad ? landingPadPrice(count, command.roof, city) : stationPrice(count, command.roof, city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (campaign.districts[roof.district]?.open !== true) return fail('districtClosed', 'buy', price);
@@ -286,14 +319,14 @@ function evaluate(state: SimState, command: Command): Evaluation {
     case 'buyDrone': {
       const s = liveStation(state, command.station);
       if (s === null) return fail('unknownTarget', 'buy');
-      const price = dronePrice(fleetOf(state, s.id) + 1);
+      const price = dronePrice(fleetOf(state, s.id) + 1, state.config.city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
-      if (fleetOf(state, s.id) >= s.bays) return fail('fleetFull', 'buy', price);
+      if (fleetBayUnits(state, s.id) >= s.bays) return fail('fleetFull', 'buy', price);
       if (s.occupied + inboundTo(state, s.id) >= s.bays) return fail('noFreeBay', 'buy', price);
       // 开着就近降落时，飞机落在哪座站就归属哪座站，一座站归属的飞机可以多于它的停机位，所以这座站自己有空位还不够。
-      // 全城的飞机数已经不少于停机位总数时再买一架，总有一架回站时所有的站都没有空位，只能在上空盘旋，电量会耗尽。
-      // 从没买过就近降落的局面里每座站归属的飞机不多于停机位，上面两条都通过时总数一定少于停机位总数，这一条不会拦下任何命令
-      if (droneCount(state) >= bayCount(state)) return fail('bayTotalFull', 'buy', price);
+      // 全城的飞机占的停机位数已经不少于停机位总数时再买一架，总有一架回站时所有的站都没有空位，只能在上空盘旋，电量会耗尽。
+      // 从没买过就近降落的局面里每座站归属的飞机占的停机位数不多于停机位，上面两条都通过时总数一定少于停机位总数，这一条不会拦下任何命令
+      if (droneBayUnits(state) >= bayCount(state)) return fail('bayTotalFull', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
         const id = state.drones.length;
@@ -317,10 +350,38 @@ function evaluate(state: SimState, command: Command): Evaluation {
           stranded: false,
           departed: -1,
           removed: false,
+          reserve: undefined,
+          transfer: undefined,
+          farTrip: undefined,
         });
         s.occupied += 1;
         campaign.drones.push({ day: today, paid: price });
         spend(campaign, price);
+        return id;
+      });
+    }
+
+    case 'buyCargoDrone': {
+      const s = liveStation(state, command.station);
+      if (s === null) return fail('unknownTarget', 'buy');
+      const price = cargoPrice(fleetOf(state, s.id) + 1, state.config.city);
+      if (!cargoAvailable(state)) return fail('cargoUnavailable', 'buy', price);
+      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
+      // 货运机占两个停机位：自己的机队、这座站的占用和预约、全城的停机位总数，三处都要放得下这两个
+      const units = CARGO_V1.bayUnits;
+      if (fleetBayUnits(state, s.id) + units > s.bays) return fail('fleetFull', 'buy', price);
+      if (s.occupied + inboundTo(state, s.id) + units > s.bays) return fail('noFreeBay', 'buy', price);
+      if (droneBayUnits(state) + units > bayCount(state)) return fail('bayTotalFull', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        const id = state.drones.length;
+        state.drones.push(makeDrone(state, id, s, 'cargo'));
+        s.occupied += units;
+        campaign.drones.push({ day: today, paid: price });
+        spend(campaign, price);
+        // 买第一架货运机时「合单策略」一栏开放，同双层货箱：这一栏自动从「单独配送」换成「顺路合并」，否则货运机的载量用不上。
+        // 栏已经开放（先买了双层货箱）时不动玩家选好的卡
+        if (unlock(state, 'poolColumn')) autoPoolAfterDoubleBox(state);
         return id;
       });
     }
@@ -352,7 +413,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
     case 'buyBay': {
       const s = liveStation(state, command.station);
       if (s === null) return fail('unknownTarget', 'buy');
-      const price = bayPrice(s.bays + 1);
+      const price = bayPrice(s.bays + 1, state.config.city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (s.bays >= stationBayCap(state, s.id)) return fail('bayLimit', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
@@ -369,13 +430,13 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (s === null) return fail('unknownTarget', 'buy');
       const info = campaign.stations[s.id] as CampaignStation;
       const maxed = info.gateLevel >= ECONOMY_V1.gateSeconds.length;
-      const price = maxed ? 0 : upgradePrice(campaign, gatePrice(info.gateLevel + 1));
+      const price = maxed ? 0 : upgradePrice(campaign, gatePrice(info.gateLevel + 1, state.config.city));
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (maxed) return fail('gateMax', 'buy');
       const next = info.gateLevel + 1;
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
       return plan('buy', price, () => {
-        if (price !== gatePrice(next) || info.gatePaid !== undefined) info.gatePaid = (info.gatePaid ?? gateUpgradesTotal(info.gateLevel)) + price;
+        if (price !== gatePrice(next, state.config.city) || info.gatePaid !== undefined) info.gatePaid = (info.gatePaid ?? gateUpgradesTotal(info.gateLevel, state.config.city)) + price;
         info.gateLevel = next;
         const roof = extensionRoof(state, s.id);
         s.gateInterval = gateSteps(next) - (roof === undefined ? 0 : EXTENSION_TRAITS[roof.size].gateReduction);
@@ -386,7 +447,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
     }
 
     case 'buyDoubleBox': {
-      const price = upgradePrice(campaign, ECONOMY_V1.doubleBoxPrice);
+      const price = upgradePrice(campaign, doubleBoxPrice(state.config.city));
       if (state.capacity >= ECONOMY_V1.doubleBoxCapacity) return fail('alreadyOwned', 'buy', price);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (!isUnlocked(state, 'doubleBox')) return fail('doubleBoxLocked', 'buy', price);
@@ -416,8 +477,31 @@ function evaluate(state: SimState, command: Command): Evaluation {
       });
     }
 
+    case 'buyAirPickup': {
+      const price = upgradePrice(campaign, AIR_PICKUP_PRICE);
+      // 买过就是买过：关掉之后（equipment.airPickup 为 false）再买仍是 alreadyOwned，不重复收费
+      if (state.equipment.airPickup !== undefined) return fail('alreadyOwned', 'buy', price);
+      if (campaign.ending === null) return fail('postEndingLocked', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        state.equipment.airPickup = true; // 买下时开着
+        spendUpgrade(campaign, price);
+        return -1;
+      });
+    }
+
+    case 'setAirPickup': {
+      // 免费，只改开关。已经在飞的无人机照原来的任务飞完，之后按新的开关决定回站路上的无人机能不能接单
+      if (typeof command.on !== 'boolean') return fail('unknownTarget');
+      if (state.equipment.airPickup === undefined) return fail('ruleLocked');
+      return plan('free', 0, () => {
+        state.equipment.airPickup = command.on;
+        return -1;
+      });
+    }
+
     case 'buyNearestLanding': {
-      const price = upgradePrice(campaign, ECONOMY_V1.nearestLandingPrice);
+      const price = upgradePrice(campaign, nearestLandingPrice(state.config.city));
       // 买过就是买过：关掉之后（state.returnRule 回到 home）再买仍是 alreadyOwned，不重复收费
       if (campaign.nearestOwned) return fail('alreadyOwned', 'buy', price);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
@@ -426,6 +510,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       return plan('buy', price, () => {
         campaign.nearestOwned = true;
         state.returnRule = 'nearest'; // 买下时开着
+        reserveInFlightLandings(state);
         spendUpgrade(campaign, price);
         watchPurchase(state, 'nearest'); // 只记买下这一次，之后的开关不记
         return -1;
@@ -438,6 +523,86 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (!campaign.nearestOwned) return fail('ruleLocked');
       return plan('free', 0, () => {
         state.returnRule = command.on ? 'nearest' : 'home';
+        if (command.on) reserveInFlightLandings(state);
+        return -1;
+      });
+    }
+
+    case 'buildGroundStation': {
+      const ground = state.ground;
+      const rules = ground?.rules;
+      if (ground === undefined || rules === undefined) return fail('unknownTarget', 'buy');
+      const price = rules.stationPrice;
+      if (!Number.isInteger(command.node) || !rules.stationNodes.includes(command.node)) return fail('unknownTarget', 'buy', price);
+      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
+      if (campaign.districts[rules.district]?.open !== true) return fail('districtClosed', 'buy', price);
+      if (groundStationAt(ground, command.node) >= 0) return fail('groundNodeTaken', 'buy', price);
+      if (groundStationCount(ground) >= rules.maxStations) return fail('groundStationLimit', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        const id = ground.stations.length;
+        ground.stations.push({ node: command.node, built: { day: today, paid: price } });
+        spend(campaign, price);
+        return id;
+      });
+    }
+
+    case 'buyVehicle': {
+      const ground = state.ground;
+      const rules = ground?.rules;
+      const station = ground === undefined || !Number.isInteger(command.station) ? undefined : ground.stations[command.station];
+      if (ground === undefined || rules === undefined || station === undefined || station.removed === true) return fail('unknownTarget', 'buy');
+      const price = rules.vehiclePrice;
+      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
+      if (vehiclesOf(ground, command.station) >= rules.vehicleSlots) return fail('vehicleSlotsFull', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        const id = ground.vehicles.length;
+        ground.vehicles.push({
+          id,
+          home: command.station,
+          capacity: rules.vehicleCapacity,
+          state: VehicleState.Idle,
+          at: station.node,
+          offset: 0,
+          path: [],
+          route: [],
+          onboard: [],
+          load: 0,
+          tEnd: 0,
+          bought: { day: today, paid: price },
+        });
+        spend(campaign, price);
+        return id;
+      });
+    }
+
+    case 'buildTransferStation': {
+      const transfer = state.transfer;
+      const rules = transfer?.rules;
+      if (transfer === undefined || rules === undefined) return fail('unknownTarget', 'buy');
+      const price = rules.price;
+      const spot = Number.isInteger(command.spot) ? rules.spots[command.spot] : undefined;
+      if (spot === undefined) return fail('unknownTarget', 'buy', price);
+      if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
+      if (campaign.districts[rules.district]?.open !== true) return fail('districtClosed', 'buy', price);
+      if (transferStationAt(transfer, command.spot) >= 0) return fail('transferSpotTaken', 'buy', price);
+      if (transferStationCount(transfer) >= rules.maxStations) return fail('transferStationLimit', 'buy', price);
+      if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
+      return plan('buy', price, () => {
+        const id = transfer.stations.length;
+        transfer.stations.push({ id, x: spot.x, y: spot.y, slots: rules.slots, queue: [], spot: command.spot, built: { day: today, paid: price } });
+        spend(campaign, price);
+        return id;
+      });
+    }
+
+    case 'setGroundDispatchMode': {
+      // 免费，只改派单方式。路上的车照原来的任务走完，之后的订单按新的方式在车和无人机之间选
+      const ground = state.ground;
+      if (ground?.rules === undefined || !isGroundDispatchMode(command.mode)) return fail('unknownTarget');
+      return plan('free', 0, () => {
+        ground.mode = command.mode;
         return -1;
       });
     }
@@ -446,14 +611,17 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const k = command.district;
       const district = Number.isInteger(k) ? campaign.districts[k] : undefined;
       if (district === undefined) return fail('unknownTarget', 'buy');
-      const southMarket = k === DISTRICT_SOUTH_MARKET;
-      const east = k === DISTRICT_EAST_STATION;
-      const price = east ? EAST_STATION_OPEN_PRICE : southMarket ? SOUTH_MARKET_OPEN_PRICE : ECONOMY_V1.districtOpenPrice[k] as number;
+      // 南岸街市和东站街区只在原城，山城的片区 3 是山顶景区，按山城自己的价格和显示条件
+      const original = isOriginalCity(state.config.city);
+      const southMarket = original && k === DISTRICT_SOUTH_MARKET;
+      const east = original && k === DISTRICT_EAST_STATION;
+      const price = districtOpenPrice(state.config.city, k);
       if (district.open || k === 0) return fail('alreadyOpen', 'buy', price);
       if (southMarket && !southMarketShown(state)) return fail('postEndingLocked', 'buy', price);
       if (east && !eastStationShown(state)) return fail('postEndingLocked', 'buy', price);
       const shown = showKeyOf(k);
       if (shown !== null && !isUnlocked(state, shown)) return fail('districtHidden', 'buy', price);
+      if (shown === null && !southMarket && !east && !districtShown(state, k)) return fail('districtHidden', 'buy', price);
       const previous = campaign.districts[k - 1] as { open: boolean; star: number };
       if (!southMarket && !east && (!previous.open || previous.star < ECONOMY_V1.districtOpenStars)) return fail('needStars', 'buy', price);
       if (k === DISTRICT_OFFICE && officePreparationUntilDay(state) !== null) return fail('officePreparing', 'buy', price);
@@ -594,8 +762,8 @@ function evaluate(state: SimState, command: Command): Evaluation {
     case 'decorateStation': {
       const info = liveStation(state, command.station) === null ? undefined : campaign.stations[command.station];
       if (info === undefined) return fail('unknownTarget');
-      if (!neighborhoodAvailable(state)) return fail('neighborhoodLocked');
-      if (command.decoration !== 'none' && command.decoration !== 'flag' && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
+      if (!decorationsAvailable(state)) return fail('neighborhoodLocked');
+      if (command.decoration !== 'none' && command.decoration !== 'flag' && !isHandbookDecoration(command.decoration) && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
       if (!canDecorate(state, command.station, command.decoration)) return fail('decorationLocked');
       return plan('free', 0, () => {
         if (command.decoration === 'none') delete info.decoration;
@@ -742,7 +910,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
     }
 
     case 'hireMechanic': {
-      const price = FLEET_UPGRADES_V1.mechanicPrice;
+      const price = mechanicPrice(state.config.city);
       if (state.equipment.mechanicHired) return fail('alreadyOwned', 'buy', price);
       if (!mechanicAvailable(state)) return fail('mechanicUnavailable', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
@@ -758,7 +926,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const kind = command.type === 'upgradeFlightSpeed' ? 'speed' : 'handling';
       const { level } = command;
       const line = FLEET_UPGRADES_V1[kind];
-      const fullPrice = line.prices[level - 1];
+      const fullPrice = fleetUpgradePrice(kind, level, state.config.city);
       const factor = line.factors[level];
       if (fullPrice === undefined || factor === undefined) return fail('upgradeLevelLocked', 'buy');
       const price = upgradePrice(campaign, fullPrice);
@@ -779,8 +947,8 @@ function evaluate(state: SimState, command: Command): Evaluation {
     }
 
     case 'upgradeBattery': {
-      const { factor, price: fullPrice } = FLEET_UPGRADES_V1.battery;
-      const price = upgradePrice(campaign, fullPrice);
+      const { factor } = FLEET_UPGRADES_V1.battery;
+      const price = upgradePrice(campaign, batteryPrice(state.config.city));
       if (state.equipment.batteryFactor === factor) return fail('alreadyOwned', 'buy', price);
       if (!state.equipment.mechanicHired) return fail('mechanicRequired', 'buy', price);
       if (campaign.money < price) return fail('notEnoughMoney', 'buy', price);
@@ -872,6 +1040,17 @@ function evaluate(state: SimState, command: Command): Evaluation {
       });
     }
 
+    case 'chooseDailyReward': {
+      // 免费。卡出在日结时，午高峰开始（天内第 600 步）之前可以反复改，开始之后选择生效，不能再改
+      if (!canChooseReward(state)) return fail('dailyRewardUnavailable');
+      const cards = (campaign.dailyReward as DailyReward).cards.length;
+      if (!Number.isInteger(command.card) || command.card < 0 || command.card >= cards) return fail('unknownTarget');
+      return plan('free', 0, () => {
+        chooseRewardCard(state, command.card);
+        return command.card;
+      });
+    }
+
     case 'refundDrone': {
       if (isRefunded(state.drones, command.drone)) return fail('alreadyRefunded', 'refund');
       const d: Drone | undefined = Number.isInteger(command.drone) ? state.drones[command.drone] : undefined;
@@ -880,7 +1059,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (bought.day !== today) return fail('notBoughtToday', 'refund');
       if (d.state !== DroneState.Dock || d.route.length > 0 || d.station < 0) return fail('droneBusy', 'refund', bought.paid);
       return plan('refund', bought.paid, () => {
-        (state.stations[d.station] as Station).occupied -= 1;
+        (state.stations[d.station] as Station).occupied -= bayUnits(d);
         d.removed = true;
         d.station = -1;
         refund(campaign, bought.paid);
@@ -897,7 +1076,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (last === undefined || last.day !== today) return fail('notBoughtToday', 'refund');
       if (s.bays - 1 < baysNeeded(state, s)) return fail('baysInUse', 'refund', last.paid);
       // 别的站归属超员时，这座站自己够用也不行：退掉之后停机位总数不能少于飞机总数
-      if (bayCount(state) - 1 < droneCount(state)) return fail('baysInUse', 'refund', last.paid);
+      if (bayCount(state) - 1 < droneBayUnits(state)) return fail('baysInUse', 'refund', last.paid);
       return plan('refund', last.paid, () => {
         s.bays -= 1;
         bought.pop();
@@ -914,10 +1093,10 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (info.built.day !== today) return fail('notBoughtToday', 'refund');
       // 按实际支出退回；旧站没有记录实付值时按未折扣的起降口价格计算。
       const total = info.bays.reduce((sum, b) => sum + b.paid, info.built.paid) +
-        (info.gatePaid ?? gateUpgradesTotal(info.gateLevel)) + (info.extension?.purchase.paid ?? 0);
+        (info.gatePaid ?? gateUpgradesTotal(info.gateLevel, state.config.city)) + (info.extension?.purchase.paid ?? 0);
       if (fleetOf(state, s.id) > 0 || s.occupied > 0 || inboundTo(state, s.id) > 0) return fail('stationNotEmpty', 'refund', total);
       // 站里没有飞机也不行：别的站归属超员时，退掉这座站，它的停机位一起没了，停机位总数不能少于飞机总数
-      if (bayCount(state) - s.bays < droneCount(state)) return fail('baysInUse', 'refund', total);
+      if (bayCount(state) - s.bays < droneBayUnits(state)) return fail('baysInUse', 'refund', total);
       return plan('refund', total, () => {
         s.removed = true;
         s.bays = 0;
@@ -937,6 +1116,55 @@ function evaluate(state: SimState, command: Command): Evaluation {
         refund(campaign, total);
         reassignPendingHomes(state);
         return s.id;
+      });
+    }
+
+    case 'refundVehicle': {
+      const ground = state.ground;
+      const vehicle = ground?.rules === undefined || !Number.isInteger(command.vehicle) ? undefined : ground.vehicles[command.vehicle];
+      if (ground === undefined || vehicle === undefined) return fail('unknownTarget', 'refund');
+      if (vehicle.removed === true) return fail('alreadyRefunded', 'refund');
+      const bought = vehicle.bought;
+      if (bought === undefined || bought.day !== today) return fail('notBoughtToday', 'refund');
+      if (vehicle.state !== VehicleState.Idle || vehicle.route.length > 0 || vehicle.onboard.length > 0) return fail('vehicleBusy', 'refund', bought.paid);
+      return plan('refund', bought.paid, () => {
+        vehicle.removed = true;
+        refund(campaign, bought.paid);
+        return vehicle.id;
+      });
+    }
+
+    case 'refundGroundStation': {
+      const ground = state.ground;
+      const station = ground?.rules === undefined || !Number.isInteger(command.station) ? undefined : ground.stations[command.station];
+      if (ground === undefined || station === undefined) return fail('unknownTarget', 'refund');
+      if (station.removed === true) return fail('alreadyRefunded', 'refund');
+      const built = station.built;
+      if (built === undefined || built.day !== today) return fail('notBoughtToday', 'refund');
+      if (vehiclesOf(ground, command.station) > 0) return fail('groundStationHasVehicles', 'refund', built.paid);
+      return plan('refund', built.paid, () => {
+        station.removed = true;
+        refund(campaign, built.paid);
+        return command.station;
+      });
+    }
+
+    case 'refundTransferStation': {
+      const transfer = state.transfer;
+      const station = transfer?.rules === undefined || !Number.isInteger(command.station) ? undefined : transfer.stations[command.station];
+      if (transfer === undefined || station === undefined) return fail('unknownTarget', 'refund');
+      if (station.removed === true) return fail('alreadyRefunded', 'refund');
+      const built = station.built;
+      if (built === undefined || built.day !== today) return fail('notBoughtToday', 'refund');
+      // 有飞机正飞来、在旁边排队或正在补电时退不了：飞机的路线和回站的预约都指着这座站
+      if (transferUsers(state, station.id) > 0) return fail('transferBusy', 'refund', built.paid);
+      // 还在送远途订单的飞机送完要来这座站补电：退掉以后它送完单找不到补电的地方，电量不够回站
+      if (transferNeeded(state, station.id)) return fail('transferNeeded', 'refund', built.paid);
+      return plan('refund', built.paid, () => {
+        station.removed = true;
+        station.queue = [];
+        refund(campaign, built.paid);
+        return station.id;
       });
     }
 

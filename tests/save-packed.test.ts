@@ -200,12 +200,30 @@ describe('压缩的存档被改坏：回退到备份，原样留一份副本', (
       ['not json at all', 'not json at all', 'parse'],
       ['half of a save', serialized.text.slice(0, serialized.text.length / 2), 'parse'],
       ['wrong shape', '{"hello":1}', 'format'],
-      ['newer version', serialized.text.replace(`"version":${SAVE_VERSION}`, '"version":99'), 'newer-version'],
       ['no migration', serialized.text.replace(`"version":${SAVE_VERSION}`, '"version":0'), 'migrate'],
       ['nan', serialized.text.replace(/"battery":[\d.]+/, '"battery":null'), 'non-finite'],
       ['no orders', serialized.text.replace('"orders":', '"orderz":'), 'schema'],
     ];
     for (const [why, text, code] of cases) await expectFallback(() => pack(text), code, why);
+  });
+
+  it('压缩的主存档解出来是更新版本写的：读档不回退到备份，状态是 newer-version，不算损坏，原文和备份原样', async () => {
+    const serialized = serializeSave(STATE, WALL);
+    if (!serialized.ok) throw new Error('serialize');
+    const store = new MemoryStore();
+    const { hashes } = await threeGenerations(store);
+    const newer = craft(await deflate(new TextEncoder().encode(serialized.text.replace(`"version":${SAVE_VERSION}`, '"version":99'))));
+    await store.set(slotKey('main'), newer);
+
+    const loaded = await loadGame(store, WALL + 5000);
+    expect(loaded.status).toBe('newer-version');
+    expect(loaded.state).toBeNull();
+    expect(loaded.damaged).toBe(false);
+    expect(loaded.failures.map((failed) => failed.kind === 'invalid' && failed.reason.code)).toEqual(['newer-version']);
+    expect(loaded.quarantined).toEqual([]);
+    expect(await listQuarantine(store)).toEqual([]);
+    expect(await store.get(slotKey('main'))).toBe(newer);
+    expect(await slotHashes(store)).toEqual([null, hashes[1], hashes[0], null]);
   });
 
   it('回退之后再保存：坏的压缩存档不会被挪进备份，好的备份一代也不丢', async () => {

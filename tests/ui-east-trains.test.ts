@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CHALLENGES, EAST_TRAINS_CHALLENGE, EAST_TRAINS_DEFAULT_PLAN, EAST_TRAINS_STATIONS, challengeDeliveryHotspots, challengeStationRoofs, createChallenge,
-  createEastTrainsChallenge, createFirstShiftChallenge, createPlazaGroundChallenge, createTwinFerriesChallenge,
+  createEastTrainsChallenge, createFirstShiftChallenge, createPlazaGroundChallenge, createTwinFerriesChallenge, createValleyNightChallenge,
 } from '../src/app/index.ts';
 import type { EastTrainsChallenge } from '../src/app/index.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
@@ -18,7 +18,7 @@ import {
 import type { EastTrainsPlan } from '../src/ui/challenge-east-trains.ts';
 import {
   challengeIds, challengeMapCards, challengeUnlocked, challengeUrl, firstShiftMapCard, plazaGroundMapCard, readChallengeRecords, saveChallengeRecord, shiftUnlocked,
-  stageEntries, stretchEachText, stretchLineShared, twinFerriesMapCard,
+  stageEntries, stretchEachText, stretchLineShared, twinFerriesMapCard, valleyNightMapCard,
 } from '../src/ui/challenge-mode.ts';
 import type { ChallengeRecord, ChallengeRecords } from '../src/ui/challenge-mode.ts';
 import { careerUrl } from '../src/ui/cities.ts';
@@ -253,7 +253,7 @@ describe('补机只能补东站和南岸', () => {
     expect(components).toContain("challenge?.id === 'east-trains' ? eastTrainsBuyLines(card.id, card.buy)");
     // 这一关没有改装单和调度员的价签
     expect(components).toContain("challenge?.id !== 'first-shift' && challenge?.id !== 'east-trains'");
-    expect(components).toContain("challenge.id === 'first-shift' || challenge.id === 'east-trains' || challenge.id === 'plaza-ground')) return null;");
+    expect(components).toContain("challenge.id === 'first-shift' || challenge.id === 'east-trains' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night')) return null;");
     // 没选中站点时点价签买的是东站
     expect(code('game.ts')).toContain("const single = stage?.id === FIRST_SHIFT_ID || stage?.id === 'east-trains';");
   });
@@ -402,10 +402,11 @@ describe('开班前的地图视角和地图册里的预览', () => {
   });
 
   it('每张卡上画的站点就是开班时地图上营业站点的屋顶，包括东站两班车', () => {
-    for (const card of [firstShiftMapCard, ...challengeMapCards, twinFerriesMapCard, plazaGroundMapCard]) {
+    for (const card of [firstShiftMapCard, ...challengeMapCards, twinFerriesMapCard, plazaGroundMapCard, valleyNightMapCard]) {
       const { state } = card.id === 'first-shift' ? createFirstShiftChallenge()
         : card.id === 'twin-ferries' ? createTwinFerriesChallenge()
-          : card.id === 'plaza-ground' ? createPlazaGroundChallenge() : createChallenge(card.id);
+          : card.id === 'plaza-ground' ? createPlazaGroundChallenge()
+            : card.id === 'valley-night' ? createValleyNightChallenge() : createChallenge(card.id);
       const live = state.stations.filter((station) => !station.removed).map((station) => state.campaign!.stations[station.id]!.roof);
       expect([...card.stationRoofs].sort((a, b) => a - b), card.id).toEqual(live.sort((a, b) => a - b));
     }
@@ -478,7 +479,7 @@ describe('进阶说明和接着打的流程', () => {
 
   it('广场接驳的结算纸条有「下一关」，东站两班车是最后一关，通关写「调度挑战六关全部通过」', () => {
     expect(challengeIds[challengeIds.indexOf('plaza-relay') + 1]).toBe('east-trains');
-    expect(code('components.tsx')).toContain("onNext={challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge}");
+    expect(code('components.tsx')).toContain("onNext={challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night' || challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge}");
     expect(code('game.ts')).toContain('CHALLENGES[CHALLENGES.findIndex((item) => item.id === stage.id) + 1]');
     expect(STR.challenge.allCleared).toBe('调度挑战六关全部通过');
   });

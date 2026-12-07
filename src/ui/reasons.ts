@@ -2,11 +2,11 @@
 // 正常操作碰不到的代码统一对到词表的 generic，见 REASON_KEYS 里的注释。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
-import { ECONOMY_V1 } from '../content/economy_v1.ts';
+import { CARGO_V1 } from '../content/cargo_v1.ts';
 import { UNLOCKS_V1 } from '../content/unlocks_v1.ts';
 import { DISTRICTS, districtName, reasonText, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex, ReasonKey } from '../content/strings.zh.ts';
-import { landingPadLimit, quoteCommand, stationBayCap, mapForCity } from '../core/index.ts';
+import { isOriginalCity, landingPadLimit, maxStationsOf, quoteCommand, showRules, stationBayCap, mapForCity } from '../core/index.ts';
 import type { Command, CommandFailure, SimState } from '../core/index.ts';
 
 /** 词表里正常操作碰不到的原因共用的一条。 */
@@ -46,6 +46,15 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   droneBusy: 'droneBusy',
   baysInUse: 'bayInUse',
   stationNotEmpty: 'stationDronesAway',
+  groundNodeTaken: 'groundNodeTaken',
+  groundStationLimit: 'groundStationLimit',
+  vehicleSlotsFull: 'vehicleSlotsFull',
+  vehicleBusy: 'vehicleBusy',
+  groundStationHasVehicles: 'groundStationHasVehicles',
+  transferSpotTaken: 'transferSpotTaken',
+  transferStationLimit: 'transferStationLimit',
+  transferBusy: 'transferBusy',
+  transferNeeded: 'transferNeeded',
   priceTagsLocked: 'priceTagsLocked',
   doubleBoxLocked: 'doubleBoxLocked',
   postEndingLocked: 'postEndingLocked',
@@ -75,6 +84,8 @@ export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
   weekMealInvalid: 'weekMealInvalid',
   southMarketFairUnavailable: 'southMarketFairUnavailable',
   districtActivityUnavailable: 'districtActivityUnavailable',
+  dailyRewardUnavailable: 'dailyRewardUnavailable',
+  cargoUnavailable: GENERIC_REASON,
   noRuleSets: GENERIC_REASON,
   alreadyRefunded: GENERIC_REASON,
   unknownTarget: GENERIC_REASON,
@@ -96,6 +107,8 @@ export interface FailureContext {
   readonly city?: CityId;
   /** 一笔钱的数，价签还没开放时写要攒到多少，取自内容表。 */
   readonly amount?: number;
+  /** 买货运机要空着几个停机位。给了它，没有空停机位的原因写成「货运机需要 N 个空闲停机位」。 */
+  readonly cargoBays?: number;
 }
 
 function need(value: number | undefined, name: string): number {
@@ -110,6 +123,8 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('notEnoughMoney', { shortfall: need(context.shortfall, 'shortfall') });
     case 'noFreeBay':
     case 'fleetFull':
+      // 买货运机要空着两个停机位，写要几个，不按屋顶是否放满选句子
+      if (context.cargoBays !== undefined) return reasonText('cargoNeedsBays', { count: context.cargoBays });
       // 两条提示：屋顶还能加停机位时让玩家先加，屋顶已经放满时让玩家去别的站
       return context.roofFull === true
         ? reasonText('bayLimitReached', { limit: need(context.limit, 'limit') })
@@ -129,9 +144,8 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('officePreparing');
     case 'needStars': {
       const district = need(context.district, 'district');
-      const previous = DISTRICTS[district - 1];
-      if (previous === undefined) throw new RangeError(`ui: district ${String(district)} has no previous district`);
-      return reasonText('needThreeStars', { previous });
+      if (DISTRICTS[district - 1] === undefined) throw new RangeError(`ui: district ${String(district)} has no previous district`);
+      return reasonText('needThreeStars', { previous: districtName((district - 1) as DistrictIndex, context.city) });
     }
     case 'roofTaken':
       return reasonText('rooftopTaken');
@@ -149,6 +163,16 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'neighborhoodLocked':
     case 'decorationLocked':
     case 'upgradeLevelLocked':
+      return reasonText(code);
+    case 'groundNodeTaken':
+    case 'groundStationLimit':
+    case 'vehicleSlotsFull':
+    case 'vehicleBusy':
+    case 'groundStationHasVehicles':
+    case 'transferSpotTaken':
+    case 'transferStationLimit':
+    case 'transferBusy':
+    case 'transferNeeded':
       return reasonText(code);
     case 'alreadyOwned':
       return reasonText('alreadyOwned');
@@ -169,7 +193,7 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText(code);
     case 'districtHidden': {
       const district = need(context.district, 'district');
-      const show = UNLOCKS_V1.show.find((s) => s.district === district);
+      const show = showRules(context.city).find((s) => s.district === district);
       if (show === undefined) throw new RangeError(`ui: district ${String(district)} has no show condition`);
       return reasonText('districtHidden', { previous: districtName(show.after as DistrictIndex, context.city), star: starNumeral(show.star) });
     }
@@ -200,7 +224,9 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'weekMealInvalid':
     case 'southMarketFairUnavailable':
     case 'districtActivityUnavailable':
+    case 'dailyRewardUnavailable':
       return reasonText(code);
+    case 'cargoUnavailable':
     case 'noRuleSets':
     case 'alreadyRefunded':
     case 'unknownTarget':
@@ -232,25 +258,29 @@ export function failureContext(state: SimState, command: Command, code: CommandF
     case 'noFreeBay':
     case 'fleetFull':
     case 'bayLimit': {
-      if (command.type !== 'buyDrone' && command.type !== 'buyBay') return {};
+      if (command.type !== 'buyDrone' && command.type !== 'buyBay' && command.type !== 'buyCargoDrone') return {};
       const info = campaign?.stations[command.station];
       const station = state.stations[command.station];
       if (info === undefined || station === undefined) return {};
       const limit = stationBayCap(state, station.id);
-      return { limit, roofFull: station.bays >= limit };
+      return { limit, roofFull: station.bays >= limit, ...(command.type === 'buyCargoDrone' ? { cargoBays: CARGO_V1.bayUnits } : {}) };
     }
     case 'stationLimit':
-      return { limit: ECONOMY_V1.maxStations };
+      return { limit: maxStationsOf(state.config.city) };
     case 'landingPadLimit':
       return { limit: landingPadLimit(state) };
     case 'districtClosed': {
+      if (command.type === 'buildGroundStation') {
+        const district = state.ground?.rules?.district;
+        return district === undefined ? {} : { district, ...(isOriginalCity(state.config.city) ? {} : { city: state.config.city }) };
+      }
       if (command.type !== 'buildStation' && command.type !== 'buildLandingPad') return {};
       const roof = mapForCity(state.config.city).roofs[command.roof];
-      return roof === undefined ? {} : { district: roof.district, ...(state.config.city === 'waterTown' ? { city: state.config.city } : {}) };
+      return roof === undefined ? {} : { district: roof.district, ...(isOriginalCity(state.config.city) ? {} : { city: state.config.city }) };
     }
     case 'needStars':
     case 'districtHidden':
-      return command.type === 'openDistrict' ? { district: command.district, ...(state.config.city === 'waterTown' ? { city: state.config.city } : {}) } : {};
+      return command.type === 'openDistrict' ? { district: command.district, ...(isOriginalCity(state.config.city) ? {} : { city: state.config.city }) } : {};
     case 'priceTagsLocked':
       return { amount: UNLOCKS_V1.priceTagsBalance };
     default:

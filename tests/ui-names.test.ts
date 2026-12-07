@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { EAST_STATION_MAP } from '../src/content/map_v1.ts';
 import { DISTRICTS, STR, fmt } from '../src/content/strings.zh.ts';
-import { buildCampaignWorld } from '../src/core/index.ts';
+import { buildCampaignWorld, mapForCity } from '../src/core/index.ts';
 import { MAP_BUILDING_NAMES, MAP_BUILDING_PLACES, buildingName, buildingNames, letterOf, orderHoverText, placeName } from '../src/ui/names.ts';
+import type { BuildingSpec } from '../src/ui/names.ts';
 
 describe('字母编号', () => {
   it('从 A 数到 Z，之后是 AA、AB，一直到 ZZ 和 AAA', () => {
@@ -57,6 +58,57 @@ describe('一批楼的楼名', () => {
       { district: 1, kind: 'office' },
     ]);
     expect(names).toEqual(['1 号院', 'A 座', '2 号院', '1 号宿舍楼', 'B 座']);
+  });
+
+  it('同一片区里有两种楼时，各种楼分开数序号：医院不占住宅的序号', () => {
+    const names = buildingNames([
+      { district: 2, kind: 'residence' },
+      { district: 2, kind: 'hospital' },
+      { district: 2, kind: 'residence' },
+      { district: 3, kind: 'inn' },
+      { district: 2, kind: 'residence' },
+      { district: 3, kind: 'inn' },
+    ]);
+    expect(names).toEqual(['1 号院', '医院', '2 号院', '1 号民宿', '3 号院', '2 号民宿']);
+  });
+
+  it('山城东坡住宅的住宅从 1 号院排到最后一栋，没有缺号，医院只有一栋叫「医院」，别的片区的楼名不变', () => {
+    const buildings = mapForCity('mountain').buildings;
+    const names = buildingNames(buildings);
+    const inDistrict = (district: number): string[] => names.filter((_, i) => buildings[i]!.district === district);
+    const residences = buildings.filter((b) => b.district === 2 && b.kind === 'residence').length;
+    expect(residences).toBe(17);
+    expect(inDistrict(2).filter((name) => name !== '医院')).toEqual(Array.from({ length: residences }, (_, i) => `${i + 1} 号院`));
+    expect(inDistrict(2).filter((name) => name === '医院')).toHaveLength(1);
+    expect(inDistrict(0)).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1} 号院`));
+    expect(inDistrict(1)).toEqual(Array.from({ length: 12 }, (_, i) => `${String.fromCharCode(65 + i)} 座`));
+    expect(inDistrict(3)).toEqual(Array.from({ length: 6 }, (_, i) => `${i + 1} 号民宿`));
+  });
+
+  it('原城和水乡每个片区只有一种楼，楼名和只按片区数序号时逐栋相同', () => {
+    /** 医院不占序号之前的写法：序号只按片区数。 */
+    const byDistrictOnly = (buildings: readonly BuildingSpec[]): string[] => {
+      const seen = new Map<number, number>();
+      return buildings.map((b) => {
+        const ordinal = seen.get(b.district) ?? 0;
+        seen.set(b.district, ordinal + 1);
+        return buildingName(b.kind, ordinal);
+      });
+    };
+    for (const city of ['original', 'waterTown'] as const) {
+      const buildings = mapForCity(city).buildings;
+      for (const district of new Set(buildings.map((b) => b.district))) {
+        expect(new Set(buildings.filter((b) => b.district === district).map((b) => b.kind)).size, `${city} 片区 ${String(district)}`).toBe(1);
+      }
+      expect(buildingNames(buildings), city).toEqual(byDistrictOnly(buildings));
+    }
+    // 水乡的三个片区：老街 20 栋住宅，集市 10 栋住宅，大学城 12 栋宿舍
+    const water = mapForCity('waterTown').buildings;
+    const waterNames = buildingNames(water);
+    const of = (district: number): string[] => waterNames.filter((_, i) => water[i]!.district === district);
+    expect(of(0)).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 1} 号院`));
+    expect(of(1)).toEqual(Array.from({ length: 10 }, (_, i) => `${i + 1} 号院`));
+    expect(of(2)).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1} 号宿舍楼`));
   });
 
   it('原城各区分别编号，南岸的八个配送点从一号院开始', () => {

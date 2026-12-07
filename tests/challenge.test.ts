@@ -214,8 +214,8 @@ describe('雨中晚班', () => {
     { label: '短程优先预案', upgrade: null, backlog: 18, cost: 0, trigger: 2540, scores: [[64, 40, 0, 1], [26, 15, 0, 1]], passed: true },
     { label: '起降口和预案', upgrade: { type: 'upgradeGate', station: 2 } as const, backlog: 16, cost: 240, trigger: 2440,
       scores: [[67, 38, 0, 0], [28, 12, 0, 2]], passed: true },
-    { label: '就近降落和预案', upgrade: { type: 'buyNearestLanding' } as const, backlog: 16, cost: 300, trigger: 2770,
-      scores: [[78, 25, 1, 1], [33, 8, 0, 1]], passed: true },
+    { label: '就近降落和预案', upgrade: { type: 'buyNearestLanding' } as const, backlog: 16, cost: 300, trigger: 2670,
+      scores: [[74, 31, 0, 0], [27, 15, 0, 0]], passed: true },
   ])('$label 保持真实雨况、预案与结算分母', ({ upgrade, backlog, cost, trigger, scores, passed }) => {
     const challenge = createChallenge('rain-shift');
     const { state } = challenge;

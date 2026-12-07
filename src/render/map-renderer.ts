@@ -5,16 +5,18 @@
 //   每种状态一套。整张地图放进窗口时分片区烘焙，片区的显示状态只换透明度。窗口大小变了、烘焙倍率跟着变时才重新烘焙，平时每帧不烘焙。
 //   昼夜渐变时两种状态的静态层叠在一起按比例混合，下一种状态在要用之前就一层一层提前烘焙好，烘焙好的纹理留着复用（setBlend、warmAhead）。
 // - 动态层：每帧更新的精灵和对象池：站点和停机位，起降口的环（围着屋顶上的起降圈），数据员（站在编号最小的站的屋顶上），选中的站，候选屋顶，店的门面和票杆上的小票，飞机和影子，航线（一个网格一次绘制），
-//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，地面配送（车能走的路段，地面站和收货点的小标记，车），雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
+//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，地面配送（车能走的路段，地面站和收货点的小标记，车），中转站（小平台，补电和排队的飞机，补电的标记），雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
 //   两种色板混合出来的墨色和纸色会撞在一起，字和飞机的轮廓就看不清了。
+// 航线回看：动态层之上、雨之下还有一层，把地图压暗，再把一场高峰的各趟航线和取消订单的小叉叠上去（route-overlay.ts），跟着镜头一起移动和缩放。
+// 没有给回看的数据时整层不显示，不占绘制。
 // 画板是屏幕朝向的：世界坐标先转一个固定的角度再摆放（geometry.ts），所以排线永远是 45°。镜头（camera.ts）把画板缩放平移到窗口里，
 // 缩放只作用在整个画板上，不影响烘焙。镜头缩放比 1 小时，会动的东西和字按 camera.ts 的 markerUnits 放大一些，才看得清。镜头在片区第一次显示时拉远，
 // 拉远的过程中静态层的纹理按旧倍率随镜头缩放，挪完才按新倍率重新烘焙（setCamera、prepareMove、refreshStatic）。
 import { Application, Container, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import type { BLEND_MODES } from 'pixi.js';
-import { MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
+import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { DROP_STEPS, DroneState, LAND_STEPS, LOW_BATTERY, PICK_STEPS, RANGE, STEPS_PER_SECOND, TAKEOFF_STEPS, fleetActionSteps, orderById } from '../core/index.ts';
+import { DROP_STEPS, DroneState, LAND_STEPS, PICK_STEPS, STEPS_PER_SECOND, TAKEOFF_STEPS, droneLowBatteryLine, fleetActionSteps, orderById } from '../core/index.ts';
 import type { Drone, SimState } from '../core/index.ts';
 import { grainTile } from './bake.ts';
 import { bakeScaleFor, boardToScreen, markerUnits, screenToBoard, visibleBoardRect } from './camera.ts';
@@ -27,7 +29,7 @@ import { dominantLook } from './daynight.ts';
 import type { LookBlend } from './daynight.ts';
 import { clipOutside, fromCenter, headingOf, inflate, lerp, moveClear, unionRect } from './geometry.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
-import { groundDropMarks, groundRoads, groundStationMarks, vehicleFrames } from './ground.ts';
+import { groundDropMarks, groundRoads, groundStationSpots, vehicleFrames } from './ground.ts';
 import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize, stationAttendantSpot } from './layout.ts';
 import { LOOK_NAMES, hexToInt, mapStationColor, mixColor, palFor, themeFor } from './look.ts';
 import type { Look, Theme } from './look.ts';
@@ -35,6 +37,8 @@ import { districtFootprints, placeNames } from './names.ts';
 import type { NameSite, NameWorld } from './names.ts';
 import { QuadBatch } from './quads.ts';
 import { createRand, mixSeed } from './rng.ts';
+import { crossStrokes, revealFraction, revealRuns } from './route-overlay.ts';
+import type { RouteFrame, RouteOverlay } from './route-overlay.ts';
 import {
   HOLD_OMEGA,
   SlotTracker,
@@ -81,6 +85,8 @@ import { MIN_MIX, StaticLayers } from './static-layers.ts';
 import type { StaticLayout } from './static-layers.ts';
 import { Atlas, DynamicTextures, SPIN_FRAMES, TEXTURE_RESOLUTION } from './textures.ts';
 import type { FontNames } from './textures.ts';
+import { SEAT_SCALE, SEAT_SCALE_CARGO, TransferSeats, candidateSites, chargeMarkSpot, landingProgress, seatPosition, transferRect, transferSites } from './transfer.ts';
+import type { TransferSeat } from './transfer.ts';
 import { Walkers } from './walk.ts';
 
 // ---- 对象池 ----
@@ -178,6 +184,15 @@ export interface RoofFrame {
   readonly ok: boolean;
 }
 
+/** 选中转站的位置时，一个候选位置的虚影。 */
+export interface TransferSpotFrame {
+  /** 候选位置的下标：规则 spots 里的序号。 */
+  readonly spot: number;
+  readonly hovered: boolean;
+  /** 现在买得起，买不起的画淡一点。 */
+  readonly ok: boolean;
+}
+
 /** 每一帧的输入。 */
 export interface RenderFrame {
   readonly state: SimState;
@@ -197,12 +212,20 @@ export interface RenderFrame {
   readonly districts?: readonly DistrictMode[];
   /** 选中的站，画一圈粗框。 */
   readonly selected?: number | null;
+  /** 选中的地面站（地面站的编号），小标记外面画一圈。 */
+  readonly selectedGround?: number | null;
+  /** 选中的中转站（核心里中转站的编号），平台外面画一圈。 */
+  readonly selectedTransfer?: number | null;
+  /** 选中转站的位置时，要画虚影的候选位置：候选位置的下标，鼠标是否在上面，买不买得起。不给就没有。 */
+  readonly transferSpots?: readonly TransferSpotFrame[];
   /** 选屋顶时要画的候选屋顶。 */
   readonly roofs?: readonly RoofFrame[];
   /** 界面物件盖着的地方，窗口坐标：等降落的字躲开它们，免得被小卡之类挡住。 */
   readonly reserved?: readonly Rect[];
   /** 地图人物的状态：总览还是本区，被点开的人物，各人物的状态一行。不给就每个人物都画名牌，不画状态。 */
   readonly staff?: StaffFrame;
+  /** 航线回看：给了就把地图压暗一层，再叠上这些航线，step 是回看进行到的游戏步。航线里的点是世界坐标。不给就没有这一层。 */
+  readonly routes?: RouteFrame;
 }
 
 export interface RenderStats {
@@ -253,9 +276,18 @@ export interface RenderStats {
   roads?: number;
   groundStations?: number;
   groundDrops?: number;
+  /** 当前帧画了几座中转站的平台，几个候选位置的虚影，几个补电的标记，几架在旁边排队的飞机。 */
+  transfers?: number;
+  transferGhosts?: number;
+  chargeMarks?: number;
+  transferQueued?: number;
+  /** 当前帧航线回看画了几个四边形（航线和小叉），没有回看时为 0。 */
+  replayQuads?: number;
 }
 
 const PARKED_SCALE = 0.44;
+/** 停在停机位上的货运机放在它占的两个停机位中间，比普通无人机停着时大一圈。 */
+const CARGO_PARKED_SCALE = 0.5;
 /** 等起飞的飞机，停机位到起降口的环的短线：线宽，不透明度，短于这个长度就不画。 */
 const LINK_WIDTH = 1.7;
 const LINK_ALPHA = 0.95;
@@ -277,6 +309,17 @@ const ROAD_ALPHA = 0.46;
 const ROAD_CAPACITY = 2048;
 /** 地面配送车比纹理里的原大放大一点，放在街上才和旋翼撑开的飞机一样醒目。 */
 const VEHICLE_SCALE = 1.2;
+/** 航线回看：线宽，虚线的长度和间隔，线的不透明度（线叠得多的地方颜色自然变深），小叉的半臂长和线宽，压暗那一层的不透明度（夜间纸面已经很深，压得轻一点）。 */
+const REPLAY_WIDTH = 4;
+const REPLAY_DASH = 12;
+const REPLAY_GAP = 7;
+const REPLAY_ALPHA = 0.5;
+const REPLAY_CROSS_ARM = 6.5;
+const REPLAY_CROSS_WIDTH = 3;
+const REPLAY_VEIL_ALPHA = 0.3;
+const REPLAY_VEIL_ALPHA_DARK = 0.22;
+/** 回看里每种站点颜色一个网格，能放多少个四边形。放满了多出来的不画。 */
+const REPLAY_CAPACITY = 12288;
 
 /** 一座站这一帧的几何：屋顶，站点中心，停机位，等降落的圈的半径，和起降口的环（画板坐标）。 */
 interface StationGeo {
@@ -334,6 +377,7 @@ export class MapRenderer {
     frames: new Container(),
     shops: new Container(),
     stations: new Container(),
+    transfers: new Container(),
     selection: new Container(),
     gates: new Container(),
     clerks: new Container(),
@@ -365,12 +409,25 @@ export class MapRenderer {
   private units: MarkerUnits;
   private grain: TilingSprite | null = null;
   private readonly slotTracker = new SlotTracker();
+  /** 补电和排队的飞机在中转站里的位置，和落下来的过程。 */
+  private readonly transferSeats = new TransferSeats();
   private readonly trails = new TrailTracker();
   private readonly headings = new Map<number, number>();
   /** 地面配送车上一次的朝向：车停着没有前进方向时沿用它。 */
   private readonly vehicleHeadings = new Map<number, number>();
   /** 车能走的路段，一个网格一次绘制。 */
   private roads!: QuadBatch;
+  /** 航线回看：压暗的一层铺满窗口，不随镜头动，航线在随镜头移动的那一层里，两层都盖在动态层上面。 */
+  private readonly replayRoot = new Container();
+  private readonly replayWorld = new Container();
+  private replayVeil: Sprite | null = null;
+  /** 每种站点颜色一个网格，加一个画小叉的网格，第一次回看时才建。 */
+  private replayLines: QuadBatch[] = [];
+  private replayCross: QuadBatch | null = null;
+  /** 上一次画的回看。数据、进度和线宽的倍数都没变时不重画。 */
+  private replayDrawn: { readonly overlay: RouteOverlay; readonly step: number; readonly line: number; readonly quads: number } | null = null;
+  /** 回看数据里的点换成画板坐标，数据换了才重新算。 */
+  private replayBoard: { readonly overlay: RouteOverlay; readonly points: readonly (readonly Vec[])[] } | null = null;
   private readonly stationRoofs: Map<number, StationRoof>;
   private tail: QuadBatch[][] = [];
   private lead: QuadBatch[] = [];
@@ -390,8 +447,11 @@ export class MapRenderer {
     links: Pool<Sprite>;
     parked: Pool<Sprite>;
     groundMarks: Pool<Sprite>;
+    transferPlatforms: Pool<Sprite>;
+    transferMarks: Pool<Sprite>;
     dest: Pool<Sprite>;
     handoverRings: Pool<Sprite>;
+    loanTags: Pool<Sprite>;
     rings: Pool<Sprite>;
     marks: Pool<Sprite>;
     tickets: Pool<Sprite>;
@@ -484,6 +544,7 @@ export class MapRenderer {
     this.app.stage.addChild(this.staticRoot);
     this.app.stage.addChild(this.grainHolder);
     this.app.stage.addChild(camera);
+    this.buildReplay();
     this.statics = new StaticLayers(this.staticRoot, {
       city: this.opts.city,
       board: this.opts.board,
@@ -513,8 +574,11 @@ export class MapRenderer {
       links: mk(layers.links, Texture.WHITE),
       parked: mk(layers.parked, this.atlas.drone(0, 0, 0, false, false)),
       groundMarks: mk(layers.ground, this.atlas.get('groundStation')),
+      transferPlatforms: mk(layers.transfers, Texture.WHITE),
+      transferMarks: mk(layers.marks, this.atlas.get('chargeMark')),
       dest: mk(layers.dest, this.atlas.get('dest:0')),
       handoverRings: mk(layers.dest, this.atlas.get('handover')),
+      loanTags: mk(layers.labels, this.atlas.get('loanTag')),
       rings: mk(layers.routes, Texture.WHITE),
       marks: mk(layers.marks, this.atlas.get('cancel')),
       tickets: mk(layers.tickets, this.atlas.ticket('ok', 0, 10)),
@@ -551,7 +615,7 @@ export class MapRenderer {
 
   // ---- 镜头和窗口 ----
   private applyCamera(): void {
-    for (const c of [this.staticRoot, this.camera]) {
+    for (const c of [this.staticRoot, this.camera, this.replayWorld]) {
       c.position.set(this.cam.x, this.cam.y);
       c.scale.set(this.cam.scale);
     }
@@ -590,6 +654,7 @@ export class MapRenderer {
         rain.height = view.height;
       }
     }
+    this.layoutVeil();
     if (resChanged) this.buildGrain();
     else this.layoutGrain();
     this.setCamera(view.camera, view.content);
@@ -731,6 +796,7 @@ export class MapRenderer {
     const mode = this.routeBlend();
     for (const batch of [...this.tail.flat(), ...this.lead, this.roads]) batch.setBlendMode(mode);
     this.roads.mesh.tint = hexToInt(this.theme.pal.ink);
+    if (this.replayVeil !== null) this.replayVeil.alpha = this.veilAlpha();
     this.rebuildTexts();
     this.buildGrain();
     this.updateRainVisibility();
@@ -852,6 +918,7 @@ export class MapRenderer {
   resetHistory(): void {
     this.trails.reset();
     this.slotTracker.reset();
+    this.transferSeats.reset();
     this.headings.clear();
     this.vehicleHeadings.clear();
     this.walkers.reset();
@@ -898,7 +965,12 @@ export class MapRenderer {
     }
 
     // 站点
-    const slotOf = this.slotTracker.update(state);
+    // 货运机占两个停机位，要知道每座站的屋顶分几段、每段几个停机位，才排得出整整一行。没有货运机时不用这一步
+    const hasCargo = state.drones.some((d) => !d.removed && d.kind === 'cargo');
+    const slotOf = this.slotTracker.update(state, hasCargo ? (st) => {
+      const { rect } = stationRoofRect(this.stationRoofs, state, st.id, this.opts.roofOfStation(state, st.id));
+      return stationRoofSections(this.stationRoofs, state, st, rect, this.opts.bayLimit?.(state, st.id) ?? st.bays).map((section) => section.bays);
+    } : undefined);
     const { slots: holdSlot, counts: holdCount } = holdingSlots(state, nowSteps);
     const takeoffWaiting = takeoffCounts(state, nowSteps);
     const clerkAt = clerkStation(state);
@@ -1045,6 +1117,7 @@ export class MapRenderer {
       plaque.rotation = board.angle;
     }
     this.stats.stations = stationGeo.size;
+    this.placeTransfers(frame, roofRects, occupied, P);
     this.stats.milestonePlaques = P.milestonePlaques.active;
     this.stats.gates = P.gates.active;
     this.stats.clerks = clerkAt === null ? 0 : 1;
@@ -1230,11 +1303,14 @@ export class MapRenderer {
     // 飞机、影子、航线
     for (const batch of [...this.tail.flat(), ...this.lead]) batch.begin();
     let droneCount = 0;
+    const seats = this.transferSeats.update(state, nowSteps);
     for (const d of state.drones) {
       if (d.removed) continue;
       droneCount += 1;
-      this.placeDrone(frame, d, stationGeo, slotOf, holdSlot, seconds, roofRects, P);
+      this.placeDrone(frame, d, stationGeo, slotOf, holdSlot, seconds, roofRects, seats, P);
     }
+    this.stats.chargeMarks = P.transferMarks.active;
+    this.stats.transferQueued = [...seats.values()].filter((seat) => seat.kind === 'queue').length;
     this.placeGround(frame, roofRects, P);
     this.stats.drones = droneCount;
     this.stats.handoverRings = P.handoverRings.active;
@@ -1253,7 +1329,103 @@ export class MapRenderer {
       this.rainNear.tilePosition.x += 34 * dt;
       this.rainNear.tilePosition.y += 330 * dt;
     }
+    this.updateRoutes(frame.routes);
     this.stats.updateMs = performance.now() - t0;
+  }
+
+  // ---- 航线回看 ----
+  /** 压暗的一层用白天的蓝黑，四种状态下都比纸面深。夜间纸面本来就深，压得轻一点。 */
+  private veilAlpha(): number {
+    return this.theme.dark ? REPLAY_VEIL_ALPHA_DARK : REPLAY_VEIL_ALPHA;
+  }
+
+  private buildReplay(): void {
+    const veil = new Sprite(Texture.WHITE);
+    veil.tint = hexToInt(BASE_COLORS.ink);
+    veil.alpha = this.veilAlpha();
+    this.replayVeil = veil;
+    this.layoutVeil();
+    this.replayRoot.addChild(veil);
+    this.replayRoot.addChild(this.replayWorld);
+    this.replayRoot.visible = false;
+    this.app.stage.addChild(this.replayRoot);
+  }
+
+  private layoutVeil(): void {
+    if (this.replayVeil === null) return;
+    this.replayVeil.width = this.width;
+    this.replayVeil.height = this.height;
+  }
+
+  private replayBatches(): { readonly lines: readonly QuadBatch[]; readonly cross: QuadBatch } {
+    if (this.replayCross === null) {
+      this.replayLines = MAP_STATION_COLOR_NAMES.map((_, c) => {
+        const batch = new QuadBatch(REPLAY_CAPACITY, hexToInt(mapStationColor(this.theme.pal, c)), REPLAY_ALPHA, 'normal');
+        this.replayWorld.addChild(batch.mesh);
+        return batch;
+      });
+      this.replayCross = new QuadBatch(REPLAY_CAPACITY / 8, hexToInt(this.theme.pal.red), 0.92, 'normal');
+      this.replayWorld.addChild(this.replayCross.mesh);
+    }
+    return { lines: this.replayLines, cross: this.replayCross };
+  }
+
+  private replayPoints(overlay: RouteOverlay): readonly (readonly Vec[])[] {
+    if (this.replayBoard !== null && this.replayBoard.overlay === overlay) return this.replayBoard.points;
+    const board = this.opts.board;
+    const points = overlay.lines.map((one) => one.points.map((p) => board.toBoard(p.x, p.y)));
+    this.replayBoard = { overlay, points };
+    return points;
+  }
+
+  /**
+   * 航线回看：把地图压暗一层，叠上各趟航线和取消订单的小叉。线是起飞站的颜色，半透明，叠得多的地方颜色自然变深，超时的一段画虚线。
+   * 每趟航线到它的时刻才开始画，用 overlay.reveal 步画完。没有回看时整层不显示，数据、进度和线宽的倍数都没变时不重画。
+   */
+  private updateRoutes(frame: RouteFrame | undefined): void {
+    if (frame === undefined) {
+      this.replayRoot.visible = false;
+      this.replayDrawn = null;
+      this.stats.replayQuads = 0;
+      return;
+    }
+    this.replayRoot.visible = true;
+    const { overlay, step } = frame;
+    const unit = this.units.line;
+    const last = this.replayDrawn;
+    if (last !== null && last.overlay === overlay && last.step === step && last.line === unit) {
+      this.stats.replayQuads = last.quads;
+      return;
+    }
+    const board = this.opts.board;
+    const batches = this.replayBatches();
+    const all = [...batches.lines, batches.cross];
+    for (const batch of all) batch.begin();
+    const points = this.replayPoints(overlay);
+    const width = REPLAY_WIDTH * unit;
+    const dash = REPLAY_DASH * unit;
+    const gap = REPLAY_GAP * unit;
+    overlay.lines.forEach((one, i) => {
+      const fraction = revealFraction(one.at, overlay.reveal, step);
+      if (fraction <= 0) return;
+      const batch = batches.lines[one.color] ?? (batches.lines[0] as QuadBatch);
+      for (const run of revealRuns(points[i] as readonly Vec[], one.late, fraction)) {
+        if (run.late) batch.dashed([run.x0, run.y0, run.x1, run.y1], width, dash, gap, 0);
+        else batch.segment(run.x0, run.y0, run.x1, run.y1, width);
+      }
+    });
+    for (const cross of overlay.crosses) {
+      if (step < cross.at) continue;
+      const at = board.toBoard(cross.x, cross.y);
+      for (const [x0, y0, x1, y1] of crossStrokes(at.x, at.y, REPLAY_CROSS_ARM * unit)) batches.cross.segment(x0, y0, x1, y1, REPLAY_CROSS_WIDTH * unit);
+    }
+    let quads = 0;
+    for (const batch of all) {
+      batch.end();
+      quads += batch.quads;
+    }
+    this.stats.replayQuads = quads;
+    this.replayDrawn = { overlay, step, line: unit, quads };
   }
 
   /**
@@ -1277,8 +1449,19 @@ export class MapRenderer {
     }
     this.roads.end();
     this.stats.roads = roads.length;
-    const stations = groundStationMarks(state);
+    const stations = groundStationSpots(state);
     const drops = groundDropMarks(state);
+    // 选中的地面站：先放外面的一圈，小标记画在圈上面
+    const chosen = frame.selectedGround === undefined || frame.selectedGround === null ? undefined : stations.find((spot) => spot.station === frame.selectedGround);
+    if (chosen !== undefined) {
+      const ring = P.groundMarks.next();
+      ring.texture = this.atlas.get('groundSelect');
+      ring.anchor.set(0.5, 0.5);
+      const p = board.toBoard(chosen.x, chosen.y);
+      ring.position.set(p.x, p.y);
+      ring.rotation = board.angle;
+      ring.scale.set(U.mark);
+    }
     for (const [name, marks] of [['groundStation', stations], ['groundDrop', drops]] as const) {
       for (const at of marks) {
         const spr = P.groundMarks.next();
@@ -1409,15 +1592,20 @@ export class MapRenderer {
     holdSlot: ReturnType<typeof holdingSlots>['slots'],
     seconds: number,
     roofRects: readonly Rect[],
+    seats: ReadonlyMap<number, TransferSeat>,
     P: MapRenderer['pools'],
   ): void {
     const { state, alpha, nowSteps } = frame;
     const board = this.opts.board;
     const U = this.units;
     const color = stationPaletteIndex(state, d.home);
-    const low = d.battery < LOW_BATTERY * RANGE;
+    const low = d.battery < droneLowBatteryLine(state, d);
+    const cargoDrone = d.kind === 'cargo';
     const station = d.station >= 0 ? geo.get(d.station) : undefined;
-    const slotPos = station !== undefined && slotOf.has(d.id) ? station.slots[slotOf.get(d.id) as number] : undefined;
+    const firstSlot = station !== undefined && slotOf.has(d.id) ? station.slots[slotOf.get(d.id) as number] : undefined;
+    // 货运机占一行的两个停机位，画在两个位置的中间
+    const secondSlot = cargoDrone && station !== undefined && firstSlot !== undefined ? station.slots[(slotOf.get(d.id) as number) + 1] : undefined;
+    const slotPos = firstSlot !== undefined && secondSlot !== undefined ? { x: (firstSlot.x + secondSlot.x) / 2, y: (firstSlot.y + secondSlot.y) / 2 } : firstSlot;
     let x = lerp(frame.prevX[d.id] ?? d.x, d.x, alpha);
     let y = lerp(frame.prevY[d.id] ?? d.y, d.y, alpha);
     let scale = 1;
@@ -1425,6 +1613,7 @@ export class MapRenderer {
     let casing = true;
     let parked = false;
     let heading: number | null = null;
+    const seat = d.state === DroneState.Charge || d.state === DroneState.TransferQueue ? seats.get(d.id) : undefined;
     switch (d.state) {
       case DroneState.Dock:
       case DroneState.TakeoffQueue:
@@ -1436,7 +1625,7 @@ export class MapRenderer {
           y = station.center.y;
         }
         parked = true;
-        scale = PARKED_SCALE;
+        scale = cargoDrone ? CARGO_PARKED_SCALE : PARKED_SCALE;
         altitude = 0;
         casing = false;
         break;
@@ -1446,7 +1635,7 @@ export class MapRenderer {
           x = lerp(slotPos.x, station.center.x, p);
           y = lerp(slotPos.y, station.center.y, p);
         }
-        scale = lerp(PARKED_SCALE, 1, p);
+        scale = lerp(cargoDrone ? CARGO_PARKED_SCALE : PARKED_SCALE, 1, p);
         altitude = p;
         casing = p > 0.35;
         const stop = d.route[0];
@@ -1463,7 +1652,7 @@ export class MapRenderer {
           x = lerp(station.center.x, slotPos.x, p);
           y = lerp(station.center.y, slotPos.y, p);
         }
-        scale = lerp(1, PARKED_SCALE, p);
+        scale = lerp(1, cargoDrone ? CARGO_PARKED_SCALE : PARKED_SCALE, p);
         altitude = 1 - p;
         casing = p < 0.65;
         break;
@@ -1484,6 +1673,27 @@ export class MapRenderer {
           }
         }
         altitude = 0.8;
+        break;
+      }
+      // 在中转站补电或排队：从平台中心落到充电位或排队的位置，落定之后和停着的飞机一样画。落下来的过程里是飞着的样子，越落越小
+      case DroneState.Charge:
+      case DroneState.TransferQueue: {
+        if (seat === undefined) break;
+        const p = landingProgress(seat);
+        const at = seatPosition(seat);
+        x = at.x;
+        y = at.y;
+        const rest = cargoDrone ? SEAT_SCALE_CARGO : SEAT_SCALE;
+        if (p >= 1) {
+          parked = true;
+          scale = rest;
+          altitude = 0;
+          casing = false;
+        } else {
+          scale = lerp(1, rest, p);
+          altitude = 1 - p;
+          casing = p < 0.65;
+        }
         break;
       }
       default:
@@ -1516,32 +1726,113 @@ export class MapRenderer {
       // 已接单、等起降口放行的飞机还在停机位上，图和停着不动的一样，停机位和起降口之间画一条短线，站点旁写架数。
       // 最小的镜头缩放下旋翼盘只有一个像素，转动看不出来，所以不为它另画旋翼的帧。等得不满 TAKEOFF_GRACE_STEPS 步的不算
       const waiting = showsTakeoffWait(d, nowSteps);
-      spr.texture = this.atlas.drone(color, 0, 0, false, low);
+      spr.texture = cargoDrone ? this.dyn.cargoDrone(color, 0, 0, false, low) : this.atlas.drone(color, 0, 0, false, low);
       spr.anchor.set(0.5, 0.5);
       spr.position.set(bp.x, bp.y);
       spr.rotation = board.angle;
       spr.scale.set(scale);
       if (waiting) this.stats.waiting = (this.stats.waiting ?? 0) + 1;
       if (waiting && station !== undefined && slotPos !== undefined) this.placeLink(slotPos, station.gate, board, P);
+      if (d.loan !== undefined) this.placeLoanTag(bp, board, P);
+      if (seat?.kind === 'charge') this.placeChargeMark(seat, P);
       return;
     }
     // 飞起来之后才放大：停在停机位上的飞机跟着屋顶的大小走，升空时越高放得越大
     const drawScale = scale * (1 + (U.drone - 1) * Math.min(1, altitude));
     const spr = P.drones.next();
-    spr.texture = this.atlas.drone(color, cargo, frameIndex, casing, low);
+    spr.texture = cargoDrone ? this.dyn.cargoDrone(color, cargo, frameIndex, casing, low) : this.atlas.drone(color, cargo, frameIndex, casing, low);
     spr.anchor.set(0.5, 0.5);
     spr.position.set(bp.x, bp.y);
     spr.rotation = h;
     spr.scale.set(drawScale);
     if (altitude > 0.02) {
       const sh = P.shadows.next();
-      sh.texture = this.atlas.shadow(cargo);
+      sh.texture = cargoDrone ? this.dyn.cargoShadow() : this.atlas.shadow(cargo);
       sh.anchor.set(0.5, 0.5);
       sh.position.set(bp.x + 7 * altitude * drawScale, bp.y + 9 * altitude * drawScale);
       sh.rotation = h;
       sh.scale.set(drawScale);
       sh.alpha = this.theme.shadowAlpha;
     }
+    if (d.loan !== undefined) this.placeLoanTag(bp, board, P);
+  }
+
+  /**
+   * 中转站：每座一块小平台，选中的外面再画一圈，选址时候选位置上画虚影。平台和站点屋顶一样占着地方：航线在它上面断开，等降落的字躲开它。
+   * 平台是地图上的东西，跟着镜头缩放，不像记号那样放大。
+   */
+  private placeTransfers(frame: RenderFrame, roofRects: Rect[], occupied: Rect[], P: MapRenderer['pools']): void {
+    const { state } = frame;
+    const board = this.opts.board;
+    const sites = transferSites(state);
+    for (const site of sites) {
+      const rect = transferRect(site);
+      roofRects.push(inflate(rect, 3));
+      occupied.push(board.boundsOf(rect));
+      const p = board.toBoard(site.x, site.y);
+      const base = P.transferPlatforms.next();
+      const tex = this.dyn.transferPlatform(site.slots);
+      base.texture = tex;
+      base.anchor.set(tex.defaultAnchor?.x ?? 0.5, tex.defaultAnchor?.y ?? 0.5);
+      base.position.set(p.x, p.y);
+      base.rotation = board.angle;
+      base.scale.set(1);
+      base.alpha = 1;
+      if (frame.selectedTransfer === site.station) {
+        const ring = P.transferPlatforms.next();
+        const rt = this.dyn.transferSelection(site.slots);
+        ring.texture = rt;
+        ring.anchor.set(rt.defaultAnchor?.x ?? 0.5, rt.defaultAnchor?.y ?? 0.5);
+        ring.position.set(p.x, p.y);
+        ring.rotation = board.angle;
+        ring.scale.set(1);
+        ring.alpha = 1;
+      }
+    }
+    this.stats.transfers = sites.length;
+    let ghosts = 0;
+    if (frame.transferSpots !== undefined && frame.transferSpots.length > 0) {
+      const candidates = candidateSites(state);
+      for (const ghost of frame.transferSpots) {
+        const site = candidates.find((c) => c.spot === ghost.spot);
+        if (site === undefined) continue;
+        const p = board.toBoard(site.x, site.y);
+        const spr = P.transferPlatforms.next();
+        const tex = this.dyn.transferGhost(site.slots, ghost.hovered);
+        spr.texture = tex;
+        spr.anchor.set(tex.defaultAnchor?.x ?? 0.5, tex.defaultAnchor?.y ?? 0.5);
+        spr.position.set(p.x, p.y);
+        spr.rotation = board.angle;
+        spr.scale.set(1);
+        spr.alpha = ghost.ok ? 1 : 0.62;
+        ghosts += 1;
+      }
+    }
+    this.stats.transferGhosts = ghosts;
+  }
+
+  /** 正在补电的飞机旁边的闪电：在平台上沿的外面，正对着飞机停的充电位，随地图转角，大小和别的记号一样。 */
+  private placeChargeMark(seat: TransferSeat, P: MapRenderer['pools']): void {
+    const board = this.opts.board;
+    const at = chargeMarkSpot(seat);
+    const p = board.toBoard(at.x, at.y);
+    const mark = P.transferMarks.next();
+    mark.texture = this.atlas.get('chargeMark');
+    mark.anchor.set(0.5, 0.5);
+    mark.position.set(p.x, p.y);
+    mark.rotation = board.angle;
+    mark.scale.set(this.units.mark);
+  }
+
+  /** 借来的无人机旁边挂一块小牌，在机身的右上方，随地图转角，大小和别的记号一样。 */
+  private placeLoanTag(bp: Vec, board: Board, P: MapRenderer['pools']): void {
+    const U = this.units;
+    const tag = P.loanTags.next();
+    tag.texture = this.atlas.get('loanTag');
+    tag.anchor.set(0.5, 0.5);
+    tag.position.set(bp.x + 12 * U.mark, bp.y - 11 * U.mark);
+    tag.rotation = board.angle;
+    tag.scale.set(U.mark);
   }
 
   /**

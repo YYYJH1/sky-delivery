@@ -152,7 +152,7 @@ function BusinessLines({ panel, forecast }: { panel: BusinessPanelView; forecast
         ))}
       </div>
       {selected === offerTab && offer !== null ? <LargeOrder offer={offer} />
-        : view === null ? <div data-part="business-locked">{selected === 1 && cityTravel.value.current === 'waterTown' ? STR.city.marketTea : LOCKED[selected]}</div>
+        : view === null ? <div data-part="business-locked">{selected === 1 && cityTravel.value.current === 'waterTown' ? STR.city.marketTea : selected === 1 && cityTravel.value.current === 'mountain' ? STR.city.valleyTea : LOCKED[selected]}</div>
           : <BusinessBody key={selected} view={view} forecast={forecast} />}
       {panel.expansion === undefined ? null : <Specialist staff={panel.expansion.staff} />}
     </Sheet>

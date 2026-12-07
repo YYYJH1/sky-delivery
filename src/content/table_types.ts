@@ -1,10 +1,15 @@
 // 内容表的类型。只有类型，没有逻辑，也没有中文字符串。
 // 内容表只允许用 import type 引用核心，核心可以引用内容表。
+import type { RoadNetworkSpec } from '../core/ground/network.ts';
+import type { GroundRules } from '../core/ground/types.ts';
+import type { TransferRules } from '../core/transfer/types.ts';
+import type { DailyRestriction } from '../core/types.ts';
 
 export type RoofSize = 'small' | 'medium' | 'large';
-export type BuildingKind = 'residence' | 'office' | 'dorm';
+/** 楼的类型。住宅、写字楼、宿舍是原城和水乡的，民宿（山顶景区）和医院（东坡）是山城的。 */
+export type BuildingKind = 'residence' | 'office' | 'dorm' | 'inn' | 'hospital';
 
-/** 片区的矩形范围，下标就是片区编号：0 老街，1 写字楼区，2 大学城。 */
+/** 片区的矩形范围，下标就是片区编号：原城是 0 老街，1 写字楼区，2 大学城，各城的片区见各自的内容表。 */
 export interface MapDistrictV1 {
   id: string;
   x0: number;
@@ -43,6 +48,17 @@ export interface MapPointV1 {
   y: number;
 }
 
+/**
+ * 一座城市的地面配送内容表：地面车走的路网，玩家建地面站和买车的规则，每天定时的限飞。
+ * 路网里挂的店和楼用这张地图的编号。地图表没有这一项的城市没有地面车，也没有定时限飞。
+ */
+export interface CityGroundV1 {
+  roads: RoadNetworkSpec;
+  rules: GroundRules;
+  /** 每天定时的限飞区，start 和 end 是天内的步。没有这一项时不限飞。 */
+  airspace?: DailyRestriction;
+}
+
 export interface MapV1 {
   version: number;
   mapSeed: number; // 店和楼取自哪张随机地图
@@ -53,6 +69,8 @@ export interface MapV1 {
   buildings: MapBuildingV1[];
   roofs: MapRoofV1[];
   river: MapPointV1[]; // 一条折线，只供画面用
+  ground?: CityGroundV1; // 地面配送，没有这一项的城市没有地面车
+  transfer?: TransferRules; // 中转站：候选位置、价格和充电位数，没有这一项的城市没有中转站
 }
 
 export interface EconomyV1 {
@@ -74,6 +92,32 @@ export interface EconomyV1 {
   districtOpenPrice: number[]; // 开通各片区的价格，下标是片区编号，老街开局就开通
   districtOpenStars: number; // 开通一个片区需要上一个片区达到的星级
   openingDrones: number; // 开局的站有几架飞机
+}
+
+/**
+ * 一座城市的价格表：飞机、停机位、建站、起降口、改装和货运机的价格。
+ * 原城和水乡取 economy_v1、cargo_v1、fleet_upgrades_v1 里的数，山城有自己的一份（mountain_rules_v1 的 MOUNTAIN_PRICES）。
+ * 飞机和停机位的价格取法同 EconomyV1：第 n 架 round(droneBase × droneGrowth^(n-3))，前两架是基础价。
+ */
+export interface CityPricesV1 {
+  droneBase: number;
+  droneGrowth: number;
+  bayBase: number;
+  bayGrowth: number;
+  /** 第 2、3、4 座站的基准价，建站价 = round(基准价 × 屋顶的价格系数)。座数多于表里的项数时取最后一项。 */
+  stationBase: readonly number[];
+  /** 最多几座常规站，不含起降点。 */
+  maxStations: number;
+  /** 升到 2、3 级的价格，下标 0 是 1 级（开局，价格 0）。 */
+  gatePrice: readonly number[];
+  doubleBoxPrice: number;
+  nearestLandingPrice: number;
+  /** 货运机的价格是同一座站下一架普通无人机价格的这么多倍，取整。 */
+  cargoFactor: number;
+  mechanicPrice: number;
+  speedPrices: readonly number[];
+  handlingPrices: readonly number[];
+  batteryPrice: number;
 }
 
 /**

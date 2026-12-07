@@ -1,5 +1,5 @@
 import { STR, fmt, starNumeral } from '../content/strings.zh.ts';
-import { DECORATIONS, REGULAR_TARGET, canDecorate, neighborhoodAvailable } from '../core/index.ts';
+import { DECORATIONS, HANDBOOK_DECORATION_IDS, HANDBOOK_V1, REGULAR_TARGET, canDecorate, decorationsAvailable, handbookAvailable, isHandbookDecoration, neighborhoodAvailable } from '../core/index.ts';
 import type { Command, Decoration, SimState } from '../core/index.ts';
 import { placeOfBuilding } from './names.ts';
 
@@ -23,21 +23,30 @@ export function neighborhoodView(state: SimState) {
 
 export type NeighborhoodView = ReturnType<typeof neighborhoodView>;
 
+/** 选项锁着时写的解锁条件，没锁为 null。index 是这个选项在选项表里的位置，「撤下装饰」是 0。 */
+function decorationLock(state: SimState, station: number, decoration: Decoration, index: number, flagUnlocked: boolean): string | null {
+  if (decoration === 'flag') return flagUnlocked && canDecorate(state, station, decoration) ? null : TEXT.decorationFlagGate;
+  if (isHandbookDecoration(decoration)) {
+    const count = HANDBOOK_V1.goalsPerDecoration * (HANDBOOK_DECORATION_IDS.indexOf(decoration) + 1);
+    return canDecorate(state, station, decoration) ? null : fmt(TEXT.decorationHandbookGate, { count });
+  }
+  return canDecorate(state, station, decoration) ? null : fmt(TEXT.decorationGate, { star: starNumeral(index + 2) });
+}
+
 /**
  * 一座站的屋顶装饰选项。盆栽、灯串和条纹遮阳棚按片区星级解锁，锁着时写要几星。
  * 信号旗不看星级，flagUnlocked 说明挑战成绩里是否已经有通过的关，没有时选项锁着，写解锁的条件。
+ * 风向袋、鸽笼和晾衣绳由站长手册换来，只有有手册的城市（原城）列出，达成的项数不够时锁着，写要达成几项。水乡和山城没有手册，不列这三种。
  */
 export function decorationView(state: SimState, station: number, flagUnlocked: boolean) {
-  if (!neighborhoodAvailable(state)) return null;
+  if (!decorationsAvailable(state)) return null;
   const selected = state.campaign?.stations[station]?.decoration ?? 'none';
-  const choices: readonly Decoration[] = ['none', ...DECORATIONS, 'flag'];
+  const choices: readonly Decoration[] = ['none', ...DECORATIONS, 'flag', ...(handbookAvailable(state) ? HANDBOOK_DECORATION_IDS : [])];
   return {
     selected, choices: choices.map((decoration, index) => ({
       id: decoration,
       label: TEXT.decorations[decoration],
-      locked: decoration === 'flag'
-        ? flagUnlocked && canDecorate(state, station, decoration) ? null : TEXT.decorationFlagGate
-        : canDecorate(state, station, decoration) ? null : fmt(TEXT.decorationGate, { star: starNumeral(index + 2) }),
+      locked: decorationLock(state, station, decoration, index, flagUnlocked),
     })),
   };
 }

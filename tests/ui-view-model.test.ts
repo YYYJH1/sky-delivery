@@ -7,7 +7,7 @@ import { STR, fmt } from '../src/content/strings.zh.ts';
 import { DAY_STEPS, DroneState, LANDING_PADS_V1, advance, applyCommand, bayPrice, createState, dronePrice, gatePrice, hashState, pushTip, stationPrice } from '../src/core/index.ts';
 import type { PeakRecord } from '../src/core/index.ts';
 import { fastForward } from '../src/ui/debug-params.ts';
-import { DEFAULT_VIEW, computeUiData, refundOption, upgradeRows, wholeMoney } from '../src/ui/view-model.ts';
+import { DEFAULT_VIEW, computeUiData, refundLine, refundOption, upgradeRows, wholeMoney } from '../src/ui/view-model.ts';
 import { campaignOf, campaignState, must, quietState, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
 
 function data(state: ReturnType<typeof campaignState>): NonNullable<ReturnType<typeof computeUiData>> {
@@ -251,6 +251,34 @@ describe('退回按钮', () => {
     expect(third?.amount).toBe(stationPrice(1, 1));
     expect(applyCommand(state, third!.command).ok).toBe(true);
     expect(refundOption(state, station)).toBeNull();
+  });
+
+  it('小卡里退回一行按退的东西分别写：无人机、停机位、站点、起降点，货运机见山城的界面测试', () => {
+    const state = withMoney(quietState());
+    const station = must(state, { type: 'buildStation', roof: 1 });
+    must(state, { type: 'buyBay', station });
+    must(state, { type: 'buyDrone', station });
+    const lines: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const option = refundOption(state, station)!;
+      lines.push(`${option.what} ${refundLine(option)}`);
+      expect(applyCommand(state, option.command).ok).toBe(true);
+    }
+    expect(lines).toEqual([
+      `drone 当日购买的无人机可退还 ¥${dronePrice(1)}。`,
+      `bay 当日新增的停机位可退还 ¥${bayPrice(3)}。`,
+      `station 当日新建的站点可退还 ¥${stationPrice(1, 1)}。`,
+    ]);
+    // 起降点退整座站，写起降点，退回的钱取自核心的报价
+    const pads = withMoney(quietState());
+    for (const roof of [1, 2, 3]) must(pads, { type: 'buildStation', roof });
+    const pad = must(pads, { type: 'buildLandingPad', roof: 4 });
+    const option = refundOption(pads, pad)!;
+    expect(option).toMatchObject({ what: 'pad', command: { type: 'refundStation', station: pad } });
+    expect(refundLine(option)).toBe(`当日新建的起降点可退还 ¥${option.amount}。`);
+    expect(data(pads).stations.find((card) => card.id === pad)?.refund).toEqual(option);
+    // 普通站点退整座站仍然写站点
+    expect(refundOption(pads, 1)).toMatchObject({ what: 'station' });
   });
 
   it('过了日界，前一天买的不能退', () => {

@@ -19,6 +19,7 @@ import type { ExtraSentence, MainSentence, MerchantWait, Order, PeakDistrictRow,
 import { isBusinessPeakOrder } from './business.ts';
 import { FLEET_CLASSES, resetPeakTally } from './fleet.ts';
 import { goalOf, judgeable, reachesLine } from './goals.ts';
+import { judgeHandbookPeak } from './handbook.ts';
 import { pct } from './rating.ts';
 import { pushTip } from './tips.ts';
 import { unlock } from './unlocks.ts';
@@ -338,6 +339,7 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
     stations: rows.stations,
   };
   campaign.peaks.push(record);
+  judgeHandbookPeak(state, record); // 站长手册：只读记录，不改状态里别的东西
   // 推演次数从开局起就累积，不看数据员到岗没有：到岗时已经有几次可用
   campaign.forecast.charges = Math.min(forecastChargeLimit(state), campaign.forecast.charges + FORECAST_V1.chargesPerPeak);
 

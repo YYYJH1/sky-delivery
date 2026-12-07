@@ -51,6 +51,8 @@ export function tipTarget(id: string): TipTarget | null {
       return { kind: 'part', part: 'schedule' };
     case 'buildPad':
       return { kind: 'part', part: 'pad-forecast' };
+    case 'transferStation':
+      return { kind: 'part', part: 'transfer-build-mode' };
     case 'business':
       return { kind: 'part', part: 'business' };
     case 'procurement':

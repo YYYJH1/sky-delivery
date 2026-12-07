@@ -49,12 +49,22 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'buildLandingPad',
   'extendStation',
   'buyDrone',
+  'buyCargoDrone',
   'buyBay',
   'upgradeGate',
   'buyDoubleBox',
   'buyTripleBox',
+  'buyAirPickup',
+  'setAirPickup', // 空中接单的开关属于购买的一部分，对照里只有策略卡不同，所以开关也做给副本
   'buyNearestLanding',
   'setNearestLanding', // 就近降落的开关属于购买的一部分，对照里只有策略卡不同，所以开关也做给副本
+  'buildGroundStation', // 地面站和车属于运力，派单方式的切换属于购买的一部分，对照里只有策略卡不同，所以都做给副本
+  'buyVehicle',
+  'setGroundDispatchMode',
+  'refundVehicle',
+  'refundGroundStation',
+  'buildTransferStation', // 中转站属于运力，对照里只有策略卡不同，所以建站和退回也做给副本
+  'refundTransferStation',
   'openDistrict',
   'refundDrone',
   'refundBay',
@@ -83,6 +93,7 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'startOperatingWeek',
   'setWeekSupport',
   'setWeekMealPlan',
+  'chooseDailyReward', // 日结二选一的选择改变运力，对照里两边一样
 ]);
 
 /** 这条命令要不要做给副本。 */

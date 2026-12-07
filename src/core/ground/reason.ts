@@ -1,4 +1,5 @@
 // 订单原因：说明一张订单现在为什么这样处理，给界面写订单详情用。
+import { currentRestriction, hasFlightRestriction } from '../airspace.ts';
 import { DroneState, OrderStatus, RANGE } from '../constants.ts';
 import { predictRestrictedRoute, stopsForOrder } from '../dispatch/restricted-route.ts';
 import { insideFlightRestriction } from '../flight-path.ts';
@@ -12,7 +13,7 @@ import type { OrderReason } from './types.ts';
  * 不管怎么排都有一段落在限飞期间。按派单用的同一套预计来判断，不看现在有没有空闲的飞机。
  */
 function blockedByRestriction(state: SimState, order: Order): boolean {
-  const restriction = state.config.flightRestriction;
+  const restriction = currentRestriction(state);
   const home = state.stations[order.home];
   if (restriction === undefined || home === undefined || state.step >= restriction.end) return false;
   const shop = state.world.merchants[order.merchant];
@@ -28,7 +29,7 @@ function blockedByRestriction(state: SimState, order: Order): boolean {
 
 /** 这架飞机正朝一个中途的航点飞：离开限飞区，或者绕着它飞，不是直接飞向当前的目标。 */
 function isDetouring(state: SimState, drone: Drone): boolean {
-  if (drone.state !== DroneState.Fly || state.config.flightRestriction === undefined) return false;
+  if (drone.state !== DroneState.Fly || !hasFlightRestriction(state)) return false;
   const target = finalFlightTarget(state, drone);
   return target !== undefined && (drone.tx !== target.x || drone.ty !== target.y);
 }

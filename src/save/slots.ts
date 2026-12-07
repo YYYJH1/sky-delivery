@@ -11,6 +11,8 @@
 //
 // 读档：先读主存档，不通过就依次试备份一到三。校验不通过的存档不删除、不覆盖，
 // 另存一份带时间的副本，并在返回结果里说明原因，界面据此提示玩家。
+// 版本比这个游戏认识的新的存档不算损坏，是更新的版本写的：不往下试备份（备份是更早的进度，用它开局，之后的保存会顶掉新版本写的主存档），
+// 也不另存副本，返回 newer-version，调用方不能往这一档写入。
 //
 // 同一个存储上的保存和读档排队执行，不会互相穿插。
 //
@@ -264,6 +266,7 @@ export type LoadStatus =
   | 'restored' // 主存档没读到，用了备份
   | 'empty' // 一份存档都没有，该开新档
   | 'corrupt' // 有存档，但每一份都没通过校验
+  | 'newer-version' // 有存档，是更新的版本写的，这个游戏读不了：没有读，也没有动，不能往这一档写入
   | 'unavailable'; // 存储用不了
 
 export interface LoadedMeta {
@@ -289,7 +292,7 @@ export interface LoadOutcome {
   source: SlotName | null;
   /** 排在读到的那份前面、没有读到的各份：内容缺失，或校验不通过和原因。没有读到任何一份时是全部四份。 */
   failures: SlotFailure[];
-  /** 有存档的内容校验不通过。界面据此提示玩家：存档损坏，已经用备份恢复，或已经无法恢复。 */
+  /** 有存档的内容校验不通过。界面据此提示玩家：存档损坏，已经用备份恢复，或已经无法恢复。版本更新的存档不算损坏。 */
   damaged: boolean;
   /** 因此另存的带时间的副本。 */
   quarantined: QuarantineEntry[];
@@ -303,7 +306,7 @@ async function readSlots(store: KeyValueStore, nowMs: number, options: SlotOptio
   const failures: SlotFailure[] = [];
   const quarantined: QuarantineEntry[] = [];
   const warnings: SaveWarning[] = [];
-  const damaged = (): boolean => failures.some((failed) => failed.kind === 'invalid');
+  const damaged = (): boolean => failures.some((failed) => failed.kind === 'invalid' && failed.reason.code !== 'newer-version');
   let sawContent = false;
   try {
     for (const slot of SLOTS) {
@@ -334,6 +337,10 @@ async function readSlots(store: KeyValueStore, nowMs: number, options: SlotOptio
         };
       }
       failures.push({ slot, kind: 'invalid', reason: parsed.reason });
+      // 更新的版本写的存档原样留在原处，不另存副本：它不会被动，副本每次都占一份空间
+      if (parsed.reason.code === 'newer-version') {
+        return { status: 'newer-version', state: null, save: null, source: null, failures, damaged: damaged(), quarantined, warnings };
+      }
       try {
         quarantined.push(await keepCopy(store, namespace, slot, text, parsed.reason, nowMs));
       } catch {

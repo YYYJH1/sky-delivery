@@ -6,6 +6,7 @@ import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR } from '../content/strings.zh.ts';
 import { context2d, fillWith, makeCanvas, polyline, rect, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
+import { drawClotheslineDecoration, drawDovecoteDecoration, drawWindsockDecoration } from './draw/decorations.ts';
 import {
   TICKET_BOX,
   drawAwning,
@@ -24,7 +25,10 @@ import {
   drawTicket,
 } from './draw/objects.ts';
 import type { StationArt } from './draw/objects.ts';
-import { drawGroundDrop, drawGroundStation, drawVehicle } from './draw/ground.ts';
+import { CARGO_TEXTURE } from './cargo-shape.ts';
+import { drawCargoDrone, drawCargoDroneShadow } from './draw/cargo.ts';
+import { drawGroundDrop, drawGroundSelection, drawGroundStation, drawVehicle } from './draw/ground.ts';
+import { CHARGE_MARK_TEXTURE, drawChargeMark, drawTransferGhost, drawTransferPlatform, drawTransferSelection, platformTexture, selectionTexture } from './draw/transfer.ts';
 import { MAX_CARGO_BOXES } from './ground.ts';
 import { GATE_MAX_LEVEL, gateExtent } from './layout.ts';
 import { mapStationColor, withAlpha } from './look.ts';
@@ -198,6 +202,16 @@ export class Atlas {
       ctx.fillStyle = theme.pal.ink;
       ctx.fill();
     }));
+    // 日结二选一借来的无人机挂在机身旁边的小牌，一块纸牌，写「借用」
+    key('loanTag', packer.add(36, 18, 18, 9, (ctx) => {
+      ctx.fillStyle = theme.plate;
+      ctx.fillRect(2 - 18, 2 - 9, 32, 14);
+      ctx.fillStyle = theme.plateInk;
+      ctx.font = `12px ${fonts.hand}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(STR.dayEnd.loanTag, 0, -1);
+    }));
     key('dest:0', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, false)));
     key('dest:1', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, true)));
     // 地面配送车：站点颜色 × 车顶的货箱数。地面站和广场内收货点的小标记
@@ -208,6 +222,9 @@ export class Atlas {
     }
     key('groundStation', packer.add(22, 22, 11, 11, (ctx) => drawGroundStation(ctx, theme)));
     key('groundDrop', packer.add(26, 26, 13, 13, (ctx) => drawGroundDrop(ctx, theme)));
+    key('groundSelect', packer.add(34, 34, 17, 17, (ctx) => drawGroundSelection(ctx, theme)));
+    // 中转站上正在补电的飞机旁边的闪电
+    key('chargeMark', packer.add(CHARGE_MARK_TEXTURE.w, CHARGE_MARK_TEXTURE.h, CHARGE_MARK_TEXTURE.ox, CHARGE_MARK_TEXTURE.oy, (ctx) => drawChargeMark(ctx, theme)));
     key('cancel', packer.add(14, 14, 7, 7, (ctx) => drawCancelMark(ctx, theme)));
     key('ontime', packer.add(18, 18, 9, 9, (ctx) => drawOnTimeMark(ctx, theme)));
     key('late', packer.add(18, 18, 9, 9, (ctx) => drawLateMark(ctx, theme)));
@@ -367,6 +384,18 @@ export class DynamicTextures {
           drawFlagDecoration(ctx, this.theme, x, y);
           return;
         }
+        if (k.decoration === 'windsock') {
+          drawWindsockDecoration(ctx, this.theme, x, y);
+          return;
+        }
+        if (k.decoration === 'dovecote') {
+          drawDovecoteDecoration(ctx, this.theme, x, y);
+          return;
+        }
+        if (k.decoration === 'clothesline') {
+          drawClotheslineDecoration(ctx, this.theme, x, y);
+          return;
+        }
         ctx.fillStyle = pal.ink;
         ctx.fillRect(x, y, 24, 8);
         if (k.decoration === 'plants') {
@@ -382,6 +411,58 @@ export class DynamicTextures {
           for (const offset of [4, 10, 16]) ctx.fillRect(x + offset, y + 1, 3, 6);
         }
       }, this.mipmaps);
+    });
+  }
+
+  /**
+   * 货运机：比普通无人机大一号，机身下有长货箱。普通无人机的纹理都在启动时画好排进图集，货运机只在山城里有，
+   * 所以放在这里，用到哪一张才画哪一张。color 是站点颜色的序号，load 是装着货的格数（0 到 3），frame 是旋翼的相位，
+   * casing 为假是停在停机位上的样子（没有衬边），low 是电量低。原点在机身中心。
+   */
+  cargoDrone(color: number, load: number, frame: number, casing: boolean, low: boolean): Texture {
+    const c = ((color % MAP_STATION_COLOR_NAMES.length) + MAP_STATION_COLOR_NAMES.length) % MAP_STATION_COLOR_NAMES.length;
+    const cells = Math.max(0, Math.min(3, Math.round(load)));
+    const f = casing ? ((frame % SPIN_FRAMES) + SPIN_FRAMES) % SPIN_FRAMES : 0;
+    return this.cached(`cargo:${c}:${cells}:${f}:${casing ? 1 : 0}:${low ? 1 : 0}`, () => standalone(
+      CARGO_TEXTURE.w, CARGO_TEXTURE.h, CARGO_TEXTURE.ox, CARGO_TEXTURE.oy,
+      (ctx) => drawCargoDrone(ctx, this.theme, { color: mapStationColor(this.theme.pal, c), load: cells, spin: (f * 180) / SPIN_FRAMES, casing, lowBattery: low }),
+      this.mipmaps,
+    ));
+  }
+
+  /** 货运机的影子：与货运机同轮廓的色块，原点在机身中心。 */
+  cargoShadow(): Texture {
+    return this.cached('cargo:shadow', () => standalone(
+      CARGO_TEXTURE.w, CARGO_TEXTURE.h, CARGO_TEXTURE.ox, CARGO_TEXTURE.oy, (ctx) => drawCargoDroneShadow(ctx, this.theme), this.mipmaps,
+    ));
+  }
+
+  /**
+   * 中转站的小平台，原点在平台中心。slots 是充电位数，同样的充电位数只画一张。
+   */
+  transferPlatform(slots: number): Texture {
+    const n = Math.max(1, Math.round(slots));
+    return this.cached(`tp:${n}`, () => {
+      const box = platformTexture(n);
+      return standalone(box.w, box.h, box.ox, box.oy, (ctx) => drawTransferPlatform(ctx, this.theme, n), this.mipmaps);
+    });
+  }
+
+  /** 选址时候选位置上的虚影，鼠标在上面时换一张更实的。原点在平台中心。 */
+  transferGhost(slots: number, hovered: boolean): Texture {
+    const n = Math.max(1, Math.round(slots));
+    return this.cached(`tg:${n}:${hovered ? 1 : 0}`, () => {
+      const box = platformTexture(n);
+      return standalone(box.w, box.h, box.ox, box.oy, (ctx) => drawTransferGhost(ctx, this.theme, n, hovered), this.mipmaps);
+    });
+  }
+
+  /** 选中的中转站外面的圈。原点在平台中心。 */
+  transferSelection(slots: number): Texture {
+    const n = Math.max(1, Math.round(slots));
+    return this.cached(`ts:${n}`, () => {
+      const box = selectionTexture(n);
+      return standalone(box.w, box.h, box.ox, box.oy, (ctx) => drawTransferSelection(ctx, this.theme, n), this.mipmaps);
     });
   }
 

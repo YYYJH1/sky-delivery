@@ -33,7 +33,7 @@ export const RIVER_HALF_WIDTH = 58;
 const BANK = 20;
 
 export type RoofSizeName = 'small' | 'medium' | 'large';
-export type HomeKind = 'residence' | 'office' | 'dorm';
+export type HomeKind = 'residence' | 'office' | 'dorm' | 'inn' | 'hospital';
 
 export interface CitySpec {
   readonly seed: number;
@@ -48,6 +48,10 @@ export interface CitySpec {
   readonly roofs: readonly { readonly x: number; readonly y: number; readonly district: number; readonly size: RoofSizeName }[];
   /** 写字楼里有一栋楼顶画停机坪标记：取离这一点最近的大写字楼。不给就不画。 */
   readonly helipadNear?: Vec;
+  /** 各片区名的字数，下标是片区序号。不给时第一个片区按两个字、其余按四个字留位置。 */
+  readonly labelChars?: readonly number[];
+  /** 片区里没有能放片区名的横街时，在片区里找一块不压住店名的空处放。不给就不放。 */
+  readonly labelAnywhere?: boolean;
 }
 
 /** 候选屋顶的大小：小、中、大，对应停机位上限 6、9、12。 */
@@ -61,6 +65,8 @@ const HOME_SIZES: Readonly<Record<HomeKind, readonly [number, number]>> = {
   residence: [46, 40],
   office: [96, 76],
   dorm: [112, 28],
+  inn: [58, 46],
+  hospital: [92, 70],
 };
 const DISTRICT_STYLES: readonly Style[] = ['old', 'office', 'campus'];
 /** 店门面的深度：雨棚 7，票杆在 13，小票挂到 36 左右。 */
@@ -1044,7 +1050,7 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
   const out: Label[] = [];
   spec.districts.forEach((d, index) => {
     if (!overlaps(d, spec.region)) return;
-    const chars = index === 0 ? 2 : 4;
+    const chars = spec.labelChars?.[index] ?? (index === 0 ? 2 : 4);
     const width = chars * LABEL_FONT + (chars - 1) * LABEL_SPACING + 12;
     const target = { x: d.x + d.w * 0.28, y: d.y + d.h * 0.2 };
     let best: Label | null = null;
@@ -1064,6 +1070,22 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
         if (score < bestScore) {
           bestScore = score;
           best = { district: index, x, y: s.c };
+        }
+      }
+    }
+    if (best === null && spec.labelAnywhere === true) {
+      // 没有合适的横街：整个片区里每隔 16 个单位试一个位置，同样不能有河，尽量不压住店名和门面
+      for (let y = d.y + 30; y <= d.y + d.h - 30; y += 16) {
+        for (let x = d.x + width / 2 + 14; x <= d.x + d.w - width / 2 - 14; x += 16) {
+          if (isWet(river, x - width / 2, y, 6) || isWet(river, x + width / 2, y, 6) || isWet(river, x, y, 6)) continue;
+          const box: Rect = { x: x - width / 2, y: y - 18, w: width, h: 36 };
+          let blocked = 0;
+          for (const o of obstacles) blocked += overlapArea(box, o);
+          const score = 0.6 * Math.abs(y - target.y) + 0.3 * Math.abs(x - target.x) + 4 * blocked;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { district: index, x, y };
+          }
         }
       }
     }

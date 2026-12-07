@@ -2,7 +2,7 @@
 import { GROUP_MEAL_LINE, GROUP_MEAL_TICK } from '../../content/business_v1.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
-import { mapForCity } from '../cities.ts';
+import { isOriginalCity, mapForCity } from '../cities.ts';
 import { dayOf, peakWindow } from '../systems/schedule.ts';
 import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../world.ts';
@@ -23,7 +23,7 @@ export function operatingWeekTargetMinOrders(district: number): number {
 }
 
 export function operatingWeekAvailable(state: SimState): boolean {
-  return state.config.city !== 'waterTown' && state.campaign?.ending != null;
+  return isOriginalCity(state.config.city) && state.campaign?.ending != null;
 }
 
 export function operatingWeekStartDay(state: SimState): number {
@@ -48,7 +48,7 @@ export function nextOperatingWeek(state: SimState): OperatingWeek {
 
 export function operatingWeekFocus(state: SimState, day: number): OperatingWeekFocus | null {
   const week = state.campaign?.operatingWeek;
-  if (week === undefined || state.config.city === 'waterTown') return null;
+  if (week === undefined || !isOriginalCity(state.config.city)) return null;
   const index = day - week.startDay;
   if (index < 0 || index >= OPERATING_WEEK_DAYS) return null;
   const districts: readonly number[] = week.districts ?? ORIGINAL_WEEK_DISTRICTS;
@@ -81,7 +81,7 @@ export function operatingWeekDonorDrones(state: SimState, station: number, distr
   if (site === undefined || state.stations[station]?.removed !== false || site.kind === 'landingPad') return [];
   const origin = mapForCity(state.config.city).roofs[site.roof]?.district;
   if (origin === undefined || origin === district) return [];
-  return state.drones.filter((drone) => drone.home === station && !drone.removed).map((drone) => drone.id);
+  return state.drones.filter((drone) => drone.home === station && !drone.removed && drone.loan === undefined).map((drone) => drone.id);
 }
 
 export function activeWeekSupport(state: SimState): OperatingWeekSupport | null {

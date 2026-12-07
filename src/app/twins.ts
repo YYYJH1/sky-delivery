@@ -17,7 +17,7 @@
 // 同时最多 MAX_TWINS 个，超过时丢掉最早的。跟踪被核心删掉（写满行数或过期）之后，对应的副本也丢掉。
 // 副本只读起降排队、每趟单数、回站飞行占比（取自小结记录里的各站一行、准时和超时的单数、机队时间构成），所以推进它用轻量的一步（核心的 stepLight），
 // 不算派单里「提前派出」的比较名单。这些指标与用 step 推进时逐位相同，副本里只有「提前派出」的记录不再更新。createTwins 的 light 选项设为 false 时改用 step。
-import { canTrackEffect, peakRecord, quoteCommand, recordTwin, replayOnCopy, step, stepLight } from '../core/index.ts';
+import { canTrackEffect, mirrorDailyReward, peakRecord, quoteCommand, recordTwin, replayOnCopy, step, stepLight } from '../core/index.ts';
 import type { Command, CommandType, EffectWatch, SimState } from '../core/index.ts';
 
 /** 同时存在的副本最多这么多个。 */
@@ -86,14 +86,26 @@ export function twinCommand(watch: Pick<EffectWatch, 'kind' | 'station'>, comman
     case 'bookDistrictActivity':
     case 'claimMilestoneReward':
     case 'prioritizeOrder':
+    case 'chooseDailyReward':
     case 'refundDrone':
+    case 'buildGroundStation':
+    case 'buyVehicle':
+    case 'setGroundDispatchMode':
+    case 'refundVehicle':
+    case 'refundGroundStation':
+    case 'buildTransferStation':
+    case 'refundTransferStation':
       return command;
     case 'buyTripleBox':
       return watch.kind === 'doubleBox' ? null : command;
+    case 'buyAirPickup':
+    case 'setAirPickup':
+      return command;
     case 'extendStation':
       return command;
     case 'setProcurementTarget':
     case 'buyDrone':
+    case 'buyCargoDrone':
     case 'buyBay':
     case 'refundBay':
     case 'refundStation':
@@ -182,7 +194,7 @@ export function createTwins(options: TwinsOptions = {}): TwinSet {
   /** 把命令做给一个副本，返回这个副本还能不能用。 */
   function forward(twin: Twin, main: SimState, command: Command): boolean {
     const mine = twinCommand(twin.watch, command);
-    if (mine === null && command.type === 'buyDrone') omitPadDrone(twin, main);
+    if (mine === null && (command.type === 'buyDrone' || command.type === 'buyCargoDrone')) omitPadDrone(twin, main);
     if (command.type === 'refundDrone' && twin.omittedDrones.has(command.drone)) return true;
     if (mine === null || replayOnCopy(twin.state, main, mine)) return true;
     // 点击订单插队：这张订单在副本里可能已经派出，失败了不算副本和主状态对不上
@@ -214,7 +226,10 @@ export function createTwins(options: TwinsOptions = {}): TwinSet {
 
     afterStep(main: SimState, peaksBefore: number): void {
       prune(main);
-      for (const twin of twins) advance(twin.state);
+      for (const twin of twins) {
+        advance(twin.state);
+        mirrorDailyReward(twin.state, main); // 副本日结时出的卡可能和主状态不同，改成相同，对照只差这一笔购买
+      }
       const peaks = main.campaign?.peaks ?? [];
       for (let i = peaksBefore; i < peaks.length; i++) {
         const record = peaks[i];

@@ -192,7 +192,7 @@ export function padDrones(state: SimState, total: number): number {
   let added = 0;
   while (state.drones.filter((d) => !d.removed).length < total) {
     const station = live[state.drones.length % live.length] as (typeof live)[number];
-    state.drones.push({
+    const drone = {
       ...template,
       id: state.drones.length,
       x: station.x,
@@ -210,7 +210,11 @@ export function padDrones(state: SimState, total: number): number {
       tEnd: 0,
       stranded: false,
       removed: false,
-    });
+    };
+    drone.reserve = undefined; // 模板飞机手上的降落预约不带给补的飞机
+    drone.transfer = undefined;
+    drone.farTrip = undefined;
+    state.drones.push(drone);
     campaign.drones.push({ day: -1, paid: 0 });
     station.occupied += 1;
     added += 1;

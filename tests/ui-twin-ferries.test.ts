@@ -176,10 +176,10 @@ describe('双渡口的开放条件', () => {
 
   it('网址和 game.ts：按「渡口下午场」有没有成绩创建这一关，不进六关的顺序，也没有下一关，地图册里点开不看原城是否完成', () => {
     const game = code('game.ts');
-    expect(game).toContain('challengeId === TWIN_FERRIES_ID && twinFerriesUnlocked(records) ? createTwinFerriesChallenge()');
+    expect(game).toContain('challengeId === TWIN_FERRIES_ID && twinFerriesUnlocked(records) ? createTwinFerriesChallenge({ orders: requestedOrders })');
     expect(game).toContain('stage.id === FIRST_SHIFT_ID || stage.id === TWIN_FERRIES_ID');
-    expect(game).toContain('const reachable = id === FIRST_SHIFT_ID || id === TWIN_FERRIES_ID || id === PLAZA_GROUND_ID || challengeAvailable.peek();');
-    expect(code('components.tsx')).toContain("challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === challengeIds.at(-1) ? undefined");
+    expect(game).toContain('const reachable = id === FIRST_SHIFT_ID || id === TWIN_FERRIES_ID || id === PLAZA_GROUND_ID || id === VALLEY_NIGHT_ID || challengeAvailable.peek();');
+    expect(code('components.tsx')).toContain("challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night' || challenge.id === challengeIds.at(-1) ? undefined");
   });
 });
 
@@ -210,7 +210,7 @@ describe('地图册里的双渡口', () => {
     expect(grid).toBeGreaterThan(picker.indexOf('sequence.map('));
     expect(picker.slice(grid, grid + 120)).toContain('<StageCard entry={twinFerries} />');
     expect(picker).toContain('shopIds?.map((shop) => MAPS[city].shops[shop]!)');
-    expect(picker).toContain('const { firstShift, sequence, twinFerries, plazaGround } = stageEntries(');
+    expect(picker).toContain('const { firstShift, sequence, twinFerries, plazaGround, valleyNight } = stageEntries(');
   });
 
   it('最佳成绩显示在自己的卡上，写法和别的关一样：最佳一班两项的准时率', () => {
@@ -503,7 +503,7 @@ describe('开班之后不能再改', () => {
     const components = code('components.tsx');
     expect(components).toContain("const buying = challenge === null || challenge.phase === 'setup';");
     expect(components).toContain("const twinBuild = challenge?.id === 'twin-ferries' && buying && d.build.candidates.length > 0;");
-    expect(components).toContain("const buyShown = d.tagsShown && (challenge === null || (challenge.id !== 'meal-rush' && challenge.id !== 'plaza-ground' && challenge.phase === 'setup'));");
+    expect(components).toContain("const buyShown = d.tagsShown && (challenge === null || (challenge.id !== 'meal-rush' && challenge.id !== 'plaza-ground' && challenge.id !== 'valley-night' && challenge.phase === 'setup'));");
   });
 });
 
@@ -616,7 +616,7 @@ describe('成绩记录', () => {
 
   it('双渡口在记成绩的列表里，排在六关后面：班次记录和首通奖励按列表通用地取', () => {
     expect(TWIN_FERRIES_ID).toBe('twin-ferries');
-    expect(recordedShiftIds()).toEqual(['first-shift', ...challengeIds, 'twin-ferries', 'plaza-ground']);
+    expect(recordedShiftIds()).toEqual(['first-shift', ...challengeIds, 'twin-ferries', 'plaza-ground', 'valley-night']);
     expect(flagUnlocked(records({ 'twin-ferries': done }))).toBe(true);
     expect(STR.challenge.stages['twin-ferries'].title).toBe('双渡口');
     // 配送数据页的班次记录：关名，最佳成绩，进阶，第一次通过的日期

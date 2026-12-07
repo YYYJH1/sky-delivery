@@ -137,6 +137,21 @@ export interface DistrictLandmark {
   readonly rect: Rect;
 }
 
+/**
+ * 地形的一块，世界坐标。floor 是谷地的底色，step 是台地的一级台阶（level 从外到里是 1、2、3，越里越高）。
+ * outline 是闭合的轮廓，hachures 是陡坎的短线，每条是两个端点（x0, y0, x1, y1），从台阶的外沿朝低处伸。
+ * 每一块归一个片区，跟着这个片区的显示状态走。
+ */
+export interface TerrainPiece {
+  readonly district: number;
+  readonly kind: 'floor' | 'step';
+  readonly level: number;
+  readonly outline: readonly Vec[];
+  readonly hachures: readonly (readonly [number, number, number, number])[];
+  /** 轮廓的外接框，世界坐标。烘焙的范围要盖住它。 */
+  readonly bounds: Rect;
+}
+
 export interface City {
   readonly seed: number;
   readonly region: Rect;
@@ -153,6 +168,10 @@ export interface City {
   readonly stations: readonly StationRoof[];
   /** 街区内不参与配送的地标。 */
   readonly landmarks?: readonly DistrictLandmark[];
+  /** 地形：山城有，别的城市没有这一项。按绘制的先后排好，画在街区的下面。 */
+  readonly terrain?: readonly TerrainPiece[];
+  /** 街区底色的不透明度，有地形的城市小于 1，台阶和谷地的底色从街区下面透出来。没有这一项就是不透明的。 */
+  readonly blockAlpha?: number;
   /** 独立生成的新片区从各图形列表的这些下标开始，原片区的图形归属由原外框决定。 */
   readonly appendedDistricts?: readonly {
     readonly district: number;

@@ -6,9 +6,9 @@
 // 地图的画面状态跟着游戏内的时刻走：每帧按画面时刻算出这一刻是白天、傍晚、夜间，还是两种之间的渐变（render/daynight.ts），交给渲染器。
 // 下一种状态在要用之前就一层一层提前烘焙好，烘焙放在空闲的帧里：窗口大小在变和镜头在挪的时候不烘焙。
 // 网址里的 look= 是调试参数，给了就固定用那一种，不随时刻变。
-import { DAY_STEPS, activeBusinessEvent, mapForCity } from '../core/index.ts';
+import { DAY_STEPS, activeBusinessEvent, isOriginalCity, mapForCity } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import { SHOPS, districtName } from '../content/strings.zh.ts';
+import { districtName, shopsOf } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import type { Camera } from '../render/camera.ts';
 import type { City, StationRoof } from '../render/city-types.ts';
@@ -133,7 +133,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
   const t0 = performance.now();
   const map = mapForCity(opts.city);
   const layout = mapLayoutFor(map);
-  const city = generateMapCity(map, layout.region, opts.city === 'waterTown' ? undefined : HELIPAD_NEAR);
+  const city = generateMapCity(map, layout.region, isOriginalCity(opts.city) ? HELIPAD_NEAR : undefined);
   const t1 = performance.now();
   const director = new CameraDirector(opts.view, opts.modes, layout);
   let renderer: MapRenderer | null = null;
@@ -153,7 +153,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
         fonts: { serif: 'SkySerif', hand: 'SkyHand' },
         sansFont: 'SkySans',
         districtName: (d) => districtName(d as DistrictIndex, opts.city),
-        shopName: (shop) => SHOPS[shop]?.name ?? null,
+        shopName: (shop) => shopsOf(opts.city)[shop]?.name ?? null,
         roofOfStation: roofIndexOfStation,
         shopOpen: shopIsOpen,
         bayLimit: bayLimitOf,

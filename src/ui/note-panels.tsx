@@ -288,7 +288,8 @@ export function EndingNote({ d }: { d: UiData }) {
     creditsWasOpen.current = credits;
   }, [credits]);
   if (!endingOpen.value || d.ending === null || credits) return null;
-  const isOriginal = cityTravel.value.current === 'original';
+  const currentCity = cityTravel.value.current;
+  const isOriginal = currentCity === 'original';
   return (
     <div class="corner mc">
       <Sheet kind="strip" seed={22} class="block paper ending" part="ending" onClick={actions.clickEnding}>
@@ -318,6 +319,13 @@ export function EndingNote({ d }: { d: UiData }) {
             actions.switchCity('waterTown');
           }}>
             {STR.city.travelWater}
+          </button>
+        ) : currentCity === 'waterTown' ? (
+          <button type="button" class="business-action" data-part="ending-switch-city" onClick={(event) => {
+            event.stopPropagation();
+            actions.switchCity('mountain');
+          }}>
+            {STR.city.travelMountain}
           </button>
         ) : null}{' '}
         <button type="button" class="business-action" data-part="ending-credits" ref={creditsButton} onClick={(event) => {

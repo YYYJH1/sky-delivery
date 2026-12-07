@@ -3,6 +3,7 @@ import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
 import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
+import { MOUNTAIN_DISTRICT_RATES, MOUNTAIN_OPENING_ORDERS } from '../../content/mountain_rules_v1.ts';
 import { OPENING_ORDERS_V1 } from '../../content/opening_v1.ts';
 import { activeBusinessEvent } from '../business-conditions.ts';
 import {
@@ -19,8 +20,10 @@ import type { RngState } from '../rng.ts';
 import { curveSteps } from '../systems/curve.ts';
 import { addOrder, orderById, searchCumulative } from '../systems/orders.ts';
 import { peakAt, peakId } from '../systems/schedule.ts';
+import type { OpeningOrderV1 } from '../../content/table_types.ts';
 import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_OFFICE } from '../world.ts';
+import { weekendMultiplier } from './city-rules.ts';
 import { EAST_STATION_RATE } from './east-station.ts';
 import { currentOpeningMultiplier } from './opening.ts';
 import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
@@ -29,12 +32,24 @@ import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.
 const ORIGINAL_DISTRICT_RATES = [...DISTRICT_RATES_V1, SOUTH_MARKET_RATE, EAST_STATION_RATE];
 const DISTRICT_CURVES = ORIGINAL_DISTRICT_RATES.map((d) => curveSteps(d.curveSeconds, d.curveRate));
 const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARKET_RATE.curveRate);
+const MOUNTAIN_CURVES = MOUNTAIN_DISTRICT_RATES.map((d) => curveSteps(d.curveSeconds, d.curveRate));
+
+/** 这座城的开局订单：山城用自己的，原城和水乡共用 OPENING_ORDERS_V1。 */
+export function openingOrdersOf(city?: CityId): readonly OpeningOrderV1[] {
+  return city === 'mountain' ? MOUNTAIN_OPENING_ORDERS : OPENING_ORDERS_V1;
+}
 
 /**
  * 一个片区在某一步的来单率（每步的期望来单数）：基础来单率 / 60 × 曲线 × 星级倍数 × 开业期倍数 × 每步秒数。
- * 开业期倍数见 opening.ts，不在开业期里是 1，缺省也是 1。
+ * 开业期倍数见 opening.ts，不在开业期里是 1，缺省也是 1。山城再乘周末倍数，day 是游戏日（从 0 数起），不给时按平日算。
  */
-export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId): number {
+export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId, day?: number): number {
+  if (city === 'mountain') {
+    const multiplier = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1] as number;
+    const curve = MOUNTAIN_CURVES[district]?.[tickOfDay] as number;
+    const weekend = day === undefined ? 1 : weekendMultiplier(city, district, day);
+    return (((MOUNTAIN_DISTRICT_RATES[district] as { baseRate: number }).baseRate / 60) * curve * multiplier * opening * weekend) * DT;
+  }
   const market = city === 'waterTown' && district === DISTRICT_OFFICE;
   const rate = (market ? WATER_MARKET_RATE : ORIGINAL_DISTRICT_RATES[district]!).baseRate;
   const curve = (market ? WATER_MARKET_CURVE : DISTRICT_CURVES[district])?.[tickOfDay] as number;
@@ -45,7 +60,7 @@ export function districtLambda(district: number, tickOfDay: number, star: number
 /** 五张开局订单都已出现，并且都有了结果（送达或退单）。 */
 function openingResolved(state: SimState, campaign: CampaignState): boolean {
   const { orders } = campaign.opening;
-  if (orders.length < OPENING_ORDERS_V1.length) return false;
+  if (orders.length < openingOrdersOf(state.config.city).length) return false;
   return orders.every((id) => {
     if (id < state.orderBase) return true;
     const status = orderById(state, id)?.status;
@@ -94,8 +109,9 @@ export function campaignArrivals(state: SimState): void {
   while (campaign.income.length <= day) campaign.income.push(0);
 
   const opening = campaign.opening;
-  while (opening.orders.length < OPENING_ORDERS_V1.length && (OPENING_ORDERS_V1[opening.orders.length] as { step: number }).step <= step) {
-    const o = OPENING_ORDERS_V1[opening.orders.length] as (typeof OPENING_ORDERS_V1)[number];
+  const openingOrders = openingOrdersOf(config.city);
+  while (opening.orders.length < openingOrders.length && (openingOrders[opening.orders.length] as { step: number }).step <= step) {
+    const o = openingOrders[opening.orders.length] as OpeningOrderV1;
     const order = addOrder(state, { merchant: o.merchant, building: o.building, portion: o.portion, prepSteps: o.prepSteps });
     opening.orders.push(order.id);
   }
@@ -111,7 +127,7 @@ export function campaignArrivals(state: SimState): void {
   const boostedDistrict = focus !== null && peakAt(step) === peakId(focus.peak) ? focus.district : -1;
   campaign.districts.forEach((district, k) => {
     if (!district.open) return;
-    const demand = districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city);
+    const demand = districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city, day);
     const rng = k === DISTRICT_EAST_STATION ? (state.rng.eastStation ??= createEastStationRng(config.seed)) : state.rng.orders;
     const n = poisson(rng, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
     for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event, rng);

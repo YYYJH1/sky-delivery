@@ -13,7 +13,7 @@ import { Container, Sprite, Texture } from 'pixi.js';
 import { bakeStaticLayer } from './bake.ts';
 import type { Baked } from './bake.ts';
 import type { City } from './city-types.ts';
-import { DISTRICT_MARGIN, approachAlpha, assignDistricts, cityOfDistrict, modeAlpha, riverCity } from './districts.ts';
+import { DISTRICT_MARGIN, approachAlpha, assignDistricts, cityOfDistrict, modeAlpha, riverCity, terrainCity } from './districts.ts';
 import type { DistrictMode } from './districts.ts';
 import type { Board, Rect } from './geometry.ts';
 import { themeFor } from './look.ts';
@@ -159,7 +159,17 @@ export class StaticLayers {
     const margin = layout.margin ?? DISTRICT_MARGIN;
     const membership = assignDistricts(city, layout.districts, margin);
     const water = riverCity(city);
-    const defs: LayerDef[] = [
+    // 地形最先画：每个片区一层，随这个片区的显示状态淡入淡出，河和街区都压在它上面
+    const defs: LayerDef[] = [];
+    layout.districts.forEach((_, index) => {
+      const part = terrainCity(city, index);
+      let box: Rect | null = null;
+      for (const piece of part.terrain ?? []) box = unionRect(box, board.boundsOf(piece.bounds));
+      if (box === null) return;
+      const area = inflateRect(box, 6);
+      defs.push({ key: `t${String(index)}`, district: index, city: part, paper: false, grain: false, river: false, shared: false, area: () => area });
+    });
+    defs.push(
       {
         key: 'river',
         district: -1,
@@ -170,7 +180,7 @@ export class StaticLayers {
         shared: true,
         area: (visible) => inflateRect(visible, BASE_PAD),
       },
-    ];
+    );
     if (water.bridges.length > 0) {
       // 桥面是纸白的，桥边是线条，随状态换颜色，只盖桥那一小块
       let box: Rect | null = null;

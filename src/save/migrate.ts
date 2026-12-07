@@ -266,6 +266,26 @@ function migrateV7ToV8(data: SaveData): SaveData {
   return data;
 }
 
+/** 日结二选一刚开通时的值：还没有出过卡，没有选择，也没有借来的无人机。和 core/campaign/daily-reward.ts 的 enableDailyRewards 写下的一样。 */
+function initialDailyReward(): Record<string, unknown> {
+  return { day: -1, cards: [], choice: null, locked: true, lent: 0 };
+}
+
+/**
+ * 版本 8 到版本 9。版本 9 的可选字段见 format.ts 的版本 9 说明。这些字段缺省都是没有这项内容，所以迁移不补它们，已有的值一个不改。
+ * 只有一件事要做：给原城和水乡的经营档开通日结二选一。旧档里没有 campaign.dailyReward，不补的话旧档永远不出卡。
+ * 开通的写法与新开的经营档相同，出卡的条件也与新档一样：日结做完的那一天不早于内容表里的起始日，这一次日结就出卡。
+ * 读档时还没到起始日的旧档，要等到起始日那一天的日结才出第一次卡。读档时已经过了起始日的旧档，读档之后的第一次日结就出卡。
+ * 已经有 campaign.dailyReward 的存档（版本 8 的存档也可以带着它）原样保留。沙盒模式没有 campaign，不开通。
+ * 调度挑战的状态不存档，也不经过迁移，所以挑战里没有这项内容。
+ */
+function migrateV8ToV9(data: SaveData): SaveData {
+  const state = data.state;
+  const campaign = isRecord(state) ? state.campaign : undefined;
+  if (isRecord(campaign) && campaign.dailyReward === undefined) campaign.dailyReward = initialDailyReward();
+  return data;
+}
+
 /** 正式的迁移表。键是迁移前的版本号，表里的 [n] 把版本 n 迁到 n+1。 */
 export const MIGRATIONS: MigrationTable = {
   1: migrateV1ToV2,
@@ -275,6 +295,7 @@ export const MIGRATIONS: MigrationTable = {
   5: migrateV5ToV6,
   6: (data) => data,
   7: migrateV7ToV8,
+  8: migrateV8ToV9,
 };
 
 export type MigrateResult = { ok: true; data: SaveData } | { ok: false; message: string };

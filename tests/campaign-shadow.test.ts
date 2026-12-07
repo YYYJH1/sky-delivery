@@ -270,10 +270,11 @@ describe('副本的生命周期', () => {
 });
 
 describe('做给副本的命令', () => {
-  it('名单：建站、买飞机、加停机位、升级起降口、双层货箱、就近降落及其开关、开通片区、三种退回。换卡、点单插队、便签已读不在名单里', () => {
+  it('名单：建站、买飞机（普通无人机和货运机）、加停机位、升级起降口、双层货箱、就近降落及其开关、开通片区、三种退回。换卡、点单插队、便签已读不在名单里', () => {
     const forwarded: Command[] = [
       { type: 'buildStation', roof: 0 },
       { type: 'buyDrone', station: 0 },
+      { type: 'buyCargoDrone', station: 0 },
       { type: 'buyBay', station: 0 },
       { type: 'upgradeGate', station: 0 },
       { type: 'buyDoubleBox' },

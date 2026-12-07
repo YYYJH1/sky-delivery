@@ -2,7 +2,7 @@
 // 写之前和读之后都做同一套校验：字段表、深度扫描，读旧版本时先做迁移。
 // 模块里不读系统时钟，保存时间由调用方传入。
 // 写进存储的文本有两种写法：这里的 JSON 原文（版本 1 的存档都是这样存的），或者压缩之后的导出码写法，见 code.ts。
-import { CONTENT_VERSION, eastStationCanReveal, expandEastStation, expandSouthMarket, southMarketShown } from '../core/index.ts';
+import { CONTENT_VERSION, eastStationCanReveal, expandEastStation, expandSouthMarket, isOriginalCity, southMarketShown } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import { MIGRATIONS, addBusinessFields, addEquipmentFields, migrateSave } from './migrate.ts';
 import type { MigrationTable, SaveData } from './migrate.ts';
@@ -38,8 +38,34 @@ export const SAVE_FORMAT = 'sky-delivery-save';
  * 只有带车的状态才有它们，没有车的状态存出来的文本与原来逐字相同，旧存档读进来没有车、哈希不变，所以没有为它升版本、写迁移。
  * 版本 8：经营模式多了片区活动的记录 districtActivityLog（最近 7 场已结算的活动，只用于显示）。这一项可以没有，没有就是还没有记录，
  * 所以旧档读入时记录从空开始，迁移不改任何已有的值。
+ * 版本 9：几项内容各自多了可选字段或取值，缺省都是没有这项内容。版本 8 的游戏读不懂它们。字段表只认四种屋顶装饰，规则表里没有 income，
+ * 借来的无人机会被当成自己的无人机留下。所以升版本。版本 8 的游戏读到版本 9 的存档时，在版本检查处返回 newer-version，不去读存档的内容。
+ *   campaign.dailyReward：日结二选一。day 是这组卡管哪一天。cards 是出的卡，至多两张。choice 是挑的第几张，没挑为 null。
+ *     locked 表示午高峰已经开始，效果已经生效。lent 是借用无人机借来了几架。
+ *   campaign.handbook：站长手册。done 是每项目标第一次达成的游戏日，best 是每项目标至今最好的一次。键是目标编号，没达成的项没有键。
+ *   campaign.stations[].decoration：屋顶装饰多了风向袋 windsock、鸽笼 dovecote、晾衣绳 clothesline 三个取值。
+ *   equipment.airPickup：空中接单。有这一项就是买下了，值是开关现在开着还是关着。
+ *   drones[].loan：日结二选一借来的无人机。active 是借用中，retiring 是到了收回的时候。
+ *   drones[].tEnd：字段表从整数放宽成数字。交接加速把起飞、降落、取餐和送达的用时乘 0.65，结束时刻不一定是整数。
+ *   调度策略多了一个编号 income（收入优先）。它出现在 rules.select、campaign.ruleSets、campaign.dispatcher 和高峰小结的 select 里。
+ *     这些字段按字符串检查，字段表不用改。
+ *   config.dailyRestriction：每天定时的限飞（山城的夜市）。区域和天内的起止步。没有这一项就是没有每天的限飞。
+ *   config.rangeFactor、config.cargo 和 drones[].kind：城市续航系数（满电航程是基础电池的几倍，缺省是 1）、货运机开放、机型（货运机是 cargo，
+ *     普通无人机没有这一项）。三项都没有就是没有这项内容，满电航程取基础电池，停机位一架占一个。
+ *   drones[].reserve 和 config.reserveLanding：就近降落开着时，手上有任务的飞机派单时预约的降落站的编号。没有预约的飞机没有 reserve，读入时补成没有预约。
+ *     reserveLanding 设为 false 是不预约，没有这一项就是预约。
+ *   ground.rules、ground.stations[].built 和 removed、ground.vehicles[].bought 和 removed：经营模式的地面站和车。
+ *     rules 是城市地图表给的建站和买车规则，built、bought 是建成和买下的那一天（当天退回按原价），removed 表示已经退回。
+ *     版本 7 加的 ground 只在挑战里有，经营模式从版本 9 起才有。
+ *   transfer 和 drones[].transfer：中转站。transfer.stations 是已建的中转站（位置、充电位数、在旁边排队的飞机编号 queue，经营模式里还有建在哪个候选位置 spot、
+ *     建成的那一天和实付的钱 built，退回的 removed，哪一天接到过几次补电 visits），transfer.rules 是城市地图表给的建站规则（候选位置、价格、充电位数、站数上限）。
+ *     drones[].transfer 是正飞往、在旁边排队或正在补电的那座中转站的编号，飞机的状态多了 9（在中转站旁边排队）和 10（在中转站补电）。
+ *     这些字段都可以没有，没有就是没有中转站，飞机的状态也只会是原来的 0 到 8。
+ * 挑战换过订单的成绩不在存档里。它们存在存储里的 challenge.{关卡}.v{关卡版本}.orders，读出来时各自校验，不属于存档格式，也不随存档迁移。
+ * 迁移只做一件事：读入版本 8 及以前的经营档时开通日结二选一，把 campaign.dailyReward 补成还没有出过卡的初始值。出卡的条件与新档一样：日结做完的那一天不早于内容表里的起始日，这一次日结就出卡。
+ * 沙盒模式没有 campaign，不开通。已经有这一项的存档原样保留，其余的字段一个不补。
  */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 /**
  * 内容版本号，取自内容表的 src/content/version.ts。内容表（地图、价格、星级线等）改到会影响已有存档时，
@@ -193,7 +219,7 @@ export function parseSaveData(data: unknown, options: FormatOptions = {}): Parse
   }
   const contentVersion = work.contentVersion as number;
   let state = work.state as SimState;
-  if (options.stateCheck === undefined && state.config.city !== 'waterTown') {
+  if (options.stateCheck === undefined && isOriginalCity(state.config.city)) {
     const needsSouth = contentVersion < CONTENT_VERSION && state.campaign?.ending != null && !southMarketShown(state);
     const needsEast = eastStationCanReveal(state);
     if (needsSouth || needsEast) {
@@ -201,6 +227,12 @@ export function parseSaveData(data: unknown, options: FormatOptions = {}): Parse
       if (needsSouth) expandSouthMarket(state);
       if (needsEast) expandEastStation(state);
     }
+  }
+  // 没有降落预约的飞机在存档里省略 reserve，没有去中转站的飞机省略 transfer，读回来补上，让所有飞机的对象形状相同
+  for (const drone of state.drones) {
+    if (!('reserve' in drone)) drone.reserve = undefined;
+    if (!('transfer' in drone)) drone.transfer = undefined;
+    if (!('farTrip' in drone)) drone.farTrip = undefined;
   }
   return {
     ok: true,

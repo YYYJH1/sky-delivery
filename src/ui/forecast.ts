@@ -27,6 +27,10 @@ export type ForecastOption =
   /** 买过之后切换开关 */
   | { readonly kind: 'nearestOn' }
   | { readonly kind: 'nearestOff' }
+  /** 买下空中接单，以及买过之后切换开关 */
+  | { readonly kind: 'airPickupBuy' }
+  | { readonly kind: 'airPickupOn' }
+  | { readonly kind: 'airPickupOff' }
   | { readonly kind: 'flightSpeed' | 'quickHandover'; readonly level: number }
   /** 把一栏改成一张卡。分成午晚两套时 peak 是推演哪一套，没分成两套时为 null */
   | { readonly kind: 'card'; readonly column: RuleColumnKey; readonly rule: RuleId; readonly peak: PeakKey | null }
@@ -56,6 +60,12 @@ export function forecastCommand(option: ForecastOption): Command {
       return { type: 'setNearestLanding', on: true };
     case 'nearestOff':
       return { type: 'setNearestLanding', on: false };
+    case 'airPickupBuy':
+      return { type: 'buyAirPickup' };
+    case 'airPickupOn':
+      return { type: 'setAirPickup', on: true };
+    case 'airPickupOff':
+      return { type: 'setAirPickup', on: false };
     case 'flightSpeed':
       return { type: 'upgradeFlightSpeed', level: option.level };
     case 'quickHandover':
@@ -95,6 +105,12 @@ export function forecastOptionName(option: ForecastPlan, city?: CityId): string 
       return text.nearestOn;
     case 'nearestOff':
       return text.nearestOff;
+    case 'airPickupBuy':
+      return text.airPickupBuy;
+    case 'airPickupOn':
+      return text.airPickupOn;
+    case 'airPickupOff':
+      return text.airPickupOff;
     case 'flightSpeed':
     case 'quickHandover':
       return fmt(text[option.kind], { level: option.level });
@@ -111,7 +127,7 @@ export function forecastOptionName(option: ForecastPlan, city?: CityId): string 
 
 /**
  * 改装单里一个节点的推演选项：点这一行会执行命令的节点才能推演，也就是没买过并且已经开放的节点（资金不足也可以），
- * 以及买过之后的就近降落（推演切换开关）。已经买过、没开放、没选站点的节点不能推演，返回 null。
+ * 以及买过之后的就近降落和空中接单（推演切换开关）。已经买过、没开放、没选站点的节点不能推演，返回 null。
  * 起降口的两行用 key 区分升到几级，命令里的站编号是改装单当前选中的那座站。
  */
 export function upgradeForecast(item: UpgradeItem): ForecastOption | null {
@@ -129,6 +145,10 @@ export function upgradeForecast(item: UpgradeItem): ForecastOption | null {
       return { kind: 'nearestBuy' };
     case 'setNearestLanding':
       return { kind: command.on ? 'nearestOn' : 'nearestOff' };
+    case 'buyAirPickup':
+      return { kind: 'airPickupBuy' };
+    case 'setAirPickup':
+      return { kind: command.on ? 'airPickupOn' : 'airPickupOff' };
     case 'upgradeGate':
       return { kind: 'gate', station: command.station, level: item.key === 'gate3' ? 3 : 2 };
     case 'upgradeFlightSpeed':

@@ -1,10 +1,10 @@
 import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
-import { ECONOMY_V1 } from '../../content/economy_v1.ts';
 import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
 import { STEPS_PER_SECOND } from '../constants.ts';
 import { fleetOf } from '../systems/stations.ts';
 import type { ProcurementState, SimState } from '../types.ts';
 import { DISTRICT_CAMPUS } from '../world.ts';
+import { districtOpenPrice } from './city-rules.ts';
 import { quoteCommand } from './commands.ts';
 import type { Command } from './commands.ts';
 import { isUnlocked } from './unlocks.ts';
@@ -22,7 +22,7 @@ export function procurementAvailable(state: SimState): boolean {
 
 /** 大学城尚未开通时，可让采购员在它出现在地图后留出开通费。 */
 export function campusOpeningBudget(state: SimState): number | null {
-  return state.campaign?.districts[DISTRICT_CAMPUS]?.open === false ? ECONOMY_V1.districtOpenPrice[DISTRICT_CAMPUS] ?? null : null;
+  return state.campaign?.districts[DISTRICT_CAMPUS]?.open === false ? districtOpenPrice(state.config.city, DISTRICT_CAMPUS) : null;
 }
 
 /** 商务专员可招聘但未到岗时可保留招聘费。 */

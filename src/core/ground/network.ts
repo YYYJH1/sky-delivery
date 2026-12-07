@@ -180,14 +180,13 @@ export interface RoadPath {
   readonly length: number;
 }
 
-/**
- * 最短路（Dijkstra），只走允许这种通行方式的路段。没有路返回 null。
- * 每次从还没定下的节点里取距离最小的，距离相同取编号小的；一个节点的距离只有变得严格更短才改写前驱，
- * 所以等长的路取先找到的那一条，同一张路网上的结果是固定的。
- */
-export function shortestPath(network: RoadNetwork, from: number, to: number, mode: RoadMode = 'vehicle'): RoadPath | null {
+// 最短路的结果按路网对象缓存：路网创建之后不再改变，同一对节点同一种通行方式的最短路永远相同，
+// 地面车派单对每张订单、每辆车、每个插入位置都要问距离，不缓存时是派单耗时的大头。表按路网的内容算出，不进状态，读档和复制状态之后按新的路网对象重新建。
+const pathCaches = new WeakMap<RoadNetwork, Map<number, RoadPath | null>>();
+
+/** 最短路的算法本身（Dijkstra）。 */
+function computeShortestPath(network: RoadNetwork, from: number, to: number, mode: RoadMode): RoadPath | null {
   const n = network.nodes.length;
-  if (!isIndex(from) || !isIndex(to) || from >= n || to >= n) return null;
   const { links } = indexOf(network);
   const best = new Array<number>(n).fill(Infinity);
   const previous = new Array<number>(n).fill(-1);
@@ -217,7 +216,36 @@ export function shortestPath(network: RoadNetwork, from: number, to: number, mod
   return { nodes, length: best[to] as number };
 }
 
+/** 缓存里的最短路，不复制，调用方不得修改。节点编号不合法时为 null。 */
+function cachedShortestPath(network: RoadNetwork, from: number, to: number, mode: RoadMode): RoadPath | null {
+  const n = network.nodes.length;
+  if (!isIndex(from) || !isIndex(to) || from >= n || to >= n) return null;
+  const modeIndex = ROAD_MODES.indexOf(mode);
+  if (modeIndex < 0) return computeShortestPath(network, from, to, mode);
+  let cache = pathCaches.get(network);
+  if (cache === undefined) {
+    cache = new Map();
+    pathCaches.set(network, cache);
+  }
+  const key = (from * n + to) * ROAD_MODES.length + modeIndex;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const path = computeShortestPath(network, from, to, mode);
+  cache.set(key, path);
+  return path;
+}
+
+/**
+ * 最短路（Dijkstra），只走允许这种通行方式的路段。没有路返回 null。
+ * 每次从还没定下的节点里取距离最小的，距离相同取编号小的。一个节点的距离只有变得严格更短才改写前驱，
+ * 所以等长的路取先找到的那一条，同一张路网上的结果是固定的。返回的节点表是新数组，可以随意修改。
+ */
+export function shortestPath(network: RoadNetwork, from: number, to: number, mode: RoadMode = 'vehicle'): RoadPath | null {
+  const path = cachedShortestPath(network, from, to, mode);
+  return path === null ? null : { nodes: path.nodes.slice(), length: path.length };
+}
+
 /** 最短路的长度。没有路为 Infinity。 */
 export function roadDistance(network: RoadNetwork, from: number, to: number, mode: RoadMode = 'vehicle'): number {
-  return shortestPath(network, from, to, mode)?.length ?? Infinity;
+  return cachedShortestPath(network, from, to, mode)?.length ?? Infinity;
 }

@@ -5,10 +5,20 @@
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
 import { CAMPAIGN_RULES_V1 } from '../../content/rules_v1.ts';
 import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
+import { isOriginalCity } from '../cities.ts';
 import { stationCount } from '../systems/stations.ts';
 import type { RuleColumn, SimState, TipId, UnlockKey, Unlocks } from '../types.ts';
+import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { showRules } from './city-rules.ts';
+import { eastStationShown, southMarketShown } from './map.ts';
 import { splitRuleSets } from './rulesets.ts';
 import { pushTip } from './tips.ts';
+
+/**
+ * 一张策略卡锁着的原因：campaign.unlocks 里的开放项，或者从现有记录推出来的条件。
+ * 推出来的条件不进 campaign.unlocks，因为那一项是状态哈希的一部分，多一个键所有经营状态的哈希都会变。
+ */
+export type RuleLock = UnlockKey | 'firstBusiness';
 
 /** 全部开放项，按定义的顺序。哈希和打印都按这个顺序。 */
 export const UNLOCK_KEYS: readonly UnlockKey[] = [
@@ -55,6 +65,28 @@ export function lockedUnlocks(): Unlocks {
 /** 显示一个片区对应的开放项：写字楼区是 showOffice，大学城是 showCampus。老街开局就显示，没有对应项。 */
 export function showKeyOf(district: number): UnlockKey | null {
   return district === 1 ? 'showOffice' : district === 2 ? 'showCampus' : null;
+}
+
+/**
+ * 片区 district 现在显示出来了没有：地图上画出来，有开通价签。西坡之类开局就显示的片区总是显示。
+ * 原城的南岸街市和东站街区另有条件（southMarketShown、eastStationShown）。
+ * 其余片区靠 showKeyOf 的开放项判断。没有开放项的片区（山城的山顶景区）按显示条件判断：
+ * 条件里的片区开通了，并且到过条件里的星级（取日结记录里出现过的最高星，掉星之后仍然显示）。
+ */
+export function districtShown(state: SimState, district: number): boolean {
+  const campaign = state.campaign;
+  if (campaign === null || district === 0) return true;
+  if (isOriginalCity(state.config.city)) {
+    if (district === DISTRICT_SOUTH_MARKET) return southMarketShown(state);
+    if (district === DISTRICT_EAST_STATION) return eastStationShown(state);
+  }
+  const key = showKeyOf(district);
+  if (key !== null) return isUnlocked(state, key);
+  const rule = showRules(state.config.city).find((item) => item.district === district);
+  const from = rule === undefined ? undefined : campaign.districts[rule.after];
+  if (rule === undefined || from === undefined || !from.open) return false;
+  return from.star >= rule.star || campaign.days.some((day) =>
+    day.districts.some((line) => line.district === rule.after && Math.max(line.star, line.fromStar) >= rule.star));
 }
 
 /** 沙盒模式没有解锁这回事，一律当作开放。 */
@@ -104,16 +136,27 @@ export function refreshUnlocks(state: SimState): void {
 }
 
 /**
+ * 签下的业务已经有过第一天的正式配送：日结记录里有档位不为空的业务行（档位为空的是试单）。
+ * 日结记录只增不删，所以这个条件一旦成立就不会再变假，玩家之后结束合约、暂停或档位下调都不影响。
+ * 它只读现有记录，不往状态里加任何字段。
+ */
+export function businessStarted(state: SimState): boolean {
+  return state.campaign?.days.some((day) => day.business.some((row) => row.tier !== null)) ?? false;
+}
+
+/**
  * 一张策略卡现在是哪一项锁着的，没锁时为 null。界面按它写「未开放」的条件。经营模式的调度台里没有的卡不在这里管，见 ruleOffered。
  * 「调度策略」一栏没开放时整栏都锁着，包括「先到先送」。栏开放之后，「时限优先」随栏开放，
- * 「短程优先」和三张「{片区}优先」各自有自己的条件。「协同策略」和「合单策略」整栏一起开放。
+ * 「短程优先」、「收入优先」和三张「{片区}优先」各自有自己的条件。「协同策略」和「合单策略」整栏一起开放。
+ * 「收入优先」的条件是 businessStarted，不在 campaign.unlocks 里。
  */
-export function ruleLock(state: SimState, column: RuleColumn, id: string): UnlockKey | null {
+export function ruleLock(state: SimState, column: RuleColumn, id: string): RuleLock | null {
   if (state.campaign === null) return null;
   if (column === 'pool') return isUnlocked(state, 'poolColumn') ? null : 'poolColumn';
   if (column === 'zone') return isUnlocked(state, 'zoneColumn') ? null : 'zoneColumn';
   if (!isUnlocked(state, 'selectColumn')) return 'selectColumn';
   if (id === 'roundtrip') return isUnlocked(state, 'roundtrip') ? null : 'roundtrip';
+  if (id === 'income') return businessStarted(state) ? null : 'firstBusiness';
   if (id === 'prioOld' || id === 'prioOffice' || id === 'prioCampus') return isUnlocked(state, 'prioDistrict') ? null : 'prioDistrict';
   return null;
 }

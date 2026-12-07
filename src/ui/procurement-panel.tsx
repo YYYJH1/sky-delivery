@@ -46,7 +46,7 @@ export function ProcurementPanel({ view }: { view: ProcurementView | null }) {
               <button type="button" class="business-action" data-part="procurement-campus-reserve"
                 aria-pressed={campusReserve.enabled}
                 onClick={() => actions.runProcurement({ type: 'setProcurementCampusReserve', enabled: !campusReserve.enabled })}>
-                {campusReserve.enabled ? TEXT.campusReserveCancel : TEXT.campusReserve}
+                {campusReserve.enabled ? campusReserve.cancel : campusReserve.label}
               </button>
               <div class="procurement-help" data-part="procurement-campus-help">{campusReserve.text}</div>
             </div>

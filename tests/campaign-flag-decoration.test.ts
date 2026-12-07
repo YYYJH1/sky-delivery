@@ -153,6 +153,9 @@ describe('旧档读入之后的状态哈希和加信号旗之前相同', () => {
     const text = gunzipSync(readFileSync(join(resolve(HERE), 'fixtures', `${name}.json.gz`))).toString('utf8');
     const loaded = parseSave(text);
     if (!loaded.ok) throw new Error(loaded.reason.message);
+    // 读入时给经营档开通的日结二选一不在当年的哈希里：核对它是还没有出过卡的初始值，再拿掉
+    expect(campaignOf(loaded.state).dailyReward).toEqual({ day: -1, cards: [], choice: null, locked: true, lent: 0 });
+    delete campaignOf(loaded.state).dailyReward;
     expect(hashState(loaded.state)).toBe(expected);
     expect(campaignOf(loaded.state).stations.every((station) => station.decoration === undefined)).toBe(true);
   });

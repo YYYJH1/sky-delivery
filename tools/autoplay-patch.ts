@@ -3,7 +3,7 @@
 // 工作线程启动时读环境变量 AUTOPLAY_PATCH（JSON 文本）。本模块必须在核心之前加载：核心里有些东西在加载时由内容表算出
 // （例如各片区的订单量曲线），晚了补丁就不起作用。ES 模块按 import 的先后求值，所以 autoplay.ts 把它放在核心之前。
 //
-// 补丁的写法：{ 表名: { 键: 值 } }。表名是 economy、stars、unlocks、notes、districts、starMultiplier、opening、map。例如
+// 补丁的写法：{ 表名: { 键: 值 } }。表名是 economy、stars、unlocks、notes、districts、starMultiplier、opening、map、mountainDistricts、mountainOpenPrice、mountainPrices、mountainGround、mountainTransfer、mountainAirspace、mountainMap。例如
 //   { "economy": { "stationBase": [450, 1400, 3600] },
 //     "districts": { "0": { "baseRate": 11 } },
 //     "stars": { "rules": { "0": { "onTimeMin": 55 } }, "minSample": 8 },
@@ -12,6 +12,8 @@
 import { DISTRICT_RATES_V1, STAR_MULTIPLIER_V1 } from '../src/content/districts_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
+import { MOUNTAIN_DISTRICT_OPEN_PRICE, MOUNTAIN_DISTRICT_RATES, MOUNTAIN_PRICES } from '../src/content/mountain_rules_v1.ts';
+import { MOUNTAIN_GROUND_RULES, MOUNTAIN_MAP, MOUNTAIN_NIGHT_MARKET_AIRSPACE, MOUNTAIN_TRANSFER } from '../src/content/mountain_v1.ts';
 import { NOTES_V1 } from '../src/content/notes_v1.ts';
 import { OPENING_ORDERS_V1 } from '../src/content/opening_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
@@ -27,6 +29,17 @@ export const PATCH_TABLES: Readonly<Record<string, unknown>> = {
   starMultiplier: STAR_MULTIPLIER_V1,
   opening: OPENING_ORDERS_V1,
   map: MAP_V1,
+  // 山城的来单率（写法同 districts）和开通价格（写法同 economy 里的 districtOpenPrice）
+  mountainDistricts: MOUNTAIN_DISTRICT_RATES,
+  mountainOpenPrice: MOUNTAIN_DISTRICT_OPEN_PRICE,
+  // 山城的价格表、地面站和车的规则、中转站的规则
+  mountainPrices: MOUNTAIN_PRICES,
+  mountainGround: MOUNTAIN_GROUND_RULES,
+  mountainTransfer: MOUNTAIN_TRANSFER,
+  // 山城夜市限飞的区域和天内的时段
+  mountainAirspace: MOUNTAIN_NIGHT_MARKET_AIRSPACE,
+  // 山城的地图表（写法同 map），例如改屋顶的大小
+  mountainMap: MOUNTAIN_MAP,
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

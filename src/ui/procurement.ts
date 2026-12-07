@@ -18,7 +18,8 @@ export interface ProcurementView {
   readonly price: number;
   readonly canHire: boolean;
   readonly reserve: number;
-  readonly campusReserve: { readonly enabled: boolean; readonly text: string } | null;
+  /** 为第三个片区（原城和水乡的大学城，山城的东坡住宅）留开通费：开关的状态、说明和按钮上的字。 */
+  readonly campusReserve: { readonly enabled: boolean; readonly text: string; readonly label: string; readonly cancel: string } | null;
   readonly specialistReserve: string | null;
   readonly rows: readonly ProcurementRow[];
 }
@@ -42,6 +43,7 @@ export function procurementView(state: SimState): ProcurementView | null {
     }
   }
   const budget = procurement.hired ? campusOpeningBudget(state) : null;
+  const mountain = state.config.city === 'mountain';
   const specialist = procurement.hired && procurement.reserveSpecialist === true ? specialistHiringBudget(state) : null;
   return {
     hired: procurement.hired,
@@ -50,7 +52,11 @@ export function procurementView(state: SimState): ProcurementView | null {
     reserve: procurement.reserve,
     campusReserve: budget === null ? null : {
       enabled: procurement.reserveCampus === true,
-      text: fmt(isUnlocked(state, 'showCampus') ? STR.procurement.campusReserveAfter : STR.procurement.campusReserveBefore, { price: budget }),
+      text: fmt(isUnlocked(state, 'showCampus')
+        ? (mountain ? STR.procurement.eastReserveAfter : STR.procurement.campusReserveAfter)
+        : (mountain ? STR.procurement.eastReserveBefore : STR.procurement.campusReserveBefore), { price: budget }),
+      label: mountain ? STR.procurement.eastReserve : STR.procurement.campusReserve,
+      cancel: mountain ? STR.procurement.eastReserveCancel : STR.procurement.campusReserveCancel,
     },
     specialistReserve: specialist === null ? null : fmt(STR.procurement.specialistReserveHelp, { price: specialist }),
     rows,

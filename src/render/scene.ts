@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, VehicleState, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, businessSchedule, dayOf, districtActivityRecords, districtActivityWaves, eastStationShown, extensionRoof, isLandingPad, isUnlocked, mapForCity, orderById, orderPromiseSteps, showKeyOf, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, VehicleState, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, bayUnits, businessSchedule, dayOf, districtActivityRecords, districtActivityWaves, districtShown, extensionRoof, isLandingPad, isOriginalCity, isUnlocked, mapForCity, orderById, orderPromiseSteps, stationBayCap } from '../core/index.ts';
 import type { DistrictActivity, DistrictActivityDistrict, DistrictActivityRecord, Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -224,9 +224,94 @@ export function mealPackerSpots(front: ShopFront, ticketUnit: number, personScal
 export { AWNING_MAX };
 
 // ---- 停机位 ----
+/** 停机位排成一行一行：每行两个，奇数个时最后一行只有一个。每项是这一行里的停机位序号。 */
+export type SlotRows = readonly (readonly number[])[];
+
+/**
+ * 按各段的停机位个数排行。站点的屋顶和扩建的屋顶各是一段，每段自己两个一行，一行不跨段。
+ * 货运机占两个停机位，要整整一行。
+ */
+export function slotRows(sections: readonly number[]): SlotRows {
+  const rows: number[][] = [];
+  let offset = 0;
+  for (const n of sections) {
+    for (let i = 0; i + 1 < n; i += 2) rows.push([offset + i, offset + i + 1]);
+    if (n % 2 === 1) rows.push([offset + n - 1]);
+    offset += n;
+  }
+  return rows;
+}
+
+/** 一架占着停机位的飞机：编号和占几个停机位。 */
+export interface SlotOccupant {
+  readonly id: number;
+  readonly units: number;
+}
+
+/**
+ * 一座站里占着停机位的飞机各落在哪个位置：返回 飞机编号 到 第一个位置的表。before 是上一次的结果，位置还能用的不动。
+ * 普通无人机占一个位置，进来时取最小的空位。货运机占一整行（第一个位置和它后面相邻的一个），进来时取第一整行空着的，
+ * 没有整行空着时，从只停着一架普通无人机的一行里把它挪到别处的空位，腾出这一行。放不下的不给位置，画在站点中心。
+ * 没有货运机时，结果与每架占一个位置的排法完全相同。
+ */
+export function assignSlots(occupants: readonly SlotOccupant[], before: ReadonlyMap<number, number>, bays: number, rows: SlotRows): Map<number, number> {
+  const now = new Map<number, number>();
+  const used = new Set<number>();
+  const cargo = occupants.filter((o) => o.units >= 2);
+  const normal = occupants.filter((o) => o.units < 2);
+  const pairs = rows.filter((row) => row.length === 2);
+  const isPair = (first: number): boolean => pairs.some((row) => row[0] === first);
+  for (const o of cargo) {
+    const first = before.get(o.id);
+    if (first === undefined || !isPair(first) || used.has(first) || used.has(first + 1)) continue;
+    now.set(o.id, first);
+    used.add(first);
+    used.add(first + 1);
+  }
+  for (const o of normal) {
+    const slot = before.get(o.id);
+    if (slot !== undefined && slot < bays && !used.has(slot)) {
+      now.set(o.id, slot);
+      used.add(slot);
+    }
+  }
+  const normalIds = new Set(normal.map((o) => o.id));
+  for (const o of cargo) {
+    if (now.has(o.id)) continue;
+    let row = pairs.find((candidate) => !used.has(candidate[0] as number) && !used.has(candidate[1] as number));
+    if (row === undefined) {
+      for (const candidate of pairs) {
+        const taken = candidate.filter((slot) => used.has(slot));
+        const owner = taken.length === 1 ? [...now].find(([id, slot]) => slot === taken[0] && normalIds.has(id)) : undefined;
+        if (owner === undefined) continue;
+        let free = 0;
+        while (free < bays && (used.has(free) || candidate.includes(free))) free++;
+        if (free >= bays) continue;
+        now.set(owner[0], free);
+        used.delete(taken[0] as number);
+        used.add(free);
+        row = candidate;
+        break;
+      }
+    }
+    if (row === undefined) continue;
+    now.set(o.id, row[0] as number);
+    used.add(row[0] as number);
+    used.add(row[1] as number);
+  }
+  for (const o of normal) {
+    if (now.has(o.id)) continue;
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    now.set(o.id, slot);
+    used.add(slot);
+  }
+  return now;
+}
+
 /**
  * 每座站里每架占着停机位的飞机落在第几个位置。占着停机位的是停着、等起飞、起飞中、降落中的飞机（状态里 station 是这座站）。
- * 飞机进来时取最小的空位，出去时让出来，别的飞机的位置不动。
+ * 飞机进来时取空位，出去时让出来，别的飞机的位置不动。排法见 assignSlots。
  */
 export class SlotTracker {
   private readonly taken = new Map<number, Map<number, number>>();
@@ -235,8 +320,11 @@ export class SlotTracker {
     this.taken.clear();
   }
 
-  /** 按当前状态更新，返回 飞机编号 到 位置的表（只含占着停机位的飞机）。 */
-  update(state: SimState): Map<number, number> {
+  /**
+   * 按当前状态更新，返回 飞机编号 到 位置的表（只含占着停机位的飞机，货运机给的是占着的两个位置里的第一个）。
+   * sectionsOf 给出这座站每段屋顶的停机位个数，缺省整座站是一段。
+   */
+  update(state: SimState, sectionsOf?: (station: Station) => readonly number[]): Map<number, number> {
     const result = new Map<number, number>();
     for (const station of state.stations) {
       if (station.removed) {
@@ -244,23 +332,8 @@ export class SlotTracker {
         continue;
       }
       const before = this.taken.get(station.id) ?? new Map<number, number>();
-      const occupants = state.drones.filter((d) => !d.removed && d.station === station.id && occupiesBay(d)).map((d) => d.id);
-      const now = new Map<number, number>();
-      const used = new Set<number>();
-      for (const id of occupants) {
-        const slot = before.get(id);
-        if (slot !== undefined && slot < station.bays && !used.has(slot)) {
-          now.set(id, slot);
-          used.add(slot);
-        }
-      }
-      for (const id of occupants) {
-        if (now.has(id)) continue;
-        let slot = 0;
-        while (used.has(slot)) slot++;
-        now.set(id, slot);
-        used.add(slot);
-      }
+      const occupants = state.drones.filter((d) => !d.removed && d.station === station.id && occupiesBay(d)).map((d) => ({ id: d.id, units: bayUnits(d) }));
+      const now = assignSlots(occupants, before, station.bays, slotRows(sectionsOf?.(station) ?? [station.bays]));
       this.taken.set(station.id, now);
       for (const [id, slot] of now) result.set(id, slot);
     }
@@ -404,7 +477,7 @@ function eastGapStation(state: SimState): number | null {
 /** 支援期间站务员在出机站，平时在写字楼区最早建成且仍营业的普通站。 */
 export function stationAttendantStation(state: SimState): number | null {
   const campaign = state.campaign;
-  if (campaign === null || state.config.city === 'waterTown' || campaign.districts[1]?.open !== true) return null;
+  if (campaign === null || !isOriginalCity(state.config.city) || campaign.districts[1]?.open !== true) return null;
   const crew = activeDistrictActivityCrew(state);
   if (crew !== null) return crew.station;
   const gap = eastGapStation(state);
@@ -498,7 +571,7 @@ export interface EastTrainDay extends Pick<DistrictActivity, 'district' | 'mode'
  * 这个槽换成了明天的预约，今天这一场改取活动记录里的那一条。两处都没有时为 null。
  */
 export function eastTrainActivity(state: SimState): EastTrainDay | null {
-  if (state.config.city === 'waterTown') return null;
+  if (!isOriginalCity(state.config.city)) return null;
   const day = dayOf(state.step);
   const activity = state.campaign?.districtActivity;
   if (activity !== undefined && activity.day === day) {
@@ -836,12 +909,9 @@ export function destinations(state: SimState): Destination[] {
 /** 各片区现在的样子，下标是片区序号。沙盒模式没有解锁和开通，片区一律开通。 */
 export function districtModes(state: SimState): DistrictMode[] {
   const campaign = state.campaign;
-  return state.world.districts.map((district, index) => {
+  return state.world.districts.map((_, index) => {
     if (campaign === null) return 'open';
-    const key = showKeyOf(index);
-    const shown = district.id === 'southMarket' ? southMarketShown(state)
-      : district.id === 'eastStation' ? eastStationShown(state) : key === null || isUnlocked(state, key);
-    return modeOf({ shown, open: campaign.districts[index]?.open === true });
+    return modeOf({ shown: districtShown(state, index), open: campaign.districts[index]?.open === true });
   });
 }
 

@@ -181,6 +181,53 @@ describe('路网：最短路', () => {
   });
 });
 
+describe('路网：最短路的缓存', () => {
+  const spec: RoadNetworkSpec = {
+    nodes: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }, { x: 200, y: 40 }],
+    edges: [{ a: 0, b: 1 }, { a: 1, b: 2 }, { a: 2, b: 3 }, { a: 3, b: 0 }, { a: 1, b: 4, modes: ['foot'] }, { a: 2, b: 4 }],
+  };
+
+  it('同一对节点问两次，结果相同。换一个内容相同的新路网（没有缓存）结果也相同，所有节点对、两种通行方式都一样', () => {
+    const cached = createRoadNetwork(spec);
+    const fresh = createRoadNetwork(spec);
+    for (const mode of ['vehicle', 'foot'] as const) {
+      for (let from = 0; from < 5; from++) {
+        for (let to = 0; to < 5; to++) {
+          const first = shortestPath(cached, from, to, mode);
+          const second = shortestPath(cached, from, to, mode);
+          const other = shortestPath(fresh, from, to, mode);
+          expect(second).toEqual(first);
+          expect(other).toEqual(first);
+          expect(roadDistance(cached, from, to, mode)).toBe(first === null ? Infinity : first.length);
+          expect(roadDistance(fresh, from, to, mode)).toBe(roadDistance(cached, from, to, mode));
+        }
+      }
+    }
+  });
+
+  it('返回的节点表是新数组，改它不影响以后问到的结果', () => {
+    const network = createRoadNetwork(spec);
+    const path = shortestPath(network, 0, 2)!;
+    const copy = [...path.nodes];
+    path.nodes.reverse();
+    path.nodes.push(99);
+    expect(shortestPath(network, 0, 2)!.nodes).toEqual(copy);
+  });
+
+  it('车和行人的最短路分开缓存：先问车，再问行人，两者各是各的。不合法的节点编号不进缓存，也不报错', () => {
+    const network = createRoadNetwork(spec);
+    expect(shortestPath(network, 0, 4, 'vehicle')!.nodes).toEqual([0, 3, 2, 4]); // 经 1 号和经 3 号等长，取先找到的
+    expect(shortestPath(network, 0, 4, 'foot')).toBeNull(); // 通往 4 号节点的路段里只有 1 到 4 是行人走的，0 到 1 是车走的
+    expect(shortestPath(network, 1, 4, 'foot')!.nodes).toEqual([1, 4]);
+    expect(shortestPath(network, 0, 4, 'vehicle')!.nodes).toEqual([0, 3, 2, 4]); // 经 1 号和经 3 号等长，取先找到的
+    expect(shortestPath(network, 0, 9)).toBeNull();
+    expect(shortestPath(network, -1, 2)).toBeNull();
+    expect(shortestPath(network, 0.5, 2)).toBeNull();
+    expect(roadDistance(network, 0, 9)).toBe(Infinity);
+    expect(shortestPath(network, 0, 2)).not.toBeNull();
+  });
+});
+
 describe('车速', () => {
   it('每步走的路是无人机每步飞行距离的一半，是 5.5', () => {
     expect(GROUND_SPEED_RATIO).toBe(0.5);

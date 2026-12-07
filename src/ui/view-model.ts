@@ -5,7 +5,7 @@
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, fleetOf, isLandingPad, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -15,7 +15,13 @@ import type { BoardOffer, BoardView } from './board.ts';
 import { businessPanelView, endingBreakfastTrial } from './business.ts';
 import type { BusinessPanelView, BusinessView } from './business.ts';
 import { buyLines, stationRecent } from './card.ts';
+import { dailyAirspace } from './daily-airspace.ts';
+import type { DailyAirspaceView } from './daily-airspace.ts';
 import { dispatcherView } from './dispatcher.ts';
+import { groundView } from './ground.ts';
+import type { GroundView } from './ground.ts';
+import { transferView } from './transfer.ts';
+import type { TransferView } from './transfer.ts';
 import type { DispatcherView } from './dispatcher.ts';
 import type { BuyLine, StationRecent } from './card.ts';
 import { forecastInfo } from './forecast.ts';
@@ -32,7 +38,11 @@ import type { CandidateRoof } from './roofs.ts';
 import { WATER_MARKET_BAND, activePeak, busyCells, clockText, dayFraction, dayNumber } from './schedule.ts';
 import { serviceView } from './service.ts';
 import { reportView } from './report.ts';
+import { recentRoutePeaks } from './route-replay.ts';
+import type { RoutePeakEntry } from './route-replay.ts';
 import type { ReportView } from './report.ts';
+import { handbookShown, handbookView } from './handbook.ts';
+import type { HandbookView } from './handbook.ts';
 import { decorationView, neighborhoodView } from './neighborhood.ts';
 import type { DecorationView, NeighborhoodView } from './neighborhood.ts';
 import { operatingWeekView } from './operating-week.ts';
@@ -41,7 +51,7 @@ import { southFairView } from './south-fair.ts';
 import type { SouthFairView } from './south-fair.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
-import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
+import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
 import type { MechanicOffer, OpenDistrictTag, StationTags, TagState, UpgradeItem } from './tags.ts';
 import { latestDayEnd, latestSummary } from './tickets.ts';
 import type { DayEndView, SummaryView } from './tickets.ts';
@@ -50,9 +60,12 @@ import type { TipView } from './tips.ts';
 
 export { wholeMoney };
 
-/** 选中一座站时，小卡里「退回」按钮要做的事。 */
+/**
+ * 选中一座站时，小卡里「退回」按钮要做的事。what 是退的东西，小卡里那一行字按它分别写：
+ * 无人机、货运机、停机位，退整座站时是站点或起降点。
+ */
 export interface RefundOption {
-  readonly what: 'drone' | 'bay' | 'station';
+  readonly what: 'drone' | 'cargo' | 'bay' | 'station' | 'pad';
   readonly command: Command;
   /** 退回的钱，取自核心。 */
   readonly amount: number;
@@ -68,6 +81,8 @@ export interface StationCard {
   readonly bays: number;
   readonly bayLimit: number;
   readonly drones: number;
+  /** 其中货运机的架数。 */
+  readonly cargo: number;
   readonly gateLevel: number;
   readonly extensionSize?: RoofSize;
   readonly extensionCandidates?: readonly CandidateRoof[];
@@ -82,7 +97,7 @@ export interface StationCard {
   readonly gates: readonly [UpgradeItem, UpgradeItem];
   /** 最近一场高峰里这座站的一行，没有记录时只有一句话。 */
   readonly recent: StationRecent;
-  /** 本站可购买的三项：新增停机位、购买无人机、起降口的下一级。 */
+  /** 本站可购买的几项：新增停机位、购买无人机、购买货运机（山城才有）、起降口的下一级。 */
   readonly buy: readonly BuyLine[];
   readonly fleetExpansion?: { readonly price: number; readonly shortfall: number };
   readonly refund: RefundOption | null;
@@ -109,6 +124,12 @@ export interface UiData {
   readonly dayFraction: number;
   readonly peak: PeakKey | null;
   readonly marketBand: MarketBand | null;
+  /** 每天定时的限飞（山城的夜市限飞）今天的样子，日程纸条上标出时段，地图上提前画出限飞区。没有时为 null。 */
+  readonly dailyAirspace: DailyAirspaceView | null;
+  /** 山城谷地环路上的地面站：新建的价签和选址、每座地面站的小卡、派单方式。没有或者谷地还没开通时为 null。 */
+  readonly ground: GroundView | null;
+  /** 山城谷地四角的中转站：新建的价签和选址、每座中转站的小卡。没有或者谷地还没开通时为 null。 */
+  readonly transfer: TransferView | null;
   /** 高峰进行中各片区已有的结果和这一场的目标，不在高峰里为 null。 */
   readonly live: LiveView | null;
   /** 余额，向下取整：显示的数够买什么，就真的能买。 */
@@ -139,6 +160,8 @@ export interface UiData {
   readonly gatesWithoutStation: readonly [UpgradeItem, UpgradeItem];
   readonly doubleBox: UpgradeItem;
   readonly tripleBox?: UpgradeItem;
+  /** 空中接单：结局之后才有，能买，或者买下之后的开关。 */
+  readonly airPickup?: UpgradeItem;
   /** 就近降落：没开放，能买，或者买下之后的开关。 */
   readonly nearbyLanding: UpgradeItem;
   readonly fleetUpgrades: readonly UpgradeItem[];
@@ -172,6 +195,12 @@ export interface UiData {
   /** 最近一次日结，只在日结小票开着时才算。 */
   readonly dayEnd: DayEndView | null;
   readonly hasDayEnd: boolean;
+  /** 配送数据里列出的最近几场高峰：订单还在状态里、能回看航线的，新的在前。 */
+  readonly routePeaks: readonly RoutePeakEntry[];
+  /** 菜单里有「站长手册」：原城的经营档，第一次日结之后。 */
+  readonly handbookShown: boolean;
+  /** 站长手册的内容，只在手册开着时才算，别的时候为 null。 */
+  readonly handbook: HandbookView | null;
   /** 现在贴出来的便签。 */
   readonly tip: TipView | null;
   /** 到了结局时的文字。 */
@@ -190,27 +219,37 @@ export interface UiView {
   readonly boardOffer?: BoardOffer;
   readonly dayEndOpen: boolean;
   readonly reportOpen?: boolean;
+  /** 站长手册开着：要算它的内容。 */
+  readonly handbookOpen?: boolean;
   /** 挑战成绩里已经有通过的关：站点小卡上的信号旗选项放开。成绩不在经营档里，由页面启动时读到之后给。 */
   readonly flagUnlocked?: boolean;
 }
 
 export const DEFAULT_VIEW: UiView = { noteDistrict: 0, boardPeak: null, dayEndOpen: false };
 
-/** 今天买的东西可以退回时，给小卡的退回按钮。先退飞机，再退停机位，最后退站，也就是买的顺序倒过来。 */
+/** 小卡里退回一行的文字：当日{购买或新增或新建}的{退的东西}可退还 ¥{退回的钱}。 */
+export function refundLine(option: RefundOption): string {
+  return fmt(STR.system.refundAvailable[option.what], { refund: option.amount });
+}
+
+/**
+ * 今天买的东西可以退回时，给小卡的退回按钮。先退飞机，再退停机位，最后退站，也就是买的顺序倒过来。
+ * 退的是货运机时 what 写 cargo，退整座站时起降点写 pad，普通站点写 station。
+ */
 export function refundOption(state: SimState, station: number): RefundOption | null {
   for (let i = state.drones.length - 1; i >= 0; i--) {
     const drone = state.drones[i];
     if (drone === undefined || drone.removed || drone.home !== station) continue;
     const command: Command = { type: 'refundDrone', drone: drone.id };
     const quote = quoteCommand(state, command);
-    if (quote.ok) return { what: 'drone', command, amount: quote.price };
+    if (quote.ok) return { what: drone.kind === 'cargo' ? 'cargo' : 'drone', command, amount: quote.price };
   }
   const bay: Command = { type: 'refundBay', station };
   const bayQuote = quoteCommand(state, bay);
   if (bayQuote.ok) return { what: 'bay', command: bay, amount: bayQuote.price };
   const whole: Command = { type: 'refundStation', station };
   const wholeQuote = quoteCommand(state, whole);
-  if (wholeQuote.ok) return { what: 'station', command: whole, amount: wholeQuote.price };
+  if (wholeQuote.ok) return { what: isLandingPad(state, station) ? 'pad' : 'station', command: whole, amount: wholeQuote.price };
   return null;
 }
 
@@ -227,6 +266,13 @@ function takeoffAt(state: SimState, station: number): number {
     if (d.removed || d.station !== station) continue;
     if (d.state === DroneState.TakeoffQueue || (d.state === DroneState.Dock && d.route.length > 0)) n++;
   }
+  return n;
+}
+
+/** 归属这座站、没有退回的货运机架数，借来的不算。 */
+function cargoAt(state: SimState, station: number): number {
+  let n = 0;
+  for (const d of state.drones) if (!d.removed && d.home === station && d.loan === undefined && d.kind === 'cargo') n++;
   return n;
 }
 
@@ -252,6 +298,7 @@ function stationCard(state: SimState, id: number, flagUnlocked: boolean): Statio
     bays: station.bays,
     bayLimit,
     drones,
+    cargo: cargoAt(state, id),
     gateLevel: info.gateLevel,
     ...(extension === undefined ? {} : { extensionSize: extension.size }),
     ...(candidates.length === 0 ? {} : { extensionCandidates: candidates }),
@@ -270,14 +317,14 @@ function stationCard(state: SimState, id: number, flagUnlocked: boolean): Statio
 }
 
 /**
- * 改装单先列双层货箱、两级起降口、就近降落，再列机队改装和结局后的货箱。
+ * 改装单先列双层货箱、两级起降口、就近降落，再列机队改装和结局后的货箱、空中接单。
  * 价签出现之后双层货箱总是列出，它随价签开放。起降口看选中的站（selected 是站的编号）：
  * 没选站，或者选中的站已经退回时，两行都写请先选择站点。
  */
 export function upgradeRows(d: UiData, selected: number | null): readonly UpgradeItem[] {
   const card = selected === null ? undefined : d.stations.find((s) => s.id === selected);
   const gates = card === undefined ? d.gatesWithoutStation : card.gates;
-  return [d.doubleBox, gates[0], gates[1], d.nearbyLanding, ...d.fleetUpgrades, ...(d.tripleBox === undefined ? [] : [d.tripleBox])];
+  return [d.doubleBox, gates[0], gates[1], d.nearbyLanding, ...d.fleetUpgrades, ...(d.tripleBox === undefined ? [] : [d.tripleBox]), ...(d.airPickup === undefined ? [] : [d.airPickup])];
 }
 
 function fleetPurchaseRank(station: StationCard): number {
@@ -297,7 +344,7 @@ function districtStations(state: SimState, stations: readonly StationCard[], dis
 function officeSetupView(state: SimState, stations: readonly StationCard[], roofs: readonly CandidateRoof[], stationSlots: number): OfficeSetupView | null {
   const { campaign, config } = state;
   const office = campaign?.districts[1];
-  if (campaign === null || config.city === 'waterTown' || office?.open !== true || office.star >= 3 || !isUnlocked(state, 'priceTags')) return null;
+  if (campaign === null || !isOriginalCity(config.city) || office?.open !== true || office.star >= 3 || !isUnlocked(state, 'priceTags')) return null;
   const balance = wholeMoney(campaign.money);
   const local = districtStations(state, stations, 1);
   const count = local.reduce((sum, station) => sum + station.drones, 0);
@@ -319,7 +366,7 @@ function officeSetupView(state: SimState, stations: readonly StationCard[], roof
 /** 大学城纸条用各站小卡已有的归属机数和购买条件。 */
 function campusFleetView(state: SimState, stations: readonly StationCard[], district: number, hasRoof: boolean): CampusFleetView | null {
   const { campaign, config } = state;
-  if (campaign === null || district !== 2 || config.city === 'waterTown') return null;
+  if (campaign === null || district !== 2 || !isOriginalCity(config.city)) return null;
   const local = districtStations(state, stations, district);
   const count = local.reduce((sum, station) => sum + station.drones, 0);
   const target = LANDING_PADS_V1.bayLimit;
@@ -362,6 +409,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   const businessPanel = businessPanelView(state);
   const businessActionCount = businessPanel?.actionTabs.length ?? 0;
   const tripleBox = tripleBoxItem(state);
+  const airPickup = airPickupItem(state);
   return {
     step: state.step,
     day: dayNumber(state.step),
@@ -369,6 +417,9 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     dayFraction: dayFraction(state.step),
     peak: activePeak(state.step),
     marketBand: state.config.city === 'waterTown' && campaign.districts[1]?.open === true ? WATER_MARKET_BAND : null,
+    dailyAirspace: dailyAirspace(state),
+    ground: groundView(state),
+    transfer: transferView(state),
     officeSetup: officeSetupView(state, stations, candidates, stationSlots),
     canFocusDistricts: originalCity && (noteChoices.length > 1 || marketShown),
     districtGuide: originalCity ? STR.districtMap.guides[district] ?? null : null,
@@ -386,7 +437,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     dispatcher: dispatcherView(state),
     earned: wholeMoney(campaign.income[Math.floor(state.step / DAY_STEPS)] ?? 0),
     build: { tag: build, canEnter: regularStationSlots(state) > 0 && candidates.some((roof) => roof.reason !== 'stationLimit'), candidates },
-    lastStationSlot: stationSlots === 1 && campaign.districts.slice(0, DISTRICT_SOUTH_MARKET).some((district) => !district.open),
+    lastStationSlot: stationSlots === 1 && campaign.districts.slice(0, endingDistrictCount(state)).some((district) => !district.open),
     padBuild: padLimit === 0 ? null : {
       tag: buildTag(state, pads, 'buildLandingPad'),
       canEnter: padCanEnter,
@@ -401,6 +452,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     gatesWithoutStation: gateRows(state, null),
     doubleBox: doubleBoxItem(state),
     ...(tripleBox === null ? {} : { tripleBox }),
+    ...(airPickup === null ? {} : { airPickup }),
     nearbyLanding: nearbyLandingItem(state),
     fleetUpgrades: fleetUpgradeRows(state),
     equipment: { speed: fleetCruiseSpeed(state), range: fleetBatteryCapacity(state), capacity: state.capacity },
@@ -420,6 +472,9 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     summary: latestSummary(state, board !== null),
     dayEnd: view.dayEndOpen ? latestDayEnd(state) : null,
     hasDayEnd: campaign.days.length > 0,
+    routePeaks: recentRoutePeaks(state),
+    handbookShown: handbookShown(state),
+    handbook: view.handbookOpen === true ? handbookView(state) : null,
     tip: currentTip(state),
     ending: endingText(state),
     endingBreakfastTrial: endingBreakfastTrial(state),

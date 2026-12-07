@@ -8,10 +8,10 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
-import type { GroundState } from '../core/index.ts';
+import { BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import type { Drone, GroundState, TransferState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
-import type { Check, Shape } from './validate.ts';
+import type { Check, Ctx, Shape } from './validate.ts';
 
 /**
  * 允许出现非有限数字（NaN、Infinity）的字段，按路径写，[*] 代表任意下标。
@@ -36,6 +36,18 @@ const FLIGHT_RESTRICTION: Check = (value, ctx) => {
   }
 };
 
+/** 每天定时的限飞：区域和一次性的相同，start 和 end 是天内的步，end 不超过一天的步数。 */
+const DAILY_RESTRICTION: Check = (value, ctx) => {
+  FLIGHT_RESTRICTION(value, ctx);
+  if (isRecord(value) && typeof value.end === 'number' && value.end > DAY_STEPS) report(ctx, 'expected a daily flight restriction to end within the day');
+};
+
+/** 城市续航系数：大于 0、不超过 4 的数。 */
+const RANGE_FACTOR: Check = (value, ctx) => {
+  num(value, ctx);
+  if (typeof value === 'number' && Number.isFinite(value) && !(value > 0 && value <= 4)) report(ctx, 'expected a range factor greater than 0 and at most 4');
+};
+
 const CONFIG: Check = obj({
   ...fields({
     str: 'scenario layout mode returnRule',
@@ -45,7 +57,7 @@ const CONFIG: Check = obj({
   }),
   rules: RULES,
   orderEndStep: nullable(int),
-}, { city: oneOf(['original', 'waterTown']), flightRestriction: FLIGHT_RESTRICTION });
+}, { city: oneOf(['original', 'waterTown', 'mountain']), flightRestriction: FLIGHT_RESTRICTION, dailyRestriction: DAILY_RESTRICTION, rangeFactor: RANGE_FACTOR, cargo: bool, reserveLanding: bool });
 
 const WORLD: Check = obj({
   ...fields({ num: 'width height', str: 'digest' }),
@@ -102,6 +114,7 @@ const EQUIPMENT: Check = obj({
 }, {
   starterSpeedFactor: upgradeFactor([1, FLEET_UPGRADES_V1.starterSpeedFactor]),
   batteryFactor: upgradeFactor([1, FLEET_UPGRADES_V1.battery.factor]),
+  airPickup: bool,
 });
 const PROCUREMENT: Check = obj({
   hired: bool,
@@ -112,15 +125,16 @@ const PROCUREMENT: Check = obj({
   reserveSpecialist: bool,
 });
 
+// tEnd 是起飞、降落、取餐和送达的结束时刻：作业用时乘改装和日结奖励的系数（交接加速是 0.65），所以不一定是整数，按数字检查。
 const DRONE: Check = obj({
   ...fields({
-    int: 'id home state station load tEnd target queuedAt departed',
-    num: 'x y battery tx ty',
+    int: 'id home state station load target queuedAt departed',
+    num: 'x y battery tx ty tEnd',
     bool: 'returning stranded removed',
   }),
   route: arr(obj(fields({ int: 'kind order' }))),
   onboard: arr(int),
-});
+}, { reserve: natural, loan: oneOf(['active', 'retiring']), kind: oneOf(['cargo']), transfer: natural, farTrip: bool });
 
 const ORDER: Check = obj({
   ...fields({
@@ -464,6 +478,25 @@ const ACTIVITY_LOG: Check = (value, ctx) => {
   if (Array.isArray(value) && value.length > DISTRICT_ACTIVITY_LOG_LIMIT) report(ctx, 'too many district activity records');
 };
 
+/** 日结二选一：两张卡之内，选择要么没挑要么是其中一张，借来的架数不超过内容表里的数。 */
+const DAILY_REWARD: Check = (value, ctx) => {
+  obj({
+    ...fields({ int: 'day', bool: 'locked' }),
+    cards: arr(oneOf(DAILY_REWARD_KINDS)),
+    choice: nullable(natural),
+    lent: boundedInt(0, DAILY_REWARD_V1.loanCount),
+  })(value, ctx);
+  if (!isRecord(value) || !Array.isArray(value.cards)) return;
+  if (value.cards.length > 2 || (typeof value.choice === 'number' && value.choice >= value.cards.length)) {
+    report(ctx, 'expected at most two reward cards and a choice among them');
+  }
+};
+/**
+ * 站长手册：每项目标第一次达成的游戏日和至今最好的一次，键是目标编号。键的名单会随内容增减，所以不写死，
+ * 只要求每一项都是非负整数。可以没有，没有就是手册还是空的。
+ */
+const HANDBOOK: Check = obj({ done: recordOf(natural), best: recordOf(natural) });
+
 const CAMPAIGN: Check = obj({
   ...fields({ int: 'contentVersion delivered', num: 'money spent refunded', bool: 'nearestOwned' }),
   income: arr(num),
@@ -474,7 +507,7 @@ const CAMPAIGN: Check = obj({
   stations: arr(obj({ ...fields({ int: 'roof gateLevel' }), built: PURCHASE, bays: arr(PURCHASE) }, {
     kind: oneOf(['landingPad']), gatePaid: natural,
     extension: obj({ roof: ROOF_ID, purchase: PURCHASE }),
-    decoration: oneOf(['plants', 'lantern', 'awning', 'flag']),
+    decoration: oneOf(['plants', 'lantern', 'awning', 'flag', ...HANDBOOK_DECORATION_IDS]),
   })),
   drones: arr(PURCHASE),
   opening: obj({ orders: arr(int), done: bool }),
@@ -499,6 +532,8 @@ const CAMPAIGN: Check = obj({
   southMarketFair: FAIR,
   districtActivity: DISTRICT_ACTIVITY,
   districtActivityLog: ACTIVITY_LOG,
+  dailyReward: DAILY_REWARD,
+  handbook: HANDBOOK,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,
   })),
@@ -514,13 +549,15 @@ const GROUND_SHAPE: Check = obj({
     edges: arr(obj({ ...fields({ natural: 'a b' }), modes: arr(oneOf(ROAD_MODES)) })),
   }),
   mode: oneOf(['eta', 'reserveDuringRestriction']),
-  stations: arr(obj(fields({ natural: 'node' }))),
+  stations: arr(obj(fields({ natural: 'node' }), { built: PURCHASE, removed: bool })),
   vehicles: arr(obj({
     ...fields({ natural: 'id home at', int: 'capacity state tEnd load', num: 'offset' }),
     path: arr(natural),
     route: arr(obj(fields({ int: 'kind order' }))),
     onboard: arr(int),
-  })),
+  }, { bought: PURCHASE, removed: bool })),
+}, {
+  rules: obj({ ...fields({ natural: 'district stationPrice vehiclePrice', int: 'maxStations vehicleSlots vehicleCapacity' }), stationNodes: arr(natural) }),
 });
 
 const VEHICLE_STATES: readonly number[] = Object.values(VehicleState);
@@ -564,11 +601,19 @@ const GROUND: Check = (value, ctx) => {
   ground.stations.forEach((station, i) => {
     if (station.node >= nodes.length) bad(['stations', i, 'node'], 'expected a road node');
   });
+  const rules = ground.rules;
+  if (rules !== undefined) {
+    if (rules.stationNodes.some((node) => node >= nodes.length)) bad(['rules', 'stationNodes'], 'expected road nodes');
+    if (new Set(rules.stationNodes).size !== rules.stationNodes.length) bad(['rules', 'stationNodes'], 'the same road node is listed twice');
+    if (rules.maxStations < 1 || rules.vehicleSlots < 1 || rules.vehicleCapacity < 1) bad(['rules'], 'expected at least one station, one vehicle slot and one portion');
+  }
   const lengthOf = (a: number, b: number): number | undefined => joined.get(`${Math.min(a, b)},${Math.max(a, b)}`);
   ground.vehicles.forEach((v, i) => {
     const problem = (key: string, message: string): void => bad(['vehicles', i, key], message);
     if (v.id !== i) problem('id', 'expected the vehicle number to equal its position');
     if (v.home >= ground.stations.length) problem('home', 'expected a ground station');
+    else if (v.removed !== true && ground.stations[v.home]?.removed === true) problem('home', 'expected a vehicle that is still in use to belong to a ground station that is still in use');
+    if (v.removed === true && (v.state !== VehicleState.Idle || v.route.length > 0 || v.onboard.length > 0)) problem('removed', 'expected a refunded vehicle to be idle and empty');
     if (v.capacity < 1) problem('capacity', 'expected a capacity of at least one portion');
     if (!VEHICLE_STATES.includes(v.state)) problem('state', 'unknown vehicle state');
     if (v.load < 0) problem('load', 'expected a non-negative load');
@@ -594,6 +639,70 @@ const GROUND: Check = (value, ctx) => {
   if (!isGroundDispatchMode(ground.mode)) bad(['mode'], 'unknown ground dispatch mode');
 };
 
+// ---- 中转站（state.transfer）----
+// 没有建过中转站的状态没有这个字段，所以它是可选的顶层字段，不在 SIM_STATE_SHAPE 里。
+// 它和飞机互相指着：飞机的 transfer 指向一座中转站，中转站的排队名单里是在旁边排队的飞机。这些关联放在 STATE_CHECK 里检查，
+// 免得读进来一份坏档之后，飞机去了一座不存在的中转站，或者排队的飞机永远没人放行。
+
+const TRANSFER_SHAPE: Check = obj({
+  stations: arr(obj({ ...fields({ natural: 'id', int: 'slots', num: 'x y' }), queue: arr(natural) }, { spot: natural, built: PURCHASE, removed: bool, visits: obj(fields({ natural: 'day count' })) })),
+}, {
+  rules: obj({
+    ...fields({ natural: 'district price', int: 'slots maxStations' }),
+    spots: arr(obj(fields({ num: 'x y' }))),
+  }),
+});
+
+const TRANSFER_DRONE_STATES: readonly number[] = [DroneState.Fly, DroneState.TransferQueue, DroneState.Charge];
+
+/** 中转站和飞机的关联。形状已经通过之后才调用。 */
+function checkTransferLinks(state: Record<string, unknown>, ctx: Ctx): void {
+  const transfer = state.transfer as TransferState | undefined;
+  const drones = state.drones as Drone[];
+  const stations = state.stations as unknown[];
+  const bad = (path: (string | number)[], message: string): void => {
+    ctx.path.push(...path);
+    report(ctx, message);
+    ctx.path.splice(ctx.path.length - path.length, path.length);
+  };
+  const charging = new Map<number, number>();
+  drones.forEach((d, i) => {
+    const onTransferState = d.state === DroneState.TransferQueue || d.state === DroneState.Charge;
+    if (d.farTrip !== undefined && (d.farTrip !== true || d.route.length === 0)) bad(['drones', i, 'farTrip'], 'expected a far-trip mark only on a drone that has a task');
+    if (d.transfer === undefined) {
+      if (onTransferState) bad(['drones', i, 'transfer'], 'expected a drone queueing or charging at a transfer station to say which one');
+      return;
+    }
+    const at = transfer?.stations[d.transfer];
+    if (at === undefined || at.removed === true) {
+      bad(['drones', i, 'transfer'], 'expected a transfer station that is still in use');
+      return;
+    }
+    if (!TRANSFER_DRONE_STATES.includes(d.state)) bad(['drones', i, 'state'], 'expected a drone with a transfer station to be flying, queueing or charging');
+    if (!d.returning || d.route.length > 0) bad(['drones', i, 'transfer'], 'expected a drone with a transfer station to be flying home without a task');
+    if (d.target < 0 || d.target >= stations.length) bad(['drones', i, 'target'], 'expected the station a drone returns to after charging');
+    if (d.state === DroneState.Charge) charging.set(d.transfer, (charging.get(d.transfer) ?? 0) + 1);
+    if (d.state === DroneState.TransferQueue && !at.queue.includes(i)) bad(['drones', i, 'state'], 'expected a drone queueing at a transfer station to be in its queue');
+  });
+  if (transfer === undefined) return;
+  const rules = transfer.rules;
+  transfer.stations.forEach((t, i) => {
+    if (t.id !== i) bad(['transfer', 'stations', i, 'id'], 'expected the transfer station number to equal its position');
+    if (t.slots < 1) bad(['transfer', 'stations', i, 'slots'], 'expected at least one charging slot');
+    if ((charging.get(i) ?? 0) > t.slots) bad(['transfer', 'stations', i], 'expected no more drones charging than charging slots');
+    if (t.removed === true && (t.queue.length > 0 || drones.some((d) => d.transfer === i))) bad(['transfer', 'stations', i, 'removed'], 'expected a refunded transfer station to have no drones');
+    if (new Set(t.queue).size !== t.queue.length) bad(['transfer', 'stations', i, 'queue'], 'the same drone is queued twice');
+    t.queue.forEach((id, k) => {
+      const d = drones[id];
+      if (d === undefined || d.removed || d.state !== DroneState.TransferQueue || d.transfer !== i) bad(['transfer', 'stations', i, 'queue', k], 'expected a queued drone waiting at this transfer station');
+    });
+    if (rules !== undefined && t.spot !== undefined && t.spot >= rules.spots.length) bad(['transfer', 'stations', i, 'spot'], 'expected a candidate spot');
+  });
+  if (rules !== undefined) {
+    if (rules.spots.length === 0 || rules.slots < 1 || rules.maxStations < 1) bad(['transfer', 'rules'], 'expected at least one spot, one charging slot and one station');
+  }
+}
+
 /** SimState 的顶层字段表。 */
 export const SIM_STATE_SHAPE: Shape = {
   config: CONFIG,
@@ -616,12 +725,14 @@ export const SIM_STATE_SHAPE: Shape = {
   campaign: nullable(CAMPAIGN),
 };
 
-const checkShape = obj(SIM_STATE_SHAPE, { ground: GROUND });
+const checkShape = obj(SIM_STATE_SHAPE, { ground: GROUND, transfer: TRANSFER_SHAPE });
 
 /** 默认的状态检查。按秒统计的起点不能晚于当前步。 */
 export const STATE_CHECK: Check = (value, ctx) => {
+  const before = ctx.total;
   checkShape(value, ctx);
   if (!isRecord(value)) return;
+  if (ctx.total === before) checkTransferLinks(value, ctx);
   const { secondBase, step } = value;
   if (typeof secondBase === 'number' && typeof step === 'number' && secondBase > Math.floor(step / STEPS_PER_SECOND)) {
     ctx.path.push('secondBase');

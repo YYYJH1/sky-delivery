@@ -1,5 +1,5 @@
 // 地面配送的状态类型。状态是可以直接 JSON 序列化的普通对象：没有类实例、函数、Infinity、NaN 和 undefined。
-import type { RouteStop } from '../types.ts';
+import type { Purchase, RouteStop } from '../types.ts';
 import type { RoadNetwork } from './network.ts';
 
 /**
@@ -14,6 +14,10 @@ export type GroundDispatchMode = 'eta' | 'reserveDuringRestriction';
 export interface GroundStation {
   /** 站所在的路网节点。 */
   node: number;
+  /** 经营模式里玩家建的站：建站的那一天和实付的钱，当天可以原价退回。开局自带的站和短关里的站没有这一项。 */
+  built?: Purchase;
+  /** 已退回：编号不回收，不放车，不参与派单。 */
+  removed?: true;
 }
 
 /** 一辆地面配送车。 */
@@ -37,6 +41,30 @@ export interface GroundVehicle {
   onboard: number[]; // 车上的订单编号
   load: number; // 车上的份量
   tEnd: number; // 取餐、送达动作的结束步
+  /** 经营模式里玩家买的车：买的那一天和实付的钱，当天可以原价退回。短关里的车没有这一项。 */
+  bought?: Purchase;
+  /** 已退回：编号不回收，不参与派单，不画出来。 */
+  removed?: true;
+}
+
+/**
+ * 经营模式里玩家建地面站和买车的规则，由城市的内容表给出，创建时放进状态。短关里的地面配送没有这一项，玩家不能建站和买车。
+ */
+export interface GroundRules {
+  /** 地面站所在的片区：这个片区没有开通时不能建站。 */
+  district: number;
+  /** 地面站可以建在哪些路口（路网节点的编号）。 */
+  stationNodes: readonly number[];
+  /** 建一座地面站的价格。 */
+  stationPrice: number;
+  /** 最多几座地面站。 */
+  maxStations: number;
+  /** 买一辆车的价格。 */
+  vehiclePrice: number;
+  /** 每座地面站最多放几辆车。 */
+  vehicleSlots: number;
+  /** 一辆车最多装几份。 */
+  vehicleCapacity: number;
 }
 
 export interface GroundState {
@@ -45,6 +73,8 @@ export interface GroundState {
   mode: GroundDispatchMode;
   stations: GroundStation[];
   vehicles: GroundVehicle[];
+  /** 玩家建站和买车的规则。没有这一项的状态里，地面站和车都由关卡定义给出，玩家不能增减。 */
+  rules?: GroundRules;
 }
 
 /** 说明一张订单当前为什么这样处理：地面配送、等待解禁、绕飞中。 */

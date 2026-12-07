@@ -264,7 +264,6 @@ const CORRUPTIONS: Corruption[] = [
   ['的 JSON 被截断', (text) => text.slice(0, Math.floor(text.length * 0.6)), 'parse'],
   ['的 JSON 只剩开头', (text) => text.slice(0, 40), 'parse'],
   ['的内容被清空', () => '', 'parse'],
-  ['的版本号改成更新的', viaObject((save) => (save.version = 99)), 'newer-version'],
   ['的版本号改成字符串', viaObject((save) => (save.version = '1')), 'version'],
   ['的版本号降到 0', viaObject((save) => (save.version = 0)), 'migrate'],
   ['缺少订单这一项', viaObject((save) => delete save.state.orders), 'schema'],
@@ -311,6 +310,46 @@ describe.each(RIGS)('损坏的存档：%s', (_name, make) => {
     expect(await rig.store.get(mainKey)).toBe(bad);
     // 好的备份没有被动过
     expect(await slotHashes(rig.store)).toEqual([null, hashes[1], hashes[0], null]);
+  });
+
+  it('主存档的版本号比游戏认识的新：不回退到备份，状态是 newer-version，不算损坏，原文和备份都不动，也不另存副本', async () => {
+    const rig = await make();
+    const { hashes } = await threeGenerations(rig);
+    const mainKey = slotKey('main');
+    const newer = viaObject((save) => (save.version = 99))(await readJson(rig.store, 'main'));
+    await rig.store.set(mainKey, newer);
+
+    const loaded = await loadGame(rig.store, WALL + 5000);
+    expect(loaded.status).toBe('newer-version');
+    expect(loaded.state).toBeNull();
+    expect(loaded.source).toBeNull();
+    expect(loaded.damaged).toBe(false);
+    expect(loaded.failures).toHaveLength(1);
+    const failed = loaded.failures[0];
+    expect(failed?.slot).toBe('main');
+    expect(failed?.kind === 'invalid' && failed.reason.code).toBe('newer-version');
+    expect(loaded.quarantined).toEqual([]);
+    expect(await listQuarantine(rig.store)).toEqual([]);
+    expect(await rig.store.get(mainKey)).toBe(newer);
+    expect(await slotHashes(rig.store)).toEqual([null, hashes[1], hashes[0], null]);
+    // 反复读档也不会留下副本
+    await loadGame(rig.store, WALL + 6000);
+    expect(await listQuarantine(rig.store)).toEqual([]);
+  });
+
+  it('主存档读不出来、备份一是更新的版本写的：也是 newer-version，不去用备份二；读不出来的主存档照旧留副本，算损坏', async () => {
+    const rig = await make();
+    const { hashes } = await threeGenerations(rig);
+    await rig.store.set(slotKey('main'), 'garbage');
+    await rig.store.set(slotKey('backup1'), viaObject((save) => (save.version = 99))(await readJson(rig.store, 'backup1')));
+    const loaded = await loadGame(rig.store, WALL + 5000);
+    expect(loaded.status).toBe('newer-version');
+    expect(loaded.state).toBeNull();
+    expect(loaded.failures.map((f) => `${f.slot}:${f.kind}`)).toEqual(['main:invalid', 'backup1:invalid']);
+    expect(loaded.damaged).toBe(true);
+    expect(loaded.quarantined.map((copy) => copy.slot)).toEqual(['main']);
+    expect(await rig.store.get(slotKey('main'))).toBe('garbage');
+    expect((await slotHashes(rig.store))[2]).toBe(hashes[0]);
   });
 
   it('同一份坏存档反复读档，只留一份副本，不会越存越多', async () => {

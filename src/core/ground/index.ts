@@ -10,4 +10,4 @@ export type { GroundSpec, VehicleForecast } from './vehicles.ts';
 export { bestRide, chooseRide, draftRide, makeVehicleDrafts, touchesRestrictedArea } from './dispatch.ts';
 export type { GroundRide, VehicleDraft } from './dispatch.ts';
 export { orderReason } from './reason.ts';
-export type { GroundDispatchMode, GroundState, GroundStation, GroundVehicle, OrderReason } from './types.ts';
+export type { GroundDispatchMode, GroundRules, GroundState, GroundStation, GroundVehicle, OrderReason } from './types.ts';

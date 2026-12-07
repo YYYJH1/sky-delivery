@@ -3,7 +3,7 @@ import { expect } from 'vitest';
 import { MAP_V1 } from '../src/content/map_v1.ts';
 import type { MapRoofV1 } from '../src/content/table_types.ts';
 import { OrderStatus, UNLOCK_KEYS, addOrder, applyCommand, createState, hashState, orderById, quoteCommand, refreshShops } from '../src/core/index.ts';
-import type { CampaignState, Command, CommandFailure, ConfigOverrides, Order, SimState } from '../src/core/index.ts';
+import type { BusinessDayRecord, CampaignState, Command, CommandFailure, ConfigOverrides, DayRecord, Order, SimState } from '../src/core/index.ts';
 
 /** 经营模式的开局状态。 */
 export function campaignState(overrides: ConfigOverrides = {}): SimState {
@@ -35,6 +35,25 @@ export function quietState(overrides: ConfigOverrides = {}, unlocked = true): Si
   const state = campaignState({ orderEndStep: 0, ...overrides });
   campaignOf(state).opening.done = true;
   if (unlocked) unlockAll(state);
+  return state;
+}
+
+/** 一条没有订单的日结记录，可以带几行业务。给只看记录的测试用。 */
+export function dayRecordStub(day: number, business: BusinessDayRecord[] = []): DayRecord {
+  return {
+    day, step: (day + 1) * 3600, ordered: 0, resolved: 0, onTime: 0, late: 0, cancelled: 0, pending: 0, income: 0,
+    districts: [], peaksJudged: 0, peaksCleared: 0, busy: null, effects: [], business,
+  };
+}
+
+/**
+ * 让「收入优先」的开放条件成立：补一条日结记录，里面有一行正式业务批次（档位不为空，试单的档位为空）。
+ * unlockAll 只打开 campaign.unlocks 里的项，这张卡的条件不在那里，不关心开放条件的测试要另外调用它。
+ * 它会多一条日结记录，所以只给不数日结记录的测试用。
+ */
+export function startBusiness(state: SimState): SimState {
+  const campaign = campaignOf(state);
+  campaign.days.push(dayRecordStub(campaign.days.length, [{ line: 0, tier: 1, total: 6, onTime: 6, event: null, eventTier: null }]));
   return state;
 }
 

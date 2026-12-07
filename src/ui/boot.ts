@@ -1,5 +1,6 @@
 // 打开页面时的读档：有存档就接着玩，没有就开新的经营模式。
 // 读到备份和存档全坏了都要告诉玩家。坏档不删，存档模块已经把它隔离成带时间的副本。
+// 存档是更新的版本写的、这个版本读不了时，也要告诉玩家，开一局不存档的新游戏：往这一档写入会顶掉更新版本写的存档，所以这一局不自动保存（CityBoot.save 为 null）。
 // 读到存档之后结算离开期间的进账：离开的秒数是现在的墙上时间减存档的保存时间，
 // 系统时间被调回过去时算成 0，不发放。
 // 读到存档之后还要把状态里的效果跟踪全部删掉：日结的效果行里「不购买时」的数来自会话层持有的副本，副本不进存档，读档之后不在，
@@ -9,7 +10,7 @@
 import { awaySecondsSince } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { FLEET_UPGRADES_V1, createState, dropEffectWatches, settleAway } from '../core/index.ts';
+import { FLEET_UPGRADES_V1, createState, dropEffectWatches, enableDailyRewards, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
 import { CAREER_SLOTS, DEFAULT_NAMESPACE, careerSlotOptions, citySlotOptions, decodeSaveCode, lastCareerSlot, loadGame, readCareerProgress } from '../save/index.ts';
 import type { CareerSlot, KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
@@ -18,7 +19,9 @@ export type BootNotice =
   /** 主存档读不出来，换成了备份。savedAt 是备份的保存时间（墙上时间，毫秒）。 */
   | { readonly kind: 'restored'; readonly savedAt: number }
   /** 每一份存档都读不出来，开了新的一局。 */
-  | { readonly kind: 'allBad' };
+  | { readonly kind: 'allBad' }
+  /** 存档是更新的版本写的，这个版本读不了。开了新的一局，这一局不写存档，存档原样留着。 */
+  | { readonly kind: 'newerVersion' };
 
 export interface BootResult {
   readonly state: SimState;
@@ -46,10 +49,11 @@ export interface BootOptions {
   readonly save?: SlotOptions;
 }
 
-/** 新的一局经营模式。 */
+/** 新的一局经营模式。新开的经营档每天日结出两张奖励卡（日结二选一）。读入版本 8 及以前的旧档时，存档迁移也给经营档开通它（save/migrate.ts）。 */
 export function newCampaign(seed: number, city?: CityId): SimState {
   const state = createState({ mode: 'campaign', seed, city });
   state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
+  enableDailyRewards(state);
   return state;
 }
 
@@ -79,7 +83,7 @@ function emptyBoot(seed: number, city: CityId | undefined, status: LoadStatus, b
   return {
     state: newCampaign(seed, city),
     savedStep: null,
-    notice: bad ? { kind: 'allBad' } : null,
+    notice: status === 'newer-version' ? { kind: 'newerVersion' } : bad ? { kind: 'allBad' } : null,
     status,
     contentChanged: false,
     away: null,
@@ -92,8 +96,10 @@ export interface CityBoot {
   readonly slot: CareerSlot;
   readonly booted: BootResult;
   readonly waterTownReached: boolean;
+  /** 山城可以进了：水乡有过结局，或者山城已有存档。 */
+  readonly mountainReached: boolean;
   readonly originalCompleted: boolean;
-  /** 元数据读取失败时禁止自动写入，以保留已有经营档。 */
+  /** 元数据读取失败，或存档是更新的版本写的时，禁止自动写入，以保留已有经营档。 */
   readonly save: SlotOptions | null;
 }
 
@@ -121,27 +127,46 @@ export async function readCityArchive(store: KeyValueStore, city: CityId, namesp
   }
 }
 
-function endingKey(namespace = DEFAULT_NAMESPACE): string {
-  return `${namespace}original-ending`;
+/** 记结局的键：原城是 original-ending，水乡是 water-town-ending。 */
+function endingKey(city: 'original' | 'waterTown', namespace = DEFAULT_NAMESPACE): string {
+  return `${namespace}${city === 'original' ? 'original-ending' : 'water-town-ending'}`;
 }
 
-/** 回退到早期进度以前，记住玩家已获得的地图与挑战入口。 */
-export async function rememberOriginalEnding(store: KeyValueStore, namespace?: string): Promise<void> {
-  await store.set(endingKey(namespace), '1');
+/** 回退到早期进度以前，记住玩家已获得的城市入口：原城的结局开放水乡，水乡的结局开放山城。 */
+export async function rememberCityEnding(store: KeyValueStore, city: 'original' | 'waterTown', namespace?: string): Promise<void> {
+  await store.set(endingKey(city, namespace), '1');
 }
 
-export async function originalEndingRemembered(store: KeyValueStore, namespace?: string): Promise<boolean> {
+export async function cityEndingRemembered(store: KeyValueStore, city: 'original' | 'waterTown', namespace?: string): Promise<boolean> {
   try {
-    return (await store.get(endingKey(namespace))) === '1';
+    return (await store.get(endingKey(city, namespace))) === '1';
   } catch {
     return false;
   }
+}
+
+export function rememberOriginalEnding(store: KeyValueStore, namespace?: string): Promise<void> {
+  return rememberCityEnding(store, 'original', namespace);
+}
+
+export function originalEndingRemembered(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  return cityEndingRemembered(store, 'original', namespace);
 }
 
 export async function originalCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
   if (await originalEndingRemembered(store, namespace)) return true;
   for (const slot of CAREER_SLOTS) {
     const archive = await readCareerProgress(store, 'original', slot, namespace).catch(() => null);
+    if (archive?.state.campaign?.ending != null) return true;
+  }
+  return false;
+}
+
+/** 水乡有过结局：记过结局，或者水乡任一经营档的存档里有结局。山城据此开放。 */
+export async function waterTownCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  if (await cityEndingRemembered(store, 'waterTown', namespace)) return true;
+  for (const slot of CAREER_SLOTS) {
+    const archive = await readCareerProgress(store, 'waterTown', slot, namespace).catch(() => null);
     if (archive?.state.campaign?.ending != null) return true;
   }
   return false;
@@ -154,13 +179,13 @@ async function bootCareer(store: KeyValueStore, wallMs: number, seed: number, ci
     const save = await careerSlotOptions(store, city, slot, namespace);
     const booted = await boot(store, wallMs, { seed, city, save, fromCheckpoint });
     if (booted.savedStep !== null) return { city, slot, booted, save };
-    if (booted.status === 'unavailable') return { city, slot, booted, save: null };
+    if (booted.status === 'unavailable' || booted.status === 'newer-version') return { city, slot, booted, save: null };
 
     const other = slot === 1 ? 2 : 1;
     const otherSave = await careerSlotOptions(store, city, other, namespace);
     const alternate = await boot(store, wallMs, { seed, city, save: otherSave });
     if (alternate.savedStep !== null || slot === 2) {
-      return { city, slot: other, booted: alternate, save: alternate.status === 'unavailable' ? null : otherSave };
+      return { city, slot: other, booted: alternate, save: alternate.status === 'unavailable' || alternate.status === 'newer-version' ? null : otherSave };
     }
     return { city, slot, booted, save };
   } catch {
@@ -173,21 +198,49 @@ export async function bootCity(store: KeyValueStore, wallMs: number, seed: numbe
   const candidate = await bootCareer(store, wallMs, seed, requested, namespace, fromCheckpoint, slot);
   const originalCompleted = (requested === 'original' && candidate.booted.state.campaign?.ending != null)
     || await originalCareerCompleted(store, namespace);
+  if (requested === 'mountain') {
+    const waterCompleted = await waterTownCareerCompleted(store, namespace);
+    if (candidate.booted.savedStep !== null || waterCompleted) {
+      return { ...candidate, waterTownReached: true, mountainReached: true, originalCompleted };
+    }
+    // 水乡还没有结局，进不了山城：改进水乡，水乡也进不了时进原城
+    const fallback = await bootCity(store, wallMs, seed, 'waterTown', namespace, false, slot);
+    return { ...fallback, mountainReached: false };
+  }
   if (requested === 'waterTown') {
-    if (candidate.booted.savedStep !== null || originalCompleted) return { ...candidate, waterTownReached: true, originalCompleted };
+    const mountainReached = candidate.booted.state.campaign?.ending != null || await mountainArchiveReached(store, namespace);
+    if (candidate.booted.savedStep !== null || originalCompleted) return { ...candidate, waterTownReached: true, mountainReached, originalCompleted };
     const original = await bootCareer(store, wallMs, seed, 'original', namespace, false);
-    return { ...original, waterTownReached: false, originalCompleted };
+    return { ...original, waterTownReached: false, mountainReached: false, originalCompleted };
   }
   const waterTownReached = originalCompleted || await readCityArchive(store, 'waterTown', namespace) !== null;
-  return { ...candidate, waterTownReached, originalCompleted };
+  const mountainReached = await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace);
+  return { ...candidate, waterTownReached, mountainReached, originalCompleted };
+}
+
+/** 山城可以经营：水乡有过结局，或者山城已经有存档。地图册里山城的卡和谷地夜市用同一个条件。 */
+export async function mountainCareerReached(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  return await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace);
+}
+
+/** 山城已经有存档：玩家进过山城。 */
+async function mountainArchiveReached(store: KeyValueStore, namespace?: string): Promise<boolean> {
+  return await readCityArchive(store, 'mountain', namespace) !== null;
 }
 
 function noticeText(notice: BootNotice): string {
-  return notice.kind === 'restored' ? fmt(STR.system.saveCorrupt, { savedAt: formatSavedAt(notice.savedAt) }) : STR.system.saveAllBad;
+  switch (notice.kind) {
+    case 'restored':
+      return fmt(STR.system.saveCorrupt, { savedAt: formatSavedAt(notice.savedAt) });
+    case 'newerVersion':
+      return STR.system.saveNewerVersion;
+    case 'allBad':
+      return STR.system.saveAllBad;
+  }
 }
 
 /**
- * 打开页面时要显示的提示，每条是完整的一句，按这个顺序：读到备份或存档全坏了，离开期间的进账，删掉了效果跟踪。
+ * 打开页面时要显示的提示，每条是完整的一句，按这个顺序：读到备份、存档全坏了或存档来自更新的版本，离开期间的进账，删掉了效果跟踪。
  * 有几条就几条，界面把它们接在一起显示。没有要说的时为空数组。
  */
 export function bootNotes(result: BootResult): string[] {

@@ -5,11 +5,11 @@ import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
 import { UNLOCKS_V1 } from '../src/content/unlocks_v1.ts';
 import { STR, districtName, fmt, ruleCard, ruleName } from '../src/content/strings.zh.ts';
 import type { DistrictIndex } from '../src/content/strings.zh.ts';
-import { DAY_STEPS, EVENING_WINDOW, advance, applyCommand, hashState, ruleIds, unlock } from '../src/core/index.ts';
+import { DAY_STEPS, EVENING_WINDOW, advance, applyCommand, createState, hashState, ruleIds, unlock } from '../src/core/index.ts';
 import type { PeakRecord, SimState } from '../src/core/index.ts';
 import { PRIO_KEY, PRIO_RULES, WIDE_LOCK_CHARS, computeBoard, isRuleId, layoutCards, offeredRules, pickerChoices, ruleCommand, ticketLine } from '../src/ui/board.ts';
 import type { BoardCard, BoardView } from '../src/ui/board.ts';
-import { campaignOf, campaignState, expectRejected, must, quietState, unlockAll, withMoney } from './campaign-helpers.ts';
+import { campaignOf, campaignState, expectRejected, must, quietState, startBusiness, unlockAll, withMoney } from './campaign-helpers.ts';
 
 function board(state: SimState, peak: 'noon' | 'evening' | null = null): BoardView {
   const view = computeBoard(state, peak);
@@ -75,7 +75,7 @@ describe('调度台什么时候有', () => {
 });
 
 describe('三栏的卡', () => {
-  it('只开了第一栏：先到先送选中，时限优先可选，短程优先和{片区}优先没开放', () => {
+  it('只开了第一栏：先到先送选中，时限优先可选，短程优先、{片区}优先和收入优先没开放', () => {
     const state = campaignState();
     unlock(state, 'selectColumn');
     const select = board(state).columns[0]!;
@@ -85,6 +85,7 @@ describe('三栏的卡', () => {
       ['deadline', false, false],
       ['roundtrip', false, true],
       [PRIO_KEY, false, true],
+      ['income', false, true],
     ]);
     expect(cardOf(board(state), 'fifo')).toMatchObject({ ...ruleCard('fifo'), rule: 'fifo', lockText: null });
   });
@@ -96,6 +97,20 @@ describe('三栏的卡', () => {
     expect(roundtrip).toMatchObject({ locked: true, lockText: STR.board.locked.roundtrip, rule: null, pick: false, selected: false });
     const prio = cardOf(board(state), PRIO_KEY);
     expect(prio).toMatchObject({ locked: true, lockText: STR.board.locked.prioDistrict, rule: null, pick: false });
+    const income = cardOf(board(state), 'income');
+    expect(income).toMatchObject({ locked: true, lockText: STR.board.locked.income, rule: null, pick: false, selected: false, forecast: null });
+  });
+
+  it('收入优先：开放项全部打开也锁着，签下的业务有了第一天的正式配送记录才开放，开放之后可选，也能推演', () => {
+    const state = unlockAll(campaignState());
+    expect(cardOf(board(state), 'income')).toMatchObject({ ...ruleCard('income'), locked: true, lockText: STR.board.locked.income, rule: null });
+    startBusiness(state);
+    const open = cardOf(board(state), 'income');
+    expect(open).toMatchObject({ ...ruleCard('income'), column: 'select', locked: false, lockText: null, rule: 'income', pick: false, selected: false });
+    expect(open.forecast).toEqual({ kind: 'card', column: 'select', rule: 'income', peak: null });
+    must(state, ruleCommand('select', 'income', null));
+    expect(cardOf(board(state), 'income')).toMatchObject({ selected: true, forecast: null });
+    expect(board(state).picked[0]).toBe(ruleName('income'));
   });
 
   it('「{片区}优先」的解锁说明写的是内容表里随之开放的片区', () => {
@@ -111,6 +126,27 @@ describe('三栏的卡', () => {
     expect(zone).toMatchObject({ key: 'zone', title: STR.board.columns.zone, locked: true, lockText: STR.board.locked.zone, cards: [] });
   });
 
+  it('山城里「合单策略」一栏锁着时整栏写「需要先购买双层货箱或货运机」，原城和水乡仍写「需要先购买双层货箱」，买了货运机之后开放', () => {
+    const state = createState({ mode: 'campaign', seed: 2, city: 'mountain' });
+    unlock(state, 'selectColumn');
+    const [, pool, zone] = board(state).columns;
+    expect(pool).toMatchObject({ key: 'pool', locked: true, lockText: STR.city.mountainPool, cards: [] });
+    expect(zone).toMatchObject({ key: 'zone', locked: true, lockText: STR.board.locked.zone });
+    expect(STR.city.mountainPool).toBe('需要先购买双层货箱或货运机');
+    expect(STR.board.locked.pool).toBe('需要先购买双层货箱');
+    // 原城和水乡仍写原来的条件
+    for (const city of ['original', 'waterTown'] as const) {
+      const other = createState({ mode: 'campaign', seed: 2, city });
+      unlock(other, 'selectColumn');
+      expect(board(other).columns[1]).toMatchObject({ locked: true, lockText: STR.board.locked.pool });
+    }
+    unlock(state, 'priceTags');
+    campaignOf(state).money = 100_000;
+    for (let i = 0; i < 2; i++) must(state, { type: 'buyBay', station: 0 });
+    must(state, { type: 'buyCargoDrone', station: 0 });
+    expect(board(state).columns[1]).toMatchObject({ key: 'pool', locked: false, lockText: null });
+  });
+
   it('栏开放之后列出这一栏的卡，当前选中的突出：「合单策略」一栏只有两张卡，没有「单独配送」', () => {
     const state = unlockAll(campaignState());
     state.rules.pool = 'any';
@@ -121,11 +157,11 @@ describe('三栏的卡', () => {
     expect(pool!.cards.every((c) => !c.locked)).toBe(true);
   });
 
-  it('「{片区}优先」的三个编号合成一张，没有「单独配送」，一共九张', () => {
+  it('「{片区}优先」的三个编号合成一张，没有「单独配送」，一共十张，收入优先排在最后', () => {
     const view = board(unlockAll(campaignState()));
     const keys = view.columns.flatMap((c) => c.cards.map((card) => card.key));
-    expect(keys).toEqual(['fifo', 'deadline', 'roundtrip', PRIO_KEY, 'same', 'any', 'global', 'hybrid', 'strict']);
-    expect(keys).toHaveLength(9);
+    expect(keys).toEqual(['fifo', 'deadline', 'roundtrip', PRIO_KEY, 'income', 'same', 'any', 'global', 'hybrid', 'strict']);
+    expect(keys).toHaveLength(10);
     expect(keys).not.toContain('single');
   });
 
@@ -265,18 +301,19 @@ describe('磁贴排成两列', () => {
     expect(layoutCards([card('a', '写'.repeat(WIDE_LOCK_CHARS))])[0]).toMatchObject({ wide: false });
   });
 
-  it('白板上：锁着的短程优先和{片区}优先条件都短，四张卡排成两行两列', () => {
+  it('白板上：锁着的短程优先、{片区}优先和收入优先条件都短，五张卡排成两列，收入优先在第三行', () => {
     const state = campaignState();
     unlock(state, 'selectColumn');
     const view = board(state);
     expect(view.columns[0]?.cards.map((c) => [c.key, c.wide])).toEqual([
-      ['fifo', false], ['deadline', false], ['roundtrip', false], [PRIO_KEY, false],
+      ['fifo', false], ['deadline', false], ['roundtrip', false], [PRIO_KEY, false], ['income', false],
     ]);
+    expect(STR.board.locked.income.length).toBeLessThanOrEqual(WIDE_LOCK_CHARS);
   });
 
   it('开放之后{片区}优先是普通的一张，排在短程优先右边', () => {
     const view = board(unlockAll(campaignState()));
-    expect(view.columns[0]?.cards.slice(-2).map((c) => [c.key, c.wide])).toEqual([['roundtrip', false], [PRIO_KEY, false]]);
+    expect(view.columns[0]?.cards.slice(2, 4).map((c) => [c.key, c.wide])).toEqual([['roundtrip', false], [PRIO_KEY, false]]);
   });
 });
 

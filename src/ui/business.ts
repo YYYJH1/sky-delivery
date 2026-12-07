@@ -1,6 +1,7 @@
-import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
+import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, isOriginalCity, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
 import type { BusinessEvent, Command, DayRecord, SimState } from '../core/index.ts';
-import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
+import type { CityId } from '../content/cities_v1.ts';
+import { STR, fmt, shopsOf } from '../content/strings.zh.ts';
 import type { ForecastOption } from './forecast.ts';
 import { placeOfBuilding } from './names.ts';
 import { failureContext, failureText } from './reasons.ts';
@@ -64,7 +65,7 @@ export function businessPanelView(state: SimState): BusinessPanelView | null {
 
 export function endingBreakfastTrial(state: SimState): number | null {
   const campaign = state.campaign;
-  if (state.config.city === 'waterTown' || campaign?.ending == null ||
+  if (!isOriginalCity(state.config.city) || campaign?.ending == null ||
       campaign.business.lines[BREAKFAST_LINE]?.trialResult !== null) return null;
   return quoteCommand(state, { type: 'retryBusinessTrial', line: BREAKFAST_LINE }).ok ? BUSINESS_V1.trialCount : null;
 }
@@ -83,11 +84,11 @@ export function businessTierName(tier: number): string {
 
 const TEXT = STR.business;
 
-function eventText(event: BusinessEvent, when: string): string {
+function eventText(event: BusinessEvent, when: string, city?: CityId): string {
   const start = clockText(event.start);
   const end = clockText(event.end);
   if (event.kind === 'rain') return fmt(TEXT.rainNotice, { when, start, end });
-  if (event.kind === 'festival') return fmt(TEXT.festivalNotice, { when, start, end, shop: shopName(event.shop) });
+  if (event.kind === 'festival') return fmt(TEXT.festivalNotice, { when, start, end, shop: shopName(event.shop, city) });
   return fmt(TEXT.surgeNotice, { when, time: start, line: businessLineName(event.line) });
 }
 
@@ -129,7 +130,7 @@ function expansionView(state: SimState, lines: readonly (BusinessView | null)[])
     } else if (accept) status = fmt(TEXT.largeInvitation, { deadline: largeOrderExpiresDay(offer), time });
     offerView = {
       day: offer.day,
-      detail: fmt(TEXT.largeOffer, { shop: shopName(offer.shop), building: placeOfBuilding(offer.building, state.config.city), count: offer.count }),
+      detail: fmt(TEXT.largeOffer, { shop: shopName(offer.shop, state.config.city), building: placeOfBuilding(offer.building, state.config.city), count: offer.count }),
       payout: fmt(TEXT.largePayout, { pay: Math.floor(offer.count * rule.amountMultiplier * amount) }),
       status,
       accept,
@@ -137,8 +138,8 @@ function expansionView(state: SimState, lines: readonly (BusinessView | null)[])
     };
   }
   const notices: string[] = [];
-  if (today?.day === day) notices.push(eventText(today, TEXT.today));
-  if (tomorrow?.day === day + 1) notices.push(eventText(tomorrow, TEXT.tomorrow));
+  if (today?.day === day) notices.push(eventText(today, TEXT.today, state.config.city));
+  if (tomorrow?.day === day + 1) notices.push(eventText(tomorrow, TEXT.tomorrow, state.config.city));
   const changes = business.lines.flatMap((info, line) => {
     if (info.pending?.day === day + 1) return (lines[line]?.effective ?? []).map((text) => `${businessLineName(line)}${text}`);
     if (info.phase === 'active' && info.startDay === day + 1) return [`${businessLineName(line)}${TEXT.tomorrowSign}`];
@@ -148,8 +149,8 @@ function expansionView(state: SimState, lines: readonly (BusinessView | null)[])
   return { staff, offer: offerView, notices, eventMark: today?.day === day ? { at: today.start / DAY_STEPS, endAt: today.end / DAY_STEPS } : null };
 }
 
-function shopName(shop: number): string {
-  const name = SHOPS[shop]?.name;
+function shopName(shop: number, city?: CityId): string {
+  const name = shopsOf(city)[shop]?.name;
   if (name === undefined) throw new RangeError(`ui: unknown business shop ${shop}`);
   return name;
 }
@@ -180,7 +181,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
       const scheduled = state.step % DAY_STEPS <= schedule.tick;
       if (scheduled || business.trialResult?.day !== schedule.day) {
         if (schedule.shop !== null) {
-          trial.push(fmt(scheduled ? TEXT.trialToday : TEXT.trialRunning, { shop: shopName(schedule.shop), count: schedule.count }));
+          trial.push(fmt(scheduled ? TEXT.trialToday : TEXT.trialRunning, { shop: shopName(schedule.shop, state.config.city), count: schedule.count }));
         } else {
           trial.push(scheduled
             ? fmt(TEXT.trialScheduled, { when: TEXT.today, time: clockText(config.tick), count: schedule.count })
@@ -232,7 +233,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
     if (settling) effective.push(STR.reasons.businessChangePending);
     else if (ending) effective.push(TEXT.queuedEnd);
     else if (pending !== null) {
-      if (pending.shop !== null && pending.shop !== business.shop) effective.push(fmt(TEXT.queuedShop, { shop: shopName(pending.shop) }));
+      if (pending.shop !== null && pending.shop !== business.shop) effective.push(fmt(TEXT.queuedShop, { shop: shopName(pending.shop, state.config.city) }));
       if (pending.tier !== business.tier) effective.push(fmt(TEXT.queuedTier, { tier: businessTierName(pending.tier) }));
       if (pending.paused !== paused) effective.push(pending.paused ? TEXT.queuedPause : TEXT.queuedResume);
     }
@@ -240,7 +241,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
   let recommendedShop: number | null = null;
   let shortest = Infinity;
   const shops = (group && !ending && !settling && (business.phase === 'ready' || signed) ? business.candidates : []).map((id) => {
-    const shop = shopName(id);
+    const shop = shopName(id, state.config.city);
     const distance = businessShopSeconds(state, id);
     if (!signed && distance !== null && (distance < shortest || (distance === shortest && (recommendedShop === null || id < recommendedShop)))) {
       recommendedShop = id;
@@ -249,10 +250,12 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
     return { id, text: distance === null ? shop : fmt(TEXT.shop, { shop, seconds: distance.toFixed(1) }) };
   });
   const trialSlotNotice = supportsAutoSign && capacityFull && (slotsFull || autoSign !== null || business.trialSign === 'requested');
+  // 山城的出单说明按山城的店和片区写
+  const inMountain = state.config.city === 'mountain';
   return {
     line,
     name,
-    description: group ? null : [TEXT.teaDispatch, TEXT.nightDispatch, TEXT.breakfastDispatch,
+    description: group ? null : [inMountain ? TEXT.teaDispatchMountain : TEXT.teaDispatch, inMountain ? TEXT.nightDispatchMountain : TEXT.nightDispatch, TEXT.breakfastDispatch,
       fmt(TEXT.expressDispatch, { seconds: BUSINESS_EXPANSION_V1.expressPromise / STEPS_PER_SECOND }),
       fmt(TEXT.crossDispatch, { seconds: BUSINESS_EXPANSION_V1.crossPromise / STEPS_PER_SECOND })][line - AFTERNOON_TEA_LINE] ?? null,
     trial,
@@ -298,7 +301,7 @@ export function businessShopCommand(view: BusinessView, shop: number): BusinessC
   return { type: view.signed ? 'setBusinessShop' : 'signBusiness', line: view.line, shop };
 }
 
-export function businessDayLines(record: DayRecord): string[] {
+export function businessDayLines(record: DayRecord, city?: CityId): string[] {
   const result = (record.business ?? []).flatMap(({ line, tier, total, onTime, event, eventTier, pending }) => {
     if (line === LARGE_ORDER_LINE) return [fmt(TEXT.largeResult, { onTime, total })];
     const name = businessLineName(line);
@@ -316,6 +319,6 @@ export function businessDayLines(record: DayRecord): string[] {
     if (event === 'paused') lines.push(group ? TEXT.dayPaused : fmt(TEXT.dayLinePaused, { line: name }));
     return lines;
   });
-  if (record.businessNotice !== undefined) result.push(eventText(record.businessNotice, TEXT.tomorrow));
+  if (record.businessNotice !== undefined) result.push(eventText(record.businessNotice, TEXT.tomorrow, city));
   return result;
 }

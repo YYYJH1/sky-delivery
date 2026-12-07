@@ -20,7 +20,7 @@ function coreFailureCodes(): string[] {
 }
 
 /** 词表里有、核心不会返回的键：界面自己用的。 */
-const UI_ONLY_KEYS = ['noStationSelected', 'needDoubleBox', 'needPreviousFlightSpeed', 'needPreviousQuickHandover'];
+const UI_ONLY_KEYS = ['noStationSelected', 'needDoubleBox', 'needPreviousFlightSpeed', 'needPreviousQuickHandover', 'cargoNeedsBays'];
 
 describe('对照表', () => {
   it('核心的每个原因代码都在表里，表里也没有核心没有的代码', () => {
@@ -41,12 +41,14 @@ describe('对照表', () => {
     expect(unused).toEqual([]);
   });
 
-  it('正常操作碰不到的六个代码统一对到 generic，其余的代码各有自己的文字', () => {
+  it('正常操作碰不到的七个代码统一对到 generic，其余的代码各有自己的文字', () => {
     const generic = Object.entries(REASON_KEYS)
       .filter(([, key]) => key === GENERIC_REASON)
       .map(([code]) => code)
       .sort();
-    expect(generic).toEqual(['alreadyRefunded', 'noRuleSets', 'notCampaign', 'unknownCommand', 'unknownRule', 'unknownTarget']);
+    expect(generic).toEqual([
+      'alreadyRefunded', 'cargoUnavailable', 'noRuleSets', 'notCampaign', 'unknownCommand', 'unknownRule', 'unknownTarget',
+    ]);
   });
 
   it('价签、双层货箱、片区显示、策略卡、订单状态、起降口和片区开通这几个代码，各对到词表里同名的条目', () => {
@@ -114,6 +116,9 @@ describe('提示文字', () => {
     expect(failureText('alreadyOwned')).toBe(STR.reasons.alreadyOwned);
     expect(failureText('notBoughtToday')).toBe(STR.reasons.refundOnlyToday);
     expect(failureText('droneBusy')).toBe(STR.reasons.droneBusy);
+    // 退不了的原因只写状态，不附带建议
+    expect(STR.reasons.droneBusy).toBe('无人机尚未回站');
+    expect(STR.reasons.vehicleBusy).toBe('地面车尚未回站');
     expect(failureText('baysInUse')).toBe(STR.reasons.bayInUse);
     expect(failureText('stationNotEmpty')).toBe(STR.reasons.stationDronesAway);
   });
@@ -141,11 +146,27 @@ describe('提示文字', () => {
     expect(failureText('alreadyOpen')).toBe(STR.reasons.alreadyOpen);
   });
 
-  it('对到 generic 的六个代码显示词表里的通用提示', () => {
+  it('对到 generic 的七个代码显示词表里的通用提示', () => {
     expect(GENERIC_REASON).toBe('generic');
-    for (const code of ['noRuleSets', 'alreadyRefunded', 'unknownTarget', 'unknownCommand', 'notCampaign', 'unknownRule'] as const) {
+    for (const code of [
+      'noRuleSets', 'alreadyRefunded', 'unknownTarget', 'unknownCommand', 'notCampaign', 'unknownRule', 'cargoUnavailable',
+    ] as const) {
       expect(failureText(code)).toBe(STR.reasons.generic);
     }
+  });
+
+  it('中转站的四个代码各有自己的文字，不用通用提示：位置已有站，站数到上限，有无人机在用，有远途订单在送', () => {
+    expect(REASON_KEYS.transferSpotTaken).toBe('transferSpotTaken');
+    expect(REASON_KEYS.transferStationLimit).toBe('transferStationLimit');
+    expect(REASON_KEYS.transferBusy).toBe('transferBusy');
+    expect(REASON_KEYS.transferNeeded).toBe('transferNeeded');
+    expect(failureText('transferSpotTaken')).toBe('该位置已有中转站');
+    expect(failureText('transferStationLimit')).toBe('中转站已达上限');
+    expect(failureText('transferBusy')).toBe('需要先等无人机离开中转站');
+    expect(failureText('transferNeeded')).toBe('有远途订单的无人机需要在此补电');
+    const texts = ['transferSpotTaken', 'transferStationLimit', 'transferBusy', 'transferNeeded'].map((code) => failureText(code as CommandFailure));
+    expect(new Set(texts).size).toBe(4);
+    expect(texts).not.toContain(STR.reasons.generic);
   });
 
   it('每个代码都能出文字，不抛错，也不是空的', () => {

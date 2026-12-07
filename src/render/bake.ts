@@ -2,14 +2,15 @@
 // 载入时每种状态画一次，运行时只是几个精灵。套印偏移、毛边、纸纹都只在这里算一次，并且用固定种子，同一份数据画出同一张图。
 //
 // 层次从下到上：
-//   纸面 → 填色层（街区、绿地、河）→ 线稿层（街区描边、河纹、桥、操场、树）→ 建筑排线阴影 → 屋顶填色层 → 屋顶线稿和物件
-//   → 片区名 → 亮窗 → 纸纹。
+//   纸面 → 地形（谷地底色、台阶的填色和等高线，只有山城有）→ 填色层（街区、绿地、河）→ 线稿层（街区描边、河纹、桥、操场、树）
+//   → 建筑排线阴影 → 屋顶填色层 → 屋顶线稿和物件 → 片区名 → 亮窗 → 纸纹。
 // 填色层和屋顶填色层相对线稿偏 (1.5, 1) 个像素，边缘用位移图毛一点，像孔版套印。
 // 默认烘焙整块画板，带纸面和纸纹。整张地图分层烘焙时，每一层只烘焙画板上的一块（area），不带纸面和纸纹（透明底，
 // 纸面由渲染器的底色给，纸纹盖在最上面），河和桥单独一层。
 import { context2d, fillWith, hatchCurrentPath, makeCanvas, rect, strokeLine, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
 import { drawDistrictLandmark } from './draw/landmarks.ts';
+import { drawTerrainLines, drawTerrainTints } from './draw/terrain.ts';
 import { drawCourt, drawStadium, drawTreeCrown, propAc, propAntenna, propClothesline, propCooling, propHeaters, propHelipad, propPlanters, propPv, propShed, propSkylight, propStair, propTank, treeShadow } from './draw/props.ts';
 import type { Building, City, Prop } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
@@ -302,6 +303,39 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
     ctx.fillRect(0, 0, W, H);
   }
 
+  // ---- 地形：填色同样带毛边和套印偏移，等高线和陡坎是清晰的细线，都压在街区的下面 ----
+  const terrain = city.terrain ?? [];
+  if (terrain.length > 0) {
+    // 河是自己的一层，半透明的蓝：地形的填色和线不画进河里，河上才是纯蓝
+    const outsideRiver = (c: Ctx): void => {
+      c.beginPath();
+      c.rect(city.region.x - 100, city.region.y - 100, city.region.w + 200, city.region.h + 200);
+      riverPolygon(city).forEach((p, i) => (i === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)));
+      c.closePath();
+      c.clip('evenodd');
+    };
+    const tints = makeCanvas(W, H);
+    const t = context2d(tints, true);
+    setWorld(t);
+    t.save();
+    outsideRiver(t);
+    drawTerrainTints(t, pal, terrain);
+    t.restore();
+    roughen(tints, disp, ROUGHNESS * scale);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(tints, REGISTRATION.x * scale, REGISTRATION.y * scale);
+    setWorld(ctx);
+    ctx.save();
+    outsideRiver(ctx);
+    drawTerrainLines(ctx, pal, terrain);
+    ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // 只有地形的一层（分片区烘焙时单独成层）到这里就画完了，不再为空的街区白做一遍毛边
+    const terrainOnly = city.blocks.length === 0 && city.buildings.length === 0 && city.trees.length === 0 && city.yards.length === 0
+      && city.labels.length === 0 && (city.landmarks?.length ?? 0) === 0 && city.bridges.length === 0 && !drawRiver && opts.grain === false;
+    if (terrainOnly) return { tiles: splitTiles(canvas, scale, area), scale, area };
+  }
+
   // ---- 填色层：街区、绿地、河。毛边加套印偏移 ----
   // 填色层画完要读回像素做毛边，所以在内存里画
   const fills = makeCanvas(W, H);
@@ -310,7 +344,7 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
     setWorld(f);
     f.beginPath();
     for (const bl of city.blocks) if (bl.kind === 'normal' || bl.kind === 'track') rectPath(f, bl.rect);
-    f.fillStyle = pal.block;
+    f.fillStyle = city.blockAlpha === undefined ? pal.block : withAlpha(pal.block, city.blockAlpha);
     f.fill();
     f.beginPath();
     for (const bl of city.blocks) if (bl.style === 'market' && bl.kind === 'normal') rectPath(f, bl.rect);

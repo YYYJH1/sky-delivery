@@ -12,7 +12,7 @@ import { actions, desktopShell } from './state.ts';
 
 const COPY = STR.savePanel;
 const NEW = COPY.newGame;
-const CITIES = ['original', 'waterTown'] as const;
+const CITIES = ['original', 'waterTown', 'mountain'] as const;
 
 function progress(step: number): string {
   return fmt(COPY.progress, { day: dayNumber(step), clock: clockText(step) });
@@ -319,7 +319,7 @@ function SaveCities({ view, selectedRef, select }: {
   return (
     <div class="save-city-tabs" role="group" aria-label={view.mode === 'new' ? NEW.cities : COPY.cities}>
       {CITIES.map((city) => {
-        const locked = view.mode === 'new' && city === 'waterTown' && !view.waterTownUnlocked;
+        const locked = view.mode === 'new' && (city === 'waterTown' ? !view.waterTownUnlocked : city === 'mountain' && view.mountainUnlocked !== true);
         return <button key={city} type="button" class="save-button" data-part={`save-city-${city}`}
           ref={city === view.selected ? selectedRef : undefined} aria-pressed={city === view.selected} disabled={view.busy || locked}
           onClick={() => select(city)}>{locked ? fmt(NEW.lockedCity, { city: STR.city[city] }) : STR.city[city]}</button>;

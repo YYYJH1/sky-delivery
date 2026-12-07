@@ -3,7 +3,7 @@ import { STR, fmt } from '../content/strings.zh.ts';
 import type { SimState } from '../core/index.ts';
 import { CareerError, CheckpointError, careerSlotOptions, encodeSaveCode, listCheckpoints, readCareerCatalog, readCareerProgress, readCheckpoint, renameCareer, renameCheckpoint, rollbackCheckpoint, saveGame, startCareer, writeCheckpoint } from '../save/index.ts';
 import type { CareerSlot, CheckpointSummary, KeyValueStore } from '../save/index.ts';
-import { readImport, rememberOriginalEnding } from './boot.ts';
+import { readImport, rememberCityEnding } from './boot.ts';
 import type { SavePanelCommand, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { savePanel } from './state.ts';
 
@@ -15,6 +15,7 @@ interface SavePanelHost {
   readonly namespace: string | undefined;
   now(): number;
   waterTownUnlocked(): boolean;
+  mountainUnlocked?(): boolean;
   freshState(city: CityId): SimState;
   currentAuto(): Pick<SavePanelView, 'auto' | 'status'>;
   saveNow(): Promise<void>;
@@ -38,6 +39,9 @@ function manualSlots(entries: readonly CheckpointSummary[]): SavePanelSlot[] {
 
 export function createSavePanelFlow(host: SavePanelHost) {
   const { city, career, game, store, namespace } = host;
+  /** 新开一局时这座城能不能选：水乡要原城有过结局，山城要水乡有过结局。 */
+  const cityUnlocked = (target: CityId): boolean =>
+    target === 'waterTown' ? host.waterTownUnlocked() : target === 'mountain' ? host.mountainUnlocked?.() ?? false : true;
   const slotsFor = (selected: CityId, slot: CareerSlot) => careerSlotOptions(store, selected, slot, namespace);
   const isCurrent = (selected: CityId, slot: CareerSlot) => selected === city && slot === career;
   let request = 0;
@@ -90,8 +94,8 @@ export function createSavePanelFlow(host: SavePanelHost) {
     let undoWritten: { readonly token: string; readonly previous: string | null } | null = null;
     try {
       const working = isCurrent(selected, slot) ? game : (await readCareerProgress(store, selected, slot, namespace))?.state ?? null;
-      if (selected === 'original' && working?.campaign?.ending != null && checkpoint.state.campaign?.ending == null) {
-        await rememberOriginalEnding(store, namespace);
+      if ((selected === 'original' || selected === 'waterTown') && working?.campaign?.ending != null && checkpoint.state.campaign?.ending == null) {
+        await rememberCityEnding(store, selected, namespace);
       }
       if (key !== 'undo' && working !== null) {
         const previous = await readCheckpoint(store, 'undo', options);
@@ -116,16 +120,16 @@ export function createSavePanelFlow(host: SavePanelHost) {
 
   async function create(view: SavePanelView, command: Extract<SavePanelCommand, { type: 'createCareer' }>): Promise<void> {
     const { selected } = view;
-    if (view.mode !== 'new' || (selected === 'waterTown' && !host.waterTownUnlocked())) return;
+    if (view.mode !== 'new' || !cityUnlocked(selected)) return;
     const target = view.careers.find((entry) => entry.slot === command.slot);
     if (target === undefined || target.occupied !== command.replace || (command.replace && view.selectedCareer !== command.slot)) {
       throw new CareerError('conflict', 'career selection changed');
     }
     if (!await host.prepareReplacement(true)) throw new Error('working save unavailable');
     try {
-      if (selected === 'original' && command.replace) {
+      if ((selected === 'original' || selected === 'waterTown') && command.replace) {
         const previous = isCurrent(selected, command.slot) ? game : (await readCareerProgress(store, selected, command.slot, namespace))?.state;
-        if (previous?.campaign?.ending != null) await rememberOriginalEnding(store, namespace);
+        if (previous?.campaign?.ending != null) await rememberCityEnding(store, selected, namespace);
       }
       await startCareer(store, selected, command.slot, host.freshState(selected), {
         savedAt: host.now(), expectedToken: command.token, replace: command.replace,
@@ -153,7 +157,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
     const active = isCurrent(selected, selectedCareer);
     switch (command.type) {
       case 'city':
-        if (view.mode === 'new' && command.city === 'waterTown' && !host.waterTownUnlocked()) return;
+        if (view.mode === 'new' && !cityUnlocked(command.city)) return;
         if (command.city !== selected) await showCity(command.city);
         return;
       case 'career':
@@ -249,7 +253,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
     open(mode: SavePanelView['mode'] = 'saves'): void {
       if (savePanel.peek() !== null) return;
       savePanel.value = { mode, current: city, selected: city, currentCareer: career, selectedCareer: career,
-        currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), careers: [], careerToken: null,
+        currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), mountainUnlocked: cityUnlocked('mountain'), careers: [], careerToken: null,
         liveStep: game.step, ...host.currentAuto(),
         slots: [], undo: null, preview: null, code: null, message: null, loading: true, busy: false };
       void showCity(city);
@@ -265,7 +269,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
       if (view === null || view.busy) return;
       if (view.loading) {
         if (command.type === 'city' && command.city !== view.selected &&
-          (view.mode !== 'new' || command.city !== 'waterTown' || host.waterTownUnlocked())) void showCity(command.city);
+          (view.mode !== 'new' || cityUnlocked(command.city))) void showCity(command.city);
         return;
       }
       update({ busy: true, message: null });

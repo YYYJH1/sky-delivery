@@ -10,11 +10,13 @@
 //   路线上任何一刻车上的份量不超过车的载量；已有订单的预计送达最多被推迟这张卡规定的步数；车送完能回站。
 //   所有可行的插入里取新订单送到最早的，时刻相同取先试到的。取点位置从后往前试，送点位置从前往后试，
 //   所以同样早的时候，新订单的取点尽量排在已有订单的取点之后，先下的单先取。
+import { currentRestriction, restrictionAt } from '../airspace.ts';
 import { ridesWithOthers } from '../dispatch/insert.ts';
 import type { PoolRule } from '../dispatch/types.ts';
 import { insideFlightRestriction } from '../flight-path.ts';
 import type { Order, RouteStop, SimState } from '../types.ts';
 import { StopKind } from '../constants.ts';
+import { nodeOfBuilding, nodeOfShop } from './network.ts';
 import { lockedStops, predictVehicleRoute } from './vehicles.ts';
 import type { GroundState, GroundVehicle } from './types.ts';
 
@@ -24,7 +26,7 @@ export interface VehicleDraft {
   route: readonly RouteStop[];
 }
 
-/** 给每辆车做一份试算。 */
+/** 给每辆车做一份试算，下标就是车的编号，已退回的车也有一份（派单时跳过）。 */
 export function makeVehicleDrafts(ground: GroundState): VehicleDraft[] {
   return ground.vehicles.map((vehicle) => ({ vehicle, route: vehicle.route }));
 }
@@ -45,6 +47,9 @@ function stopsOf(order: Order): [RouteStop, RouteStop] {
  * 车按编号试，送到的步相同取先试到的。
  */
 export function bestRide(state: SimState, drafts: readonly VehicleDraft[], order: Order, now: number, pool: PoolRule): GroundRide | null {
+  // 店或楼不在路网上的订单，车永远送不了：任何含它的路线预测都是 null，不必逐辆车、逐个插入位置去试
+  const { network } = state.ground as GroundState;
+  if (nodeOfShop(network, order.merchant) < 0 || nodeOfBuilding(network, order.building) < 0) return null;
   let best = null as GroundRide | null;
   const consider = (vehicle: number, route: RouteStop[], arrival: number): void => {
     if (best === null || arrival < best.arrival) best = { vehicle, route, arrival };
@@ -52,6 +57,7 @@ export function bestRide(state: SimState, drafts: readonly VehicleDraft[], order
   const [pickup, drop] = stopsOf(order);
   for (const draft of drafts) {
     const { vehicle, route } = draft;
+    if (vehicle.removed === true) continue; // 已退回的车不接单，编号留着
     if (route.length === 0) {
       const alone = [pickup, drop];
       const forecast = predictVehicleRoute(state, vehicle, alone, now);
@@ -87,7 +93,7 @@ export function bestRide(state: SimState, drafts: readonly VehicleDraft[], order
  * 只看位置，不看时间和现在有没有空闲的飞机。
  */
 export function touchesRestrictedArea(state: SimState, order: Pick<Order, 'merchant' | 'building'>): boolean {
-  const restriction = state.config.flightRestriction;
+  const restriction = currentRestriction(state);
   if (restriction === undefined) return false;
   const shop = state.world.merchants[order.merchant];
   const building = state.world.buildings[order.building];
@@ -99,7 +105,7 @@ export function touchesRestrictedArea(state: SimState, order: Pick<Order, 'merch
  * 并且订单的取餐点和送达点都在限飞区外。
  */
 function reservedForDrones(state: SimState, ground: GroundState, order: Order, now: number): boolean {
-  const restriction = state.config.flightRestriction;
+  const restriction = restrictionAt(state, now);
   if (ground.mode !== 'reserveDuringRestriction' || restriction === undefined) return false;
   if (now < restriction.start || now >= restriction.end) return false;
   return !touchesRestrictedArea(state, order);

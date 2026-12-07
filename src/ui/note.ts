@@ -6,7 +6,7 @@ import type { CityId } from '../content/cities_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
 import { STR, districtName, fmt, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { districtNote, isUnlocked, openingPhase } from '../core/index.ts';
+import { districtNote, isOriginalCity, isUnlocked, openingPhase } from '../core/index.ts';
 import type { DistrictNote, NoteKind, SimState } from '../core/index.ts';
 
 /** 星的个数，片区纸条上画五颗。 */
@@ -115,7 +115,9 @@ export function noteView(state: SimState, district: number, canPlotPad = false, 
   const note = districtNote(state, district);
   const text = noteText(note, state.config.city);
   const name = districtName(district as DistrictIndex, state.config.city);
-  const phase = district === 2 && state.config.city !== 'waterTown' ? openingPhase(state, district) : null;
+  // 开业期的提示：原城只写大学城，山城每个后开通的片区都写
+  const city = state.config.city;
+  const phase = (district === 2 && isOriginalCity(city)) || (city === 'mountain' && district >= 1) ? openingPhase(state, district) : null;
   return {
     district,
     name,
@@ -126,7 +128,7 @@ export function noteView(state: SimState, district: number, canPlotPad = false, 
     rest: text.startsWith(name) ? text.slice(name.length) : text,
     extra: noteExtra(note),
     opening: phase === null ? null : fmt(STR.hud.districtNote.campusOpening, { day: phase.day, percent: Math.round(100 * phase.multiplier) }),
-    padRoofs: canPlotPad && district === 1 && state.config.city !== 'waterTown' && note.star === 3 && !isUnlocked(state, 'showCampus'),
+    padRoofs: canPlotPad && district === 1 && isOriginalCity(city) && note.star === 3 && !isUnlocked(state, 'showCampus'),
     campusFleet,
   };
 }

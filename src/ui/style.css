@@ -95,6 +95,53 @@ body {
   opacity: 0.16;
 }
 
+/* 谷地夜市开班前，地图上标出的两个候选路口：圈压在路口上，名称牌在右边。选中的圈实心，名称牌反白 */
+.valley-nodes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.valley-node-ring {
+  fill: var(--paper);
+  fill-opacity: 0.8;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.valley-node-dot {
+  fill: var(--ink);
+}
+
+.valley-node-plate {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+
+.valley-node-name {
+  font-family: var(--font);
+  font-size: 16px;
+  fill: var(--ink);
+}
+
+.valley-node.selected .valley-node-ring {
+  stroke-dasharray: none;
+  stroke-width: 2.5;
+}
+
+.valley-node.selected .valley-node-plate {
+  fill: var(--ink);
+}
+
+.valley-node.selected .valley-node-name {
+  fill: var(--paper);
+  font-weight: 700;
+}
+
 .corner,
 .menu-corner {
   position: absolute;
@@ -157,10 +204,15 @@ body {
   pointer-events: auto;
 }
 
+/* 上方正中：一列纸条，日程纸条在最上面，航线回看条在它下面。各自按自己的高度往下排，日程纸条下面有预告行时回看条跟着往下走 */
 .tc {
   left: 50%;
   top: 0;
   padding-top: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   transform-origin: 50% 0;
   transform: translateX(-50%) scale(var(--s));
 }
@@ -418,6 +470,99 @@ body {
   background: var(--ink);
   color: var(--paper);
   font-weight: 700;
+}
+
+/* 谷地夜市开班前买东西的几个开关：钱不够买的变淡，仍然能点 */
+.challenge-option-row .business-action.dim {
+  opacity: 0.55;
+}
+
+/* 换一套订单和挑战码：开班纸条上和其余的选择之间用细线隔开，挑战码一行是标签、等宽的码和「复制」，换订单的按钮另起一行 */
+.challenge-orders {
+  margin: 8px 0 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--faint);
+}
+
+.challenge-result .challenge-orders {
+  margin: 7px 0 0;
+  padding-top: 7px;
+}
+
+.challenge-orders .challenge-help strong {
+  margin-inline-end: 0.5em;
+}
+
+.challenge-code {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-top: 2px;
+}
+
+.challenge-code-text {
+  font: 700 20px/1.4 monospace;
+  letter-spacing: 0.06em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.challenge-code .business-action,
+.challenge-orders .challenge-actions .business-action {
+  margin: 2px 0;
+  padding: 3px 9px;
+  font-size: 16px;
+}
+
+/* 地图册里的挑战码输入：一行是标签、输入框和「打开」，错误提示写在下面 */
+.map-code-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 16px;
+}
+
+.map-code-input {
+  box-sizing: border-box;
+  width: 170px;
+  padding: 5px 9px;
+  border: 1px solid var(--faint);
+  border-radius: 2px;
+  background: var(--ticket);
+  color: var(--ink);
+  font: 700 18px/1.3 monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-code-input::placeholder {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.map-code-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.map-code-entry .business-action {
+  margin: 0;
+  padding: 5px 12px;
+}
+
+.map-code-message {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.shift-orders {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 结算纸条按上沿放：普通高度的纸条大致还在窗口三分之一处，两项目标都带重试建议的高纸条往下长，上沿不压住顶部的日程纸条 */
@@ -865,6 +1010,15 @@ button.sheet {
 .band-name {
   font-size: 14px;
   fill: var(--ink);
+}
+
+/* 限飞段名用限飞色块的颜色，和写在旁边的「晚高峰」分开；解禁之后淡下去 */
+.ruler-airspace .airspace-name {
+  fill: var(--urgent);
+}
+
+.ruler-airspace[data-phase="cleared"] .airspace-name {
+  fill: var(--faint);
 }
 
 .tick-name {
@@ -1434,7 +1588,7 @@ button.link {
   font-size: 18px;
 }
 
-/* 说明下面的两行小字：适用条件，对应指标 */
+/* 说明下面的小字：适用条件，对应指标，有每天定时限飞的城市里空中接单还有一行暂停时段 */
 .upgrade-when,
 .upgrade-metric {
   font-size: 15px;
@@ -1579,6 +1733,29 @@ button.link {
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
+}
+
+/* ---- 山城谷地环路上的地面站：选址时每个空路口上的价签，选中地面站时的派单方式两选一。
+   谷地四角的中转站：选址时每个空着的候选位置上的价签，现在退不了的退回一行变淡 ---- */
+.ground-node-tag,
+.transfer-spot-tag {
+  position: absolute;
+  transform-origin: 50% 50%;
+  pointer-events: auto;
+}
+
+.refund.dim {
+  opacity: 0.45;
+}
+
+.ground-mode-option {
+  margin-top: 2px;
+  text-align: left;
+}
+
+.ground-mode [aria-pressed="true"] {
+  background: var(--shade);
+  font-weight: 700;
 }
 
 /* ---- 地图上：选屋顶时候选屋顶旁边的文字，鼠标停在小票上的提示 ----
@@ -1839,16 +2016,19 @@ button.link {
 }
 
 .map-preview-block.office,
-.map-preview-block.eastStation {
+.map-preview-block.eastStation,
+.map-preview-block.eastSlope {
   background-color: color-mix(in srgb, var(--map-preview-water) 20%, var(--paper));
 }
 
-.map-preview-block.campus {
+.map-preview-block.campus,
+.map-preview-block.summit {
   background-color: color-mix(in srgb, var(--map-preview-park) 26%, var(--paper));
 }
 
 .map-preview-block.southMarket,
-.map-preview-block.waterMarket {
+.map-preview-block.waterMarket,
+.map-preview-block.valleyPlaza {
   background-color: color-mix(in srgb, var(--map-preview-market) 23%, var(--paper));
 }
 
@@ -2199,7 +2379,7 @@ button.link {
 }
 
 .board.expanded {
-  width: 480px;
+  width: 520px;
   padding: 10px 24px 26px;
 }
 
@@ -2728,6 +2908,76 @@ button.link {
   margin-top: 8px;
 }
 
+/* 日结二选一：小票下面的两张奖励卡，每张一张便签。选中的一张圈上名称，右上角写「已选」或「预选」 */
+.reward {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reward-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.reward-hint,
+.reward-note {
+  margin: 0;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-wrap: balance;
+}
+
+.reward-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 14px 10px 14px;
+  font-size: 19px;
+  line-height: 22px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.reward-card:disabled {
+  cursor: default;
+}
+
+.reward-card:not(:disabled):hover .reward-name {
+  text-decoration: underline;
+}
+
+.reward-name {
+  position: relative;
+  align-self: flex-start;
+  font-weight: 700;
+}
+
+.reward-effect,
+.reward-when {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+
+.reward-when {
+  opacity: 0.7;
+}
+
+.reward-mark {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  font-weight: 700;
+}
+
 /* 效果记录的一笔：两句，各占一行，一行放不下时只在逗号和空格处折 */
 .effect > div {
   white-space: normal;
@@ -2825,6 +3075,72 @@ button.link {
   to {
     transform: none;
   }
+}
+
+/* ---- 航线回看条：贴在日程纸条下面（和它同在 .tc 一列里），上一行是标题、画到的时刻和两个按钮，下一行是各站的趟数和单数，末尾一句图例 ---- */
+.route-strip {
+  min-width: 540px;
+  max-width: 900px;
+  padding: 9px 20px 10px;
+  line-height: 1.4;
+}
+
+.route-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.route-title {
+  flex: 1 1 auto;
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.route-clock {
+  min-width: 4em;
+  font-size: 24px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.route-head .business-action {
+  margin-top: 0;
+  border-color: var(--faint);
+  font-size: 17px;
+}
+
+.route-stations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 20px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--faint);
+  font-size: 17px;
+}
+
+.route-station {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.route-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 7px;
+  vertical-align: -1px;
+  opacity: 0.85;
+}
+
+.route-legend {
+  margin-left: auto;
+  font-size: 15px;
+  opacity: 0.7;
+  white-space: nowrap;
 }
 
 /* ---- 数据员的推演 ---- */

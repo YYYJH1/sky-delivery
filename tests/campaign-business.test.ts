@@ -10,14 +10,19 @@ import {
   advance,
   businessSchedule,
   businessShopSeconds,
+  createState,
   creditOrder,
   deliverOrder,
+  UNLOCK_KEYS,
+  businessStarted,
   forwardToShadow,
   hashState,
   liveRows,
   openShadow,
   orderById,
   peakSummary,
+  ruleLock,
+  ruleOpen,
   settleAway,
   settleDay,
   step,
@@ -27,6 +32,7 @@ import {
 } from '../src/core/index.ts';
 import type { Order, SimState } from '../src/core/index.ts';
 import { campaignOf, expectRejected, must, quietState, roofWhere, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
+import { OPENING } from './helpers.ts';
 
 const line = GROUP_MEAL_LINE;
 const tick = BUSINESS_V1.lines[line]!.tick;
@@ -139,6 +145,64 @@ describe('团餐开放与试单', () => {
     must(state, { type: 'signBusiness', line, shop: candidate });
     expect(businessOf(state)).toMatchObject({ phase: 'active', shop: candidate, tier: 1, startDay: 6 });
     expect(businessSchedule(state, line)).toBeNull();
+  });
+});
+
+describe('收入优先的开放条件', () => {
+  it('试单的日结不算，签约后第一天正式配送的日结才开放。之后结束合约也不会再锁上', () => {
+    const state = firstTrial();
+    const candidate = businessOf(state).candidates[0]!;
+    const locked = (): boolean => ruleLock(state, 'select', 'income') === 'firstBusiness' && !ruleOpen(state, 'select', 'income');
+    expect(businessStarted(state)).toBe(false);
+    expect(locked()).toBe(true);
+    expectRejected(state, { type: 'setRules', rules: { select: 'income' } }, 'ruleLocked');
+
+    spawnAt(state, 2);
+    finishBatch(state, 5);
+    must(state, { type: 'signBusiness', line, shop: candidate });
+    expect(settleAndStart(state, 2).business).toEqual([{ line, tier: null, total: 6, onTime: 5, event: null, eventTier: null }]);
+    expect(businessStarted(state)).toBe(false); // 试单的业务行没有档位，签了约也还没有配送过
+    expect(locked()).toBe(true);
+
+    spawnAt(state, 3);
+    finishBatch(state, 6);
+    expect(businessStarted(state)).toBe(false); // 配送完了，日结之前还没有记录
+    expect(settleAndStart(state, 3).business).toEqual([{ line, tier: 1, total: 6, onTime: 6, event: null, eventTier: null }]);
+    expect(businessStarted(state)).toBe(true);
+    expect(ruleLock(state, 'select', 'income')).toBeNull();
+    must(state, { type: 'setRules', rules: { select: 'income' } });
+    expect(state.rules.select).toBe('income');
+
+    must(state, { type: 'endBusiness', line });
+    settleAndStart(state, 4); // 次日合约结束
+    expect(businessOf(state)).toMatchObject({ phase: 'ready', shop: null, startDay: null });
+    expect(businessStarted(state)).toBe(true);
+    expect(ruleOpen(state, 'select', 'income')).toBe(true);
+    expect(state.rules.select).toBe('income');
+    must(state, { type: 'setRules', rules: { select: 'deadline' } });
+    must(state, { type: 'setRules', rules: { select: 'income' } });
+  });
+
+  it('条件从日结记录里推出来，没有往 campaign.unlocks 加键：键还是原来的那些，也不随记录出现', () => {
+    const state = firstTrial();
+    const before = Object.keys(campaignOf(state).unlocks);
+    expect(before).toEqual([...UNLOCK_KEYS]);
+    spawnAt(state, 2);
+    finishBatch(state, 5);
+    must(state, { type: 'signBusiness', line, shop: businessOf(state).candidates[0]! });
+    settleAndStart(state, 2);
+    spawnAt(state, 3);
+    finishBatch(state, 6);
+    settleAndStart(state, 3);
+    expect(businessStarted(state)).toBe(true);
+    expect(Object.keys(campaignOf(state).unlocks)).toEqual(before);
+  });
+
+  it('沙盒模式没有业务：不受这条条件约束', () => {
+    const sandbox = createState({ ...OPENING });
+    expect(businessStarted(sandbox)).toBe(false);
+    expect(ruleLock(sandbox, 'select', 'income')).toBeNull();
+    expect(ruleOpen(sandbox, 'select', 'income')).toBe(true);
   });
 });
 

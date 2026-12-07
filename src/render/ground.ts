@@ -1,7 +1,7 @@
 // 地面配送在地图上画什么：车能走的路段，地面站和只有车送得进去的收货点的小标记，每辆车这一帧的位置、朝向和车顶的货箱。
 // 纯函数，只读状态，不碰画布和 Pixi，输出只由状态和参数决定，所以测试可以直接调用。渲染器（map-renderer.ts）按它给的数据摆精灵和线。
 // 车的位置由核心的 vehiclePoint 给出，来自状态里的 at、offset 和 path，所以读档之后车还在原来的路段和位置。
-import { DROP_STEPS, PICK_STEPS, VehicleState, vehiclePoint } from '../core/index.ts';
+import { DROP_STEPS, PICK_STEPS, VehicleState, currentRestriction, vehiclePoint } from '../core/index.ts';
 import type { GroundVehicle, RoadNetwork, SimState } from '../core/index.ts';
 import { headingOf, lerp } from './geometry.ts';
 import type { Vec } from './geometry.ts';
@@ -18,10 +18,20 @@ export interface RoadSegment {
   readonly b: Vec;
 }
 
+/**
+ * 路网和收货点画不画：经营模式里，要等地面站所在的片区（规则里的 district）开通。片区没开通时地图上那一块还是空白，路网不提前画出来。
+ * 没有经营状态的挑战和沙盒一直画。原城的建站片区是开局就开通的片区，所以原城的画法不变。
+ */
+function groundShown(state: SimState): boolean {
+  const host = state.ground?.rules?.district;
+  const campaign = state.campaign;
+  return state.ground !== undefined && (host === undefined || campaign === null || campaign.districts[host]?.open === true);
+}
+
 /** 路网里允许地面车走的路段，按路网里的顺序。只有行人能走的路段不画。 */
 export function groundRoads(state: SimState): RoadSegment[] {
   const ground = state.ground;
-  if (ground === undefined) return [];
+  if (ground === undefined || !groundShown(state)) return [];
   const { nodes, edges } = ground.network;
   const out: RoadSegment[] = [];
   for (const edge of edges) {
@@ -63,11 +73,30 @@ export function roadsideSpot(network: RoadNetwork, node: number, offset = STATIO
   return { x: at.x - first.y * offset, y: at.y + first.x * offset };
 }
 
-/** 各地面站的小标记画在哪里：站所在的节点旁边的路边，世界坐标。 */
-export function groundStationMarks(state: SimState): Vec[] {
+/** 一座地面站的小标记：站的编号，所在的路网节点，画在哪里（世界坐标，节点旁边的路边）。 */
+export interface GroundStationSpot {
+  readonly station: number;
+  readonly node: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 没有退回的地面站，按编号从小到大，各自的小标记画在哪里。点选地面站和选中的圈都用它。 */
+export function groundStationSpots(state: SimState): GroundStationSpot[] {
   const ground = state.ground;
   if (ground === undefined) return [];
-  return ground.stations.map(({ node }) => roadsideSpot(ground.network, node));
+  const out: GroundStationSpot[] = [];
+  ground.stations.forEach((station, id) => {
+    if (station.removed === true) return;
+    const at = roadsideSpot(ground.network, station.node);
+    out.push({ station: id, node: station.node, x: at.x, y: at.y });
+  });
+  return out;
+}
+
+/** 各地面站的小标记画在哪里：站所在的节点旁边的路边，世界坐标。 */
+export function groundStationMarks(state: SimState): Vec[] {
+  return groundStationSpots(state).map(({ x, y }) => ({ x, y }));
 }
 
 /**
@@ -76,8 +105,8 @@ export function groundStationMarks(state: SimState): Vec[] {
  */
 export function groundDropMarks(state: SimState): Vec[] {
   const ground = state.ground;
-  const area = state.config.flightRestriction;
-  if (ground === undefined || area === undefined) return [];
+  const area = currentRestriction(state);
+  if (ground === undefined || area === undefined || !groundShown(state)) return [];
   const out: Vec[] = [];
   for (const node of ground.network.nodes) {
     for (const id of node.buildings) {
@@ -145,7 +174,7 @@ export function vehicleFrames(
   const ground = state.ground;
   if (ground === undefined) return [];
   const { network } = ground;
-  return ground.vehicles.map((vehicle) => {
+  return ground.vehicles.filter((vehicle) => vehicle.removed !== true).map((vehicle) => {
     const now = vehiclePoint(network, vehicle);
     const before = prev?.[vehicle.id] ?? now;
     const x = lerp(before.x, now.x, alpha);

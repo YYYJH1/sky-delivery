@@ -113,12 +113,23 @@ export function cityOfDistrict(city: City, membership: Membership, district: num
     bridges: [],
     labels,
     landmarks: city.landmarks?.filter((landmark) => landmark.district === district) ?? [],
+    // 地形单独成层，画在河的下面，不在片区这一层里
+    ...(city.terrain === undefined ? {} : { terrain: [] }),
+  };
+}
+
+/** 只含一个片区的地形的城市：烘焙这个片区的地形一层，画在河的下面，河才压在台阶和谷地的底色上。 */
+export function terrainCity(city: City, district: number): City {
+  return {
+    ...city,
+    blocks: [], buildings: [], trees: [], yards: [], bridges: [], labels: [], landmarks: [],
+    terrain: city.terrain?.filter((piece) => piece.district === district) ?? [],
   };
 }
 
 /** 只有河和桥的城市：烘焙最底下的一层，河一直画到窗口的边。 */
 export function riverCity(city: City): City {
-  return { ...city, blocks: [], buildings: [], trees: [], yards: [], labels: [], landmarks: [] };
+  return { ...city, blocks: [], buildings: [], trees: [], yards: [], labels: [], landmarks: [], ...(city.terrain === undefined ? {} : { terrain: [] }) };
 }
 
 /** 一个片区是否已经显示，是否开通。 */

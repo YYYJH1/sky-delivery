@@ -5,6 +5,7 @@ import type { CitySpec } from './city.ts';
 import type { BuildingRole, City, DistrictLandmark, Style } from './city-types.ts';
 import type { Board, Rect, Vec } from './geometry.ts';
 import { contains, fromCenter, makeBoard, overlaps, rectCenter, worldBoundsOfBoard } from './geometry.ts';
+import { TERRAIN_BLOCK_ALPHA, terrainOfMap } from './terrain.ts';
 
 /** 地图转的角度：逆时针转 7°。 */
 export const MAP_ANGLE = (-7 * Math.PI) / 180;
@@ -46,7 +47,9 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     shops: map.shops.map((s) => ({ x: s.x, y: s.y, district: s.district })),
     homes: map.buildings.map((b) => ({ x: b.x, y: b.y, district: b.district, kind: b.kind })),
     roofs: map.roofs.map((r) => ({ x: r.x, y: r.y, district: r.district, size: r.size })),
-    ...(map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const } : {}),
+    ...(map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const }
+      : map.districts[1]?.id === 'valleyPlaza'
+        ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelChars: [4, 4, 4, 4], labelAnywhere: true } : {}),
   };
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }
@@ -55,7 +58,11 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
 export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): City {
   const spec = citySpecFromMap(map, region, helipadNear);
   const south = map.districts.findIndex(({ id }) => id === 'southMarket');
-  if (south < 0) return generateCity(spec);
+  if (south < 0) {
+    const city = generateCity(spec);
+    const terrain = terrainOfMap(map);
+    return terrain.length === 0 ? city : { ...city, terrain, blockAlpha: TERRAIN_BLOCK_ALPHA };
+  }
   const mainDistricts = spec.districts.slice(0, south);
   let city = generateCity({
     ...spec,

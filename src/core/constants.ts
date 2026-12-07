@@ -16,7 +16,8 @@ export const STEP_DIST = SPEED * DT; // 每步飞行距离
 export const RANGE = 7000; // 基础电池的满电航程
 export const HOVER_COST = 30 * DT; // 悬停（等出餐、等降落）每步耗电
 export const HOVER_MARGIN = 150; // 派单前电量检查的悬停余量
-export const RESERVE = 0.1 * RANGE; // 派单前固定保留的电量
+export const RESERVE_SHARE = 0.1; // 派单前固定保留的电量占基础航程的比例
+export const RESERVE = RESERVE_SHARE * RANGE; // 派单前固定保留的电量
 export const LOW_BATTERY = 0.15; // 降落优先线占基础电池容量的比例
 export const EMPTY_SPEED_FACTOR = 0.2; // 电量耗尽后的速度比例
 
@@ -42,6 +43,7 @@ export const AMOUNT_PER_DISTANCE = 0.004;
 // ---- 派单规则 ----
 export const ZONE_WAIT_STEPS = 100; // 「延迟支援」：订单下单后只有最近的站能接，满 10 秒其他站也能接
 export const PUSH_STEPS = 60; // 「一起送」：已有订单的预计送达最多被推迟 6 秒
+export const LANDING_WAIT_STEPS = 100; // 就近降落：挑中的飞机预约不到降落的站时，订单最多等它 10 秒，之后改派给别的飞得到的飞机
 
 // ---- 结算 ----
 export const TIP_SHARE = 0.1; // 在承诺时间的六成以内送达，另加一成打赏
@@ -76,6 +78,8 @@ export const DroneState = {
   Drop: 6, // 送达动作
   LandQueue: 7, // 回到站点上空，盘旋等待降落
   Land: 8, // 降落动作中
+  TransferQueue: 9, // 在中转站旁边落地，排队等充电位，不耗电
+  Charge: 10, // 占着中转站的一个充电位补电
 } as const;
 
 export const StopKind = { Pickup: 0, Drop: 1 } as const;

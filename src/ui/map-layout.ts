@@ -187,6 +187,37 @@ export function estimateWidth(text: string, px: number): number {
 
 // ---- 候选屋顶的文字 ----
 
+/**
+ * 价签互相错开：两张价签的框重叠时，沿竖直方向把它们推开，各让一半，反复几遍，直到没有重叠或到了遍数上限。
+ * 位置是价签的中心，w 和 h 是价签的宽和高。返回新的位置，顺序同输入，输入不改。
+ */
+export function separateTags<T extends { readonly x: number; readonly y: number }>(tags: readonly T[], w: number, h: number, passes = 8): T[] {
+  const out = tags.map((tag) => ({ ...tag }));
+  for (let pass = 0; pass < passes; pass++) {
+    let moved = false;
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        const a = out[i] as T & { y: number };
+        const b = out[j] as T & { y: number };
+        const across = w - Math.abs(a.x - b.x);
+        const down = h - Math.abs(a.y - b.y);
+        if (across <= 0 || down <= 0) continue;
+        const half = (down + 2) / 2;
+        if (a.y <= b.y) {
+          a.y -= half;
+          b.y += half;
+        } else {
+          a.y += half;
+          b.y -= half;
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return out;
+}
+
 /** 候选屋顶旁边的文字块：内边距、行高。 */
 export const ROOF_LABEL_PAD_X = 7;
 export const ROOF_LABEL_PAD_Y = 5;

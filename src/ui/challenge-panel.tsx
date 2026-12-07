@@ -3,12 +3,15 @@ import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { stretchEachText, stretchLineShared } from './challenge-mode.ts';
+import type { ChallengeOrdersView } from './challenge-mode.ts';
 import { EAST_TRAINS_FOCUS, eastTrainsChoices, eastTrainsPlanLines, listedLine } from './challenge-east-trains.ts';
 import type { EastTrainsChoice, EastTrainsPlan } from './challenge-east-trains.ts';
 import { PLAZA_GROUND_FOCUS, plazaGroundChoices, plazaGroundPlanLines, plazaGroundReasonLine } from './challenge-plaza-ground.ts';
 import type { PlazaGroundChoice, PlazaGroundPlan, PlazaGroundReasons, PlazaGroundView } from './challenge-plaza-ground.ts';
 import { TWIN_FERRIES_FOCUS, twinFerriesLayoutLine, twinFerriesPickupLines, twinFerriesPrepLines } from './challenge-twin-ferries.ts';
 import type { TwinFerriesView } from './challenge-twin-ferries.ts';
+import { VALLEY_NIGHT_FOCUS, valleyNightChoices, valleyNightPlanLines } from './challenge-valley-night.ts';
+import type { ValleyNightChoice, ValleyNightPlan, ValleyNightView } from './challenge-valley-night.ts';
 import { clockText } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
 import type { ChallengeAirspace } from './state.ts';
@@ -26,11 +29,19 @@ const FOCUS_DISTRICTS: Readonly<Record<keyof typeof TEXT.stages, readonly number
   'east-trains': EAST_TRAINS_FOCUS,
   'twin-ferries': TWIN_FERRIES_FOCUS,
   'plaza-ground': PLAZA_GROUND_FOCUS,
+  'valley-night': VALLEY_NIGHT_FOCUS,
 };
 /** 不在六关顺序里的几关：通过之后没有下一关，也不写调度挑战六关全部通过。 */
-const SIDE_STAGES: readonly (keyof typeof TEXT.stages)[] = ['first-shift', 'twin-ferries', 'plaza-ground'];
+const SIDE_STAGES: readonly (keyof typeof TEXT.stages)[] = ['first-shift', 'twin-ferries', 'plaza-ground', 'valley-night'];
 /** 题面在水乡的几关，片区的名字按水乡写。 */
 const WATER_TOWN_STAGES: readonly (keyof typeof TEXT.stages)[] = ['water-market', 'twin-ferries'];
+/** 题面在山城的关，片区的名字按山城写。 */
+const MOUNTAIN_STAGES: readonly (keyof typeof TEXT.stages)[] = ['valley-night'];
+
+/** 这一关的片区名按哪座城写。 */
+function stageCity(id: keyof typeof TEXT.stages): 'original' | 'waterTown' | 'mountain' {
+  return MOUNTAIN_STAGES.includes(id) ? 'mountain' : WATER_TOWN_STAGES.includes(id) ? 'waterTown' : 'original';
+}
 const RAIN_EFFECT = fmt(TEXT.rainEffect, {
   orders: Math.round(100 * (BUSINESS_EXPANSION_V1.rainOrders - 1)),
   speed: Math.round(100 * (1 - BUSINESS_EXPANSION_V1.rainSpeed)),
@@ -100,8 +111,12 @@ export interface ChallengePanelView {
   readonly twinBuild?: { readonly price: number; readonly dim: boolean } | null;
   /** 广场地面配送开班前选的派单方式和补机，以及补机的价格。别的挑战为 null。 */
   readonly plazaGround: PlazaGroundView | null;
-  /** 广场地面配送开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。没给按 null 处理。 */
+  /** 广场地面配送和谷地夜市开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。没给按 null 处理。 */
   readonly plazaReasons?: PlazaGroundReasons | null;
+  /** 谷地夜市开班前选的地面站路口、派单方式和购买，以及各项的价格。别的挑战为 null。 */
+  readonly valleyNight: ValleyNightView | null;
+  /** 这一班用的订单。没给按原来的订单处理，纸条上不写挑战码。 */
+  readonly orders?: ChallengeOrdersView | null;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
 }
@@ -120,11 +135,19 @@ export interface ChallengePanelProps {
   readonly onBuildStation?: () => void;
   /** 广场地面配送开班前改选择：派单方式，是否给写字楼站补一架无人机。 */
   readonly onPlazaPlan?: (change: Partial<PlazaGroundPlan>) => void;
+  /** 谷地夜市开班前改选择：地面站的路口，派单方式，买什么。 */
+  readonly onValleyPlan?: (change: Partial<ValleyNightPlan>) => void;
   readonly focusedDistrict?: number | null;
   readonly onFocusDistrict?: (district: number | null) => void;
   readonly airspaceFocused?: boolean;
   readonly onFocusAirspace?: () => void;
   readonly onOpenOfficeStation?: () => void;
+  /** 换到编号表里的下一套订单。 */
+  readonly onSwitchOrders?: () => void;
+  /** 换回关卡原来的订单。 */
+  readonly onOriginalOrders?: () => void;
+  /** 复制挑战码。 */
+  readonly onCopyCode?: () => void;
   readonly onNext?: () => void;
   readonly onRetry: () => void;
   readonly onReturn: () => void;
@@ -266,6 +289,44 @@ function PlazaGroundPlanChoices({ view, onChange }: { readonly view: ChallengePa
   );
 }
 
+/**
+ * 谷地夜市开班后选择收起，纸条上写出所选的做法：地面站的路口，派单方式，再加买了什么，每样一行。
+ * 值班纸条上再加一行数订单原因，写法同广场地面配送：地面配送、等待解禁、绕飞中各有几单，没有的不写，都没有时整行不写。
+ */
+function ValleyNightPlanLines({ view }: { readonly view: ChallengePanelView }) {
+  if (view.valleyNight === null) return null;
+  const reasons = view.phase === 'running' && view.plazaReasons != null ? plazaGroundReasonLine(view.plazaReasons) : null;
+  return (
+    <div class="challenge-plan-lines" data-part="challenge-valley-lines">
+      {valleyNightPlanLines(view.valleyNight.plan).map(({ key, text }) => <div key={key} data-part={`challenge-valley-line-${key}`}>{text}</div>)}
+      {reasons === null ? null : <div class="challenge-reasons" data-part="challenge-valley-reasons">{reasons}</div>}
+    </div>
+  );
+}
+
+/**
+ * 谷地夜市开班前的选择：地面站建在哪个路口和派单方式各是二选一，按下的那个反白。准备预算买的东西是三个开关，按钮上写价格，
+ * 买了再点一下取消，钱不够的变淡。
+ */
+function ValleyNightPlanChoices({ view, onChange }: { readonly view: ChallengePanelView; readonly onChange?: ChallengePanelProps['onValleyPlan'] }) {
+  if (view.valleyNight === null || onChange === undefined) return null;
+  const { stations, modes, purchases } = valleyNightChoices(view.valleyNight, view.budget);
+  const button = (choice: ValleyNightChoice) => (
+    <button type="button" key={choice.key} class={choice.dim ? 'business-action dim' : 'business-action'} data-part={`challenge-valley-${choice.key}`}
+      aria-pressed={choice.pressed} onClick={() => onChange(choice.change)}>{choice.text}</button>
+  );
+  return (
+    <div class="challenge-ground-plan" data-part="challenge-valley-plan">
+      <div role="group" aria-labelledby="challenge-valley-station-title">
+        <div class="challenge-option-label" id="challenge-valley-station-title">{TEXT.valleyNight.stationLabel}</div>
+        <div class="challenge-option-row" data-part="challenge-valley-stations">{stations.map(button)}</div>
+      </div>
+      <div class="challenge-option-row" data-part="challenge-valley-modes">{modes.map(button)}</div>
+      <div class="challenge-option-row" data-part="challenge-valley-purchases">{purchases.map(button)}</div>
+    </div>
+  );
+}
+
 /** 双渡口开班纸条上的两行取餐点：西岸和东岸各一家店。 */
 function TwinFerriesPickups({ view }: { readonly view: ChallengePanelView }) {
   if (view.twinFerries === null) return null;
@@ -298,6 +359,72 @@ function TwinFerriesSetup({ view, onBuildStation }: { readonly view: ChallengePa
 function TwinFerriesLayoutLine({ view }: { readonly view: ChallengePanelView }) {
   if (view.twinFerries === null) return null;
   return <div class="challenge-plan-lines" data-part="challenge-twin-kind">{twinFerriesLayoutLine(view.twinFerries.kind)}</div>;
+}
+
+/** 挑战码一行：标签、码和「复制」。码单独放在一个元素里，复制不了时选中它让玩家自己复制。 */
+function ChallengeCodeRow({ orders, onCopyCode }: { readonly orders: ChallengeOrdersView; readonly onCopyCode?: () => void }) {
+  return (
+    <div class="challenge-code" data-part="challenge-code-row">
+      <span>{TEXT.code.label}</span>
+      <code class="challenge-code-text" data-part="challenge-code">{orders.code}</code>
+      {onCopyCode === undefined ? null : (
+        <button type="button" class="business-action" data-part="challenge-code-copy" onClick={onCopyCode}>{TEXT.code.copy}</button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 开班纸条上的订单一块：换过订单时写编号和成绩单独记录的说明，挑战码和「复制」，
+ * 通关过的关卡多一个「换一套订单」，换过订单的多一个「换回原来的订单」。
+ */
+function OrderSetSetup({ view, onSwitchOrders, onOriginalOrders, onCopyCode }: Pick<ChallengePanelProps, 'view' | 'onSwitchOrders' | 'onOriginalOrders' | 'onCopyCode'>) {
+  const orders = view.orders;
+  if (orders == null) return null;
+  const changed = orders.number !== 0;
+  return (
+    <div class="challenge-orders" data-part="challenge-orders" data-orders={orders.number}>
+      {!changed ? null : (
+        <div class="challenge-help" data-part="challenge-orders-help">
+          <strong>{fmt(TEXT.orders.label, { orders: orders.number })}</strong>
+          <span>{TEXT.orders.help}</span>
+        </div>
+      )}
+      <ChallengeCodeRow orders={orders} onCopyCode={onCopyCode} />
+      {!orders.canSwitch && !changed ? null : (
+        <div class="challenge-actions">
+          {!orders.canSwitch || onSwitchOrders === undefined ? null : (
+            <button type="button" class="business-action" data-part="challenge-orders-switch" onClick={onSwitchOrders}>{TEXT.orders.switch}</button>
+          )}
+          {!changed || onOriginalOrders === undefined ? null : (
+            <button type="button" class="business-action" data-part="challenge-orders-original" onClick={onOriginalOrders}>{TEXT.orders.original}</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 结算纸条上的订单一块：换过订单的写这一班的成绩和单独记录的说明，所有的班都写挑战码和「复制」。 */
+function OrderSetResult({ view, onCopyCode }: Pick<ChallengePanelProps, 'view' | 'onCopyCode'>) {
+  const orders = view.orders;
+  if (orders == null) return null;
+  const changed = orders.number !== 0;
+  const onTime = view.goals.reduce((sum, goal) => sum + (goal.result?.onTime ?? 0), 0);
+  const total = view.goals.reduce((sum, goal) => sum + (goal.result?.n ?? 0), 0);
+  return (
+    <div class="challenge-score challenge-orders" data-part="challenge-orders" data-orders={orders.number}>
+      {!changed ? null : (
+        <>
+          <div class="challenge-score-heading" data-part="challenge-orders-score">
+            <span>{fmt(TEXT.orders.score, { orders: orders.number, onTime, total })}</span>
+          </div>
+          <div class="challenge-score-detail" data-part="challenge-orders-help">{TEXT.orders.help}</div>
+        </>
+      )}
+      <ChallengeCodeRow orders={orders} onCopyCode={onCopyCode} />
+    </div>
+  );
 }
 
 function MealBatches({ view, onPrioritize }: {
@@ -338,7 +465,7 @@ function MealBatches({ view, onPrioritize }: {
 function ChallengeMapFocus({ view, focusedDistrict, onFocusDistrict }: Pick<ChallengePanelProps, 'view' | 'focusedDistrict' | 'onFocusDistrict'>) {
   const districts = FOCUS_DISTRICTS[view.id];
   if (onFocusDistrict === undefined || districts.length === 0) return null;
-  const city = WATER_TOWN_STAGES.includes(view.id) ? 'waterTown' : 'original';
+  const city = stageCity(view.id);
   return (
     <div class="challenge-focus-controls business-tabs" role="group" aria-label={TEXT.mapView} data-part="challenge-focus-controls">
       <button type="button" class="business-action" data-part="challenge-district-overview" aria-pressed={focusedDistrict == null}
@@ -352,7 +479,7 @@ function ChallengeMapFocus({ view, focusedDistrict, onFocusDistrict }: Pick<Chal
 }
 
 function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace,
-  onOpenOfficeStation, focusedDistrict, onFocusDistrict, onEastPlan, onBuildStation, onPlazaPlan }: ChallengePanelProps) {
+  onOpenOfficeStation, focusedDistrict, onFocusDistrict, onEastPlan, onBuildStation, onPlazaPlan, onValleyPlan, onSwitchOrders, onOriginalOrders, onCopyCode }: ChallengePanelProps) {
   const stage = TEXT.stages[view.id];
   return (
     <div class="corner challenge-corner">
@@ -380,6 +507,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
           : <div class="challenge-help" data-part="challenge-stretch-each">{stretchEachText(view)}</div>}
         <EastTrainsPlanChoices view={view} onChange={onEastPlan} />
         <PlazaGroundPlanChoices view={view} onChange={onPlazaPlan} />
+        <ValleyNightPlanChoices view={view} onChange={onValleyPlan} />
         <TwinFerriesSetup view={view} onBuildStation={onBuildStation} />
         {view.id === 'double-peak' ? (
           <div class="challenge-actions">
@@ -413,6 +541,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
             )}
           </div>
         ) : null}
+        <OrderSetSetup view={view} onSwitchOrders={onSwitchOrders} onOriginalOrders={onOriginalOrders} onCopyCode={onCopyCode} />
         <div class="challenge-actions">
           <button type="button" class="business-action challenge-primary" data-part="challenge-start" onClick={onStart}>{TEXT.start}</button>
           <button type="button" class="business-action" data-part="challenge-return" onClick={onReturn}>{TEXT.return}</button>
@@ -429,6 +558,7 @@ function ChallengeRunning({ view, onPrioritizeMealBatch, airspaceFocused, onFocu
         <DispatchCard view={view} />
         <EastTrainsPlanLines view={view} />
         <PlazaGroundPlanLines view={view} />
+        <ValleyNightPlanLines view={view} />
         <TwinFerriesLayoutLine view={view} />
         <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         <div aria-live="polite">
@@ -461,7 +591,7 @@ function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePan
   const cluster = goal.missedCluster;
   let summary: string | null = null;
   if (cluster !== null) {
-    const name = districtName(cluster.district as DistrictIndex, WATER_TOWN_STAGES.includes(view.id) ? 'waterTown' : 'original');
+    const name = districtName(cluster.district as DistrictIndex, stageCity(view.id));
     const district = cluster.side === undefined ? name : fmt(retryHint.side[cluster.side], { district: name });
     const start = clockText(cluster.orderSpan.start);
     const end = clockText(cluster.orderSpan.end);
@@ -476,8 +606,10 @@ function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePan
   );
 }
 
-function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProps) {
-  const canAdvance = view.passed === true && onNext !== undefined;
+function ChallengeResult({ view, onNext, onRetry, onReturn, onCopyCode }: ChallengePanelProps) {
+  // 换过订单的一班不计入通关，没有「下一关」，纸条上也不写首次通过和全部通过
+  const original = (view.orders?.number ?? 0) === 0;
+  const canAdvance = original && view.passed === true && onNext !== undefined;
   const mealChoice = view.mealBatches?.find((batch) => batch.prioritized);
   const listed = listedLine(view.listed);
   return (
@@ -487,12 +619,13 @@ function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProp
         <h2 class="challenge-title" id="challenge-title">{TEXT.stages[view.id].title}</h2>
         <div class="challenge-status" data-part="challenge-result-status">{view.passed === true ? TEXT.passed : TEXT.missed}</div>
         {view.stretch === true ? <div class="challenge-status" data-part="challenge-advanced">{TEXT.advanced}</div> : null}
-        {view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
-        {view.passed === true && onNext === undefined && !SIDE_STAGES.includes(view.id)
+        {original && view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
+        {original && view.passed === true && onNext === undefined && !SIDE_STAGES.includes(view.id)
           ? <div class="challenge-status" data-part="challenge-cleared">{TEXT.allCleared}</div> : null}
         <DispatchCard view={view} />
         <EastTrainsPlanLines view={view} />
         <PlazaGroundPlanLines view={view} />
+        <ValleyNightPlanLines view={view} />
         <TwinFerriesLayoutLine view={view} />
         {view.goals.map((goal, index) => {
           const result = goal.result;
@@ -525,6 +658,7 @@ function ChallengeResult({ view, onNext, onRetry, onReturn }: ChallengePanelProp
             {mealChoice === undefined ? TEXT.mealUnused : fmt(TEXT.mealChoice, { batchNumber: mealChoice.batchNumber })}
           </div>
         )}
+        <OrderSetResult view={view} onCopyCode={onCopyCode} />
         <div class="challenge-actions">
           {!canAdvance ? null : <button type="button" class="business-action challenge-primary" data-part="challenge-next" onClick={onNext}>{TEXT.next}</button>}
           <button type="button" class={canAdvance ? 'business-action' : 'business-action challenge-primary'} data-part="challenge-retry" onClick={onRetry}>{TEXT.retry}</button>

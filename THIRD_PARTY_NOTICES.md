@@ -2,7 +2,7 @@
 
 # Third-party notices
 
-The game code in this repository is released under the MIT License (see `LICENSE`). The web build also contains or ships the third-party software and fonts listed here. For each one this file gives the name, version, license and copyright line, and the license text as it ships with the package or font.
+The game code in this repository is released under the MIT License (see `LICENSE`). The web build and the Windows desktop version contain or ship the third-party software and fonts listed here. For each one this file gives the name, version, license and copyright line, and the license text as it ships with the package or font. The Electron runtime that the Windows desktop version also ships is covered in the last section.
 
 ## npm packages
 
@@ -411,3 +411,41 @@ Fusion Pixel Font merges several upstream fonts. Their license texts are kept in
 ### Changes made to the fonts
 
 The OFL allows modified versions under the same license. The font files here are subsets: each keeps only the characters the game uses, plus the printable ASCII range and a few typographic symbols, glyph hinting is removed, and the variable fonts are instantiated (Noto Serif SC at wght=700, Noto Sans SC with the weight axis limited to 400 to 700). The family name in each font is extended with the suffix "Sky Subset". Noto Sans SC declares the Reserved Font Name "Source", so its new name does not contain it. The other three fonts declare no Reserved Font Name. Copyright, license and license URL entries of the name tables are unchanged. The OS/2 `fsType` embedding flag is unchanged (Fusion Pixel Font sets it to 4, preview and print embedding). `public/fonts/SOURCES.md` records how the subsets were made and the size and SHA-256 of each original file.
+
+## Desktop runtime
+
+The Windows desktop version ships the Electron 45.6.1 runtime in addition to the software and fonts listed above. The web build does not contain it.
+
+### Electron 45.6.1
+
+License: MIT. Copyright (c) Electron contributors / Copyright (c) 2013-2020 GitHub Inc.
+
+The license text ships with the desktop version as `LICENSE.electron.txt` in the program folder. It is copied here unchanged.
+
+```text
+Copyright (c) Electron contributors
+Copyright (c) 2013-2020 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Chromium, Node.js and other components
+
+The Electron runtime also contains Chromium, Node.js and other components. Their license notices ship with the desktop version as `LICENSES.chromium.html` in the program folder.

@@ -94,3 +94,14 @@ export function drawGroundDrop(ctx: Ctx, theme: Theme): void {
     strokeLine(ctx, dx * 8.8, dy * 8.8, dx * 11, dy * 11, pal.ink, 1.4, 1, 'round');
   }
 }
+
+/**
+ * 选中的地面站：小标记外面一圈蓝黑的粗圈，圈外衬一圈纸白，压在街区上也看得出来。原点在圈心，34 像素见方。
+ */
+export function drawGroundSelection(ctx: Ctx, theme: Theme): void {
+  const { pal } = theme;
+  circle(ctx, 0, 0, 13.5);
+  strokeWith(ctx, pal.paper, 7);
+  circle(ctx, 0, 0, 13.5);
+  strokeWith(ctx, pal.ink, 2.6);
+}

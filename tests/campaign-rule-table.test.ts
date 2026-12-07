@@ -4,15 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
 import { createState, quoteCommand, ruleIds, ruleOffered, ruleOpen, setRules } from '../src/core/index.ts';
 import type { RuleColumn } from '../src/core/index.ts';
-import { campaignOf, expectRejected, must, quietState, withMoney } from './campaign-helpers.ts';
+import { campaignOf, expectRejected, must, quietState, startBusiness, withMoney } from './campaign-helpers.ts';
 import { OPENING } from './helpers.ts';
 
 describe('经营模式的策略卡表：调度台里没有「单独配送」', () => {
   const COLUMNS: readonly RuleColumn[] = ['select', 'pool', 'zone'];
 
-  it('表里列的是三栏玩家能选的卡：调度策略六个编号，合单策略只有两张，协同策略三张', () => {
+  it('表里列的是三栏玩家能选的卡：调度策略七个编号，合单策略只有两张，协同策略三张', () => {
     expect(CAMPAIGN_RULES_V1).toEqual({
-      select: ['fifo', 'deadline', 'roundtrip', 'prioOld', 'prioOffice', 'prioCampus'],
+      select: ['fifo', 'deadline', 'roundtrip', 'prioOld', 'prioOffice', 'prioCampus', 'income'],
       pool: ['same', 'any'],
       zone: ['global', 'hybrid', 'strict'],
     });
@@ -27,7 +27,8 @@ describe('经营模式的策略卡表：调度台里没有「单独配送」', (
   });
 
   it('经营模式里只有表里的卡算调度台的卡，开放项全部打开也一样；沙盒模式的卡都算', () => {
-    const state = quietState();
+    // 「收入优先」的开放条件不在 campaign.unlocks 里，要有过业务的正式配送才成立
+    const state = startBusiness(quietState());
     for (const column of COLUMNS) {
       for (const id of ruleIds(column)) {
         const listed = CAMPAIGN_RULES_V1[column].includes(id);
@@ -47,11 +48,19 @@ describe('经营模式的策略卡表：调度台里没有「单独配送」', (
   it('开放项全部打开时，换成表里的每一张卡都成功', () => {
     for (const column of COLUMNS) {
       for (const id of CAMPAIGN_RULES_V1[column]) {
-        const state = quietState();
+        const state = startBusiness(quietState());
         must(state, { type: 'setRules', rules: { [column]: id } });
         expect(state.rules[column], `${column}.${id}`).toBe(id);
       }
     }
+  });
+
+  it('开放项全部打开、但业务没有正式配送过：表里只有「收入优先」换不了，原因是 ruleLocked', () => {
+    const state = quietState();
+    const closed = CAMPAIGN_RULES_V1.select.filter((id) => !ruleOpen(state, 'select', id));
+    expect(closed).toEqual(['income']);
+    expectRejected(state, { type: 'setRules', rules: { select: 'income' } }, 'ruleLocked');
+    expect(state.rules.select).toBe('fifo');
   });
 
   it('换成「单独配送」：失败，原因是 ruleLocked，状态不变，只读的报价也一样。和别的栏一起换，整条命令都不执行', () => {

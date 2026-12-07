@@ -102,6 +102,7 @@ function perturb(root: unknown, path: Path): void {
   }
   const v = parent[key];
   if (v === null) parent[key] = 7;
+  else if (v === undefined) parent[key] = 3; // 没有值的可选字段（飞机的降落预约），改成有值
   else if (typeof v === 'number') parent[key] = v + 1.5;
   else if (typeof v === 'boolean') parent[key] = !v;
   else if (typeof v === 'string') parent[key] = v + 'x';
@@ -117,6 +118,11 @@ function missedFields(state: SimState, sections: readonly (keyof SimState)[]): s
   const paths: Path[] = [];
   for (const key of sections) leaves(state[key], [key], paths);
   expect(paths.length).toBeGreaterThan(500);
+  // 站长手册是从小结和日结的记录判定出来的只读记录，没有模拟代码读它，不进哈希，见 hash.ts 里的说明和下面单独的一条
+  for (let i = paths.length - 1; i >= 0; i--) {
+    const path = paths[i] as Path;
+    if (path[0] === 'campaign' && path[1] === 'handbook') paths.splice(i, 1);
+  }
 
   const missed: string[] = [];
   for (const path of paths) {
@@ -247,6 +253,20 @@ describe('状态哈希的覆盖：经营模式', () => {
     expect(campaign.refunded).toBeGreaterThan(0);
     expect(state.orders.length).toBeGreaterThan(30);
     expect(missedFields(state, CAMPAIGN_SECTIONS)).toEqual([]);
+  });
+
+  it('站长手册不进哈希：手册里有内容，删掉它或改动它，哈希不变', () => {
+    const state = richCampaign();
+    const campaign = campaignOf(state);
+    expect(campaign.handbook).toBeDefined();
+    expect(Object.keys(campaign.handbook?.best ?? {}).length).toBeGreaterThan(0);
+    const base = hashState(state);
+    const without = structuredClone(state);
+    delete campaignOf(without).handbook;
+    expect(hashState(without)).toBe(base);
+    const changed = structuredClone(state);
+    campaignOf(changed).handbook = { done: { noonOnTime: 3, onTimeDay: 4 }, best: { incomeDay: 9999 } };
+    expect(hashState(changed)).toBe(base);
   });
 
   it('沙盒状态里 campaign 是 null，经营模式的状态哈希与沙盒不同', () => {

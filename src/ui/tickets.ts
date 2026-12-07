@@ -5,13 +5,14 @@
 import type { CityId } from '../content/cities_v1.ts';
 import { GOALS_V1 } from '../content/goals_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
-import { SHOPS, STR, districtName, fmt, peakName, placeName, ruleName, stationNumeral, starNumeral } from '../content/strings.zh.ts';
+import { STR, districtName, fmt, peakName, placeName, ruleName, shopsOf, stationNumeral, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isUnlocked, pct, peakStanding, starRule } from '../core/index.ts';
-import type { DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
+import { DAILY_REWARD_V1, DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isOriginalCity, isUnlocked, pct, peakStanding, selectedRewardIndex, starRule } from '../core/index.ts';
+import type { DailyRewardKind, DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
 import { isRuleId } from './board.ts';
 import { businessDayLines } from './business.ts';
 import { wholeMoney } from './money.ts';
+import { routeReplayAvailable } from './route-replay.ts';
 import { peakClockRange } from './schedule.ts';
 
 /** 数后面的小字：纪录。fresh 为真时是新破的纪录，画得显眼一些。 */
@@ -135,6 +136,8 @@ export interface SummaryView {
   readonly sentences: readonly string[];
   /** 底部的「打开调度台」，调度台还没开放时为 null。 */
   readonly openBoard: string | null;
+  /** 底部的「看这场的航线」，这场高峰的订单已经从状态里移出时为 null。 */
+  readonly openRoutes: string | null;
   readonly next: string;
 }
 
@@ -276,8 +279,11 @@ export function extraSentence(extra: ExtraSentence, city?: CityId): string {
   }
 }
 
-/** 一场高峰小结的长小票。index 是它在 campaign.peaks 里的位置，standing 是这一场的成绩和纪录，不给就不写纪录和连续达标。 */
-export function summaryTicket(record: PeakRecord, index: number, hasBoard: boolean, standing: PeakStanding | null = null, city?: CityId): SummaryView {
+/**
+ * 一场高峰小结的长小票。index 是它在 campaign.peaks 里的位置，standing 是这一场的成绩和纪录，不给就不写纪录和连续达标。
+ * routes 为真时底部有「看这场的航线」：这场高峰的订单还在状态里，能取出航线。
+ */
+export function summaryTicket(record: PeakRecord, index: number, hasBoard: boolean, standing: PeakStanding | null = null, city?: CityId, routes = false): SummaryView {
   const range = peakClockRange(record.peak);
   const sentences = [mainSentence(record.main)];
   if (record.extra !== null) sentences.push(extraSentence(record.extra, city));
@@ -303,6 +309,7 @@ export function summaryTicket(record: PeakRecord, index: number, hasBoard: boole
     compare: compareBlock(record, standing, city),
     sentences,
     openBoard: hasBoard ? STR.summary.actions.openBoard : null,
+    openRoutes: routes ? STR.routes.open : null,
     next: STR.summary.actions.next,
   };
 }
@@ -313,7 +320,7 @@ export function latestSummary(state: SimState, hasBoard: boolean): SummaryView |
   const index = peaks.length - 1;
   const record = peaks[index];
   if (record === undefined || record.day !== dayOf(state.step)) return null;
-  return summaryTicket(record, index, hasBoard, peakStanding(peaks, index), state.config.city);
+  return summaryTicket(record, index, hasBoard, peakStanding(peaks, index), state.config.city, routeReplayAvailable(state, record));
 }
 
 // ---- 日结 ----
@@ -332,7 +339,66 @@ export interface DayEndView {
   readonly effects: readonly string[];
   /** 今天达标的场数，和累计比开局策略多准时或少准时的单数。没有可写的时候为空。 */
   readonly metrics: readonly string[];
+  /** 日结二选一的两张奖励卡。没有开通这项内容，或者这张小票不是最近一次日结时为 null。 */
+  readonly reward: RewardView | null;
   readonly next: string;
+}
+
+/** 一张奖励卡：名称、卡面说明和适用条件。说明里的数取自内容表。 */
+export interface RewardCardView {
+  readonly kind: DailyRewardKind;
+  readonly name: string;
+  readonly effect: string;
+  readonly when: string;
+}
+
+/** 日结小票下面的奖励卡。selected 是现在算作选中的那一张，没挑过时是第一张（午高峰开始时按它算）。 */
+export interface RewardView {
+  readonly heading: string;
+  readonly hint: string;
+  readonly cards: readonly RewardCardView[];
+  readonly selected: number;
+  /** 玩家挑过。没挑过时 selected 是默认的第一张，卡上写「预选」。 */
+  readonly picked: boolean;
+  /** 午高峰已经开始，奖励已经生效，不能再改。 */
+  readonly locked: boolean;
+  /** 生效之后的一句补充：借用了几架，没借到时说明原因。其余的卡和生效之前为 null。 */
+  readonly note: string | null;
+}
+
+/** 一张奖励卡的卡面说明，里面的数取自内容表。 */
+function rewardEffect(kind: DailyRewardKind): string {
+  const cards = STR.dayEnd.reward.cards;
+  switch (kind) {
+    case 'loan': return fmt(cards.loan.effect, { count: DAILY_REWARD_V1.loanCount });
+    case 'price': return fmt(cards.price.effect, { percent: Math.round((DAILY_REWARD_V1.priceFactor - 1) * 100) });
+    case 'speed': return fmt(cards.speed.effect, { percent: Math.round((DAILY_REWARD_V1.speedFactor - 1) * 100) });
+    case 'handover': return fmt(cards.handover.effect, { percent: Math.round((1 - DAILY_REWARD_V1.handoverFactor) * 100) });
+  }
+}
+
+/**
+ * 现在这一天的奖励卡。没有开通这项内容、这一天没有出卡（还没到起始日，或者出得了的卡为空），返回 null。
+ * 午高峰开始之后写生效的提示，借用卡再写借了几架。
+ */
+export function rewardView(state: SimState): RewardView | null {
+  const reward = state.campaign?.dailyReward;
+  if (reward === undefined || reward.day !== dayOf(state.step) || reward.cards.length === 0) return null;
+  const selected = selectedRewardIndex(reward) as number;
+  const text = STR.dayEnd.reward;
+  const lent = reward.cards[selected] === 'loan' && reward.locked ? (reward.lent > 0 ? fmt(text.lent, { count: reward.lent }) : text.notLent) : null;
+  return {
+    heading: text.heading,
+    hint: reward.locked ? text.locked : text.hint,
+    cards: reward.cards.map((kind) => {
+      const card = text.cards[kind];
+      return { kind, name: card.name, effect: rewardEffect(kind), when: card.when };
+    }),
+    selected,
+    picked: reward.choice !== null,
+    locked: reward.locked,
+    note: lent,
+  };
 }
 
 /** 日结里一个片区写的几行：一行星级变化，升星时后面是新开的店。 */
@@ -345,7 +411,7 @@ export function dayLines(line: DayDistrictRecord, city?: CityId): string[] {
         ...line.newShops.map((shop) =>
           fmt(STR.dayEnd.newShop, {
             place: placeName(line.district as DistrictIndex, shop.direction, city),
-            shop: SHOPS[shop.shop]?.name ?? '',
+            shop: shopsOf(city)[shop.shop]?.name ?? '',
           }),
         ),
       ];
@@ -366,7 +432,7 @@ export function dayLines(line: DayDistrictRecord, city?: CityId): string[] {
 
 /** 大学城解锁前，用本次日结的统计写明写字楼区未达到的四星条件。 */
 function officeReview(record: DayRecord, city: CityId | undefined, campusUnlocked: boolean): DayEndView['officeReview'] {
-  if (city === 'waterTown' || campusUnlocked || record.districts.some((line) => line.district === 2)) return null;
+  if (!isOriginalCity(city) || campusUnlocked || record.districts.some((line) => line.district === 2)) return null;
   const office = record.districts.find((line) => line.district === 1);
   const target = starRule(4);
   if (office === undefined || office.fromStar !== 3 || office.star !== 3 || office.n < STARS_V1.minSample || target === null) return null;
@@ -440,7 +506,7 @@ export function gainTotalLine(total: number, peaks: number): string | null {
  * 一次日结的小票。income 是今天的进账和之前各天的最好成绩，gain 是累计的对照，不给就不写纪录和累计。
  * 今天判过目标的高峰，写判了几场、其中几场全部达标。
  */
-export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null, city?: CityId, campusUnlocked = false): DayEndView {
+export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null, city?: CityId, campusUnlocked = false, reward: RewardView | null = null): DayEndView {
   const metrics: string[] = [];
   if (record.peaksJudged > 0) metrics.push(fmt(STR.metrics.dayEnd.goals, { judged: record.peaksJudged, cleared: record.peaksCleared }));
   const total = gain === null ? null : gainTotalLine(gain.total, gain.peaks);
@@ -460,9 +526,10 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
     ],
     lines: record.districts.flatMap((line) => dayLines(line, city)),
     officeReview: officeReview(record, city, campusUnlocked),
-    business: businessDayLines(record),
+    business: businessDayLines(record, city),
     effects: effectLines(record.effects),
     metrics,
+    reward,
     next: STR.summary.actions.next,
   };
 }
@@ -474,5 +541,7 @@ export function latestDayEnd(state: SimState): DayEndView | null {
   const index = days.length - 1;
   const record = days[index];
   if (record === undefined) return null;
-  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(campaign?.peaks ?? []), state.config.city, isUnlocked(state, 'showCampus'));
+  // 奖励卡只放在最近一次日结的小票上：它管的是日结之后的这一天
+  const reward = index === days.length - 1 ? rewardView(state) : null;
+  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(campaign?.peaks ?? []), state.config.city, isUnlocked(state, 'showCampus'), reward);
 }

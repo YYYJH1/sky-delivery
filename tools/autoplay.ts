@@ -14,8 +14,8 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { PATCH_ENV, PATCH_TABLES, applyPatch } from './autoplay-patch.ts';
 import type { CityId } from '../src/content/cities_v1.ts';
 import { CONTENT_VERSION, STEPS_PER_SECOND, isCityId } from '../src/core/index.ts';
-import { CLICK_DELAY, DECIDE_EVERY, DEFAULT_DAYS, NODE_INFO, POLICIES, POLICY_IDS, playGame, stepsToMinutes } from './autoplay-lib.ts';
-import type { MaintenancePolicy, PolicyId, RunRecord, SelectCards } from './autoplay-lib.ts';
+import { CLICK_DELAY, DECIDE_EVERY, DEFAULT_DAYS, MOUNTAIN_METHODS, NODE_INFO, POLICIES, POLICY_IDS, playGame, stepsToMinutes } from './autoplay-lib.ts';
+import type { MaintenancePolicy, MountainMethod, PolicyId, RunRecord, SelectCards } from './autoplay-lib.ts';
 import { renderMarkdown, summarize } from './autoplay-summary.ts';
 import { jsonReplacer, parseSeeds } from './headless-lib.ts';
 import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
@@ -35,8 +35,11 @@ export interface Task {
   expanded?: boolean;
   campusSetup?: boolean;
   business?: boolean;
+  dailyRewards?: boolean;
   decideEvery?: number;
   selectCards?: SelectCards;
+  newCareer?: boolean;
+  skipMethods?: readonly MountainMethod[];
 }
 
 // ---- 线程池 ----
@@ -63,7 +66,10 @@ function workerMain(): void {
         expanded: request.task.expanded,
         campusSetup: request.task.campusSetup,
         business: request.task.business,
+        dailyRewards: request.task.dailyRewards === true,
         decideEvery: request.task.decideEvery,
+        ...(request.task.newCareer === true ? { newCareer: true } : {}),
+        ...(request.task.skipMethods === undefined ? {} : { skipMethods: request.task.skipMethods }),
         ...(request.task.selectCards === undefined ? {} : { selectCards: request.task.selectCards }),
       });
       const reply: Reply = { runId: request.runId, id: request.id, ok: true, record };
@@ -212,6 +218,9 @@ const OPTIONS = {
   expanded: { type: 'boolean' },
   'campus-setup': { type: 'boolean' },
   'no-business': { type: 'boolean' },
+  'daily-rewards': { type: 'boolean' },
+  'new-career': { type: 'boolean' },
+  'skip-methods': { type: 'string' },
   'decision-minutes': { type: 'string' },
   resummarize: { type: 'string' },
   quiet: { type: 'boolean' },
@@ -220,7 +229,7 @@ const OPTIONS = {
 
 const HELP = `用法：npm run autoplay -- [选项]
 
-  --city <original|waterTown>  城市（默认 original）
+  --city <original|waterTown|mountain>  城市（默认 original）
   --policies <列表>   玩法，逗号分隔，默认全部：${POLICY_IDS.join(',')}
   --seeds <列表>      订单种子，如 42-91 或 42,43（默认 ${DEFAULT_SEEDS}，50 个）
   --days <n>          每局的游戏日数（默认 ${DEFAULT_DAYS}，一倍速 ${DEFAULT_DAYS * 6} 分钟，足够看清结局）
@@ -237,6 +246,9 @@ const HELP = `用法：npm run autoplay -- [选项]
   --expanded          均衡和全程不换卡的玩法使用起降点、业务、采购员和阶段奖励
   --campus-setup      原城的扩展玩法中先攒够开通和配机费用，优先配齐大学城本地起降点和首站
   --no-business       历史对照用，关闭全部业务和试单
+  --daily-rewards     开通日结二选一：每天日结出两张奖励卡，自动玩家不挑，午高峰开始时按第一张算
+  --new-career        新开业经营档的基础飞行速度（乘 0.95），玩家真实开的档就是这样。缺省保留历史对照速度
+  --skip-methods <列表>  山城里不用的办法，逗号分隔：${MOUNTAIN_METHODS.join('、')}。核对各样办法的作用用，缺省全用
   --decision-minutes <n>  开局教学结束后，每隔 n 分钟操作一次。缺省每秒钟操作一次
   --resummarize <目录>  不重跑，读目录里的 runs.jsonl，重写 nodes.csv、summary.md 和 summary.json
   --quiet             不打印汇总表
@@ -260,6 +272,14 @@ function parseSelectCards(text: string | undefined): SelectCards | undefined {
   const known = CAMPAIGN_RULES_V1.select;
   if (parts.length !== 2 || parts.some((id) => !known.includes(id))) throw new RangeError(`--select-cards needs two cards from ${known.join(', ')}, got "${text}"`);
   return { noon: parts[0] as string, evening: parts[1] as string };
+}
+
+/** --skip-methods 的值：逗号分隔的山城办法。 */
+function parseMethods(text: string | undefined): MountainMethod[] {
+  if (text === undefined || text.trim() === '') return [];
+  const names = text.split(',').map((name) => name.trim());
+  for (const name of names) if (!(MOUNTAIN_METHODS as readonly string[]).includes(name)) throw new RangeError(`unknown mountain method "${name}"`);
+  return names as MountainMethod[];
 }
 
 function parsePolicies(text: string | undefined): PolicyId[] {
@@ -329,10 +349,16 @@ async function main(): Promise<void> {
   const expanded = values.expanded === true;
   const campusSetup = values['campus-setup'] === true;
   const business = values['no-business'] !== true;
+  const dailyRewards = values['daily-rewards'] === true;
+  const newCareer = values['new-career'] === true;
+  const skipMethods = parseMethods(values['skip-methods']);
   const maintenance = values.maintenance;
   if (maintenance !== undefined && maintenance !== 'early' && maintenance !== 'staged') throw new RangeError('unknown maintenance policy');
   for (const policy of policies) for (const seed of seeds) tasks.push({
     city, policy, seed, days, clickDelay, shadow, maintenance, expanded, campusSetup, business, decideEvery,
+    ...(dailyRewards ? { dailyRewards } : {}),
+    ...(newCareer ? { newCareer } : {}),
+    ...(skipMethods.length === 0 ? {} : { skipMethods }),
     ...(selectCards === undefined ? {} : { selectCards }),
   });
   const t0 = performance.now();
@@ -370,7 +396,7 @@ async function main(): Promise<void> {
     contentVersion: CONTENT_VERSION,
     patch, // 试数值的补丁，没有时为 null：有补丁时这批数据对应的内容表不是仓库里的那一份
     workers,
-    settings: { city, policies, seeds, days, clickDelay, decideEvery, shadow, maintenance: maintenance ?? null, expanded, campusSetup, business, selectCards: selectCards ?? null },
+    settings: { city, policies, seeds, days, clickDelay, decideEvery, shadow, maintenance: maintenance ?? null, expanded, campusSetup, business, dailyRewards, newCareer, skipMethods, selectCards: selectCards ?? null },
     runs: records.length,
     wallSeconds: Math.round(wallMs) / 1000,
     files: {

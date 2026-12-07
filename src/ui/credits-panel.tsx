@@ -2,22 +2,23 @@
 // 沿用设置页的纸样式，从标题画面和结局纸条都能打开，右上角有「关闭」，Esc 也能关。
 // 只用键盘也能用：打开时焦点在「查看许可全文」上，回车展开，Tab 到许可全文的框里，用方向键、翻页键和 Home、End 滚动。
 // 许可全文是两份随游戏附带的说明（credits-text.ts），按块排版（credits.ts）。许可证原文放在代码块里，原样显示。
+// 第一份说明开头的段落写给仓库的读者，页面里换成写给玩家的一段。桌面版的程序库清单多一行 Electron，清单下有一句说明，网页版没有。
 // 部件只读 state.ts 里的界面状态，点击交给 actions。文字全部取自词表。
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { STR } from '../content/strings.zh.ts';
-import { CREDIT_FONTS, CREDIT_LIBRARIES, cellLines, inlineParts, parseDocument } from './credits.ts';
+import { CREDIT_FONTS, cellLines, creditLibraries, inlineParts, parseDocument, replaceFirstParagraph } from './credits.ts';
 import type { CreditEntry, DocBlock } from './credits.ts';
 import { FONT_SOURCES_TEXT, THIRD_PARTY_TEXT } from './credits-text.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
-import { actions } from './state.ts';
+import { actions, desktopShell } from './state.ts';
 
 const TEXT = STR.shell.credits;
 
-/** 两份说明按块拆好，载入页面时排一次就够。 */
-const DOCUMENTS: readonly (readonly DocBlock[])[] = [parseDocument(THIRD_PARTY_TEXT), parseDocument(FONT_SOURCES_TEXT)];
+/** 两份说明按块拆好，载入页面时排一次就够。第一份说明开头的段落换成写给玩家的一段。 */
+const DOCUMENTS: readonly (readonly DocBlock[])[] = [replaceFirstParagraph(parseDocument(THIRD_PARTY_TEXT), TEXT.licenseIntro), parseDocument(FONT_SOURCES_TEXT)];
 
-/** 清单：每项一行，左边是名称，右边是许可证。 */
-function CreditList({ part, title, entries }: { part: string; title: string; entries: readonly CreditEntry[] }) {
+/** 清单：每项一行，左边是名称，右边是许可证。note 给出时写在清单下面。 */
+export function CreditList({ part, title, entries, note }: { part: string; title: string; entries: readonly CreditEntry[]; note?: string }) {
   return (
     <section class="credits-section" data-part={part}>
       <h3>{title}</h3>
@@ -29,6 +30,7 @@ function CreditList({ part, title, entries }: { part: string; title: string; ent
           </li>
         ))}
       </ul>
+      {note === undefined ? null : <p class="credits-note" data-part={`${part}-note`}>{note}</p>}
     </section>
   );
 }
@@ -93,12 +95,13 @@ function LicenseText() {
 }
 
 export function CreditsPanel() {
+  const desktop = desktopShell.value;
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => toggle.current?.focus(), []);
   return (
     <div class="menu-corner credits-corner">
-      <Sheet kind="strip" seed={123} class="block paper menu credits-panel" part="credits-panel"
+      <Sheet kind="strip" seed={123} class={desktop ? 'block paper menu credits-panel credits-desktop' : 'block paper menu credits-panel'} part="credits-panel"
         attrs={{ role: 'region', 'aria-labelledby': 'credits-title' }}>
         <div class="panel-heading menu-heading">
           <strong id="credits-title">{TEXT.title}</strong>
@@ -110,7 +113,7 @@ export function CreditsPanel() {
             <p class="credits-author" data-part="credits-author">{TEXT.author}</p>
           </section>
           <CreditList part="credits-fonts" title={TEXT.fonts} entries={CREDIT_FONTS} />
-          <CreditList part="credits-libraries" title={TEXT.libraries} entries={CREDIT_LIBRARIES} />
+          <CreditList part="credits-libraries" title={TEXT.libraries} entries={creditLibraries(desktop)} note={desktop ? TEXT.desktopRuntimeNote : undefined} />
           <section class="credits-section" data-part="credits-licenses">
             <h3>{TEXT.licenses}</h3>
             <button type="button" class="business-action credits-toggle" data-part="credits-toggle" ref={toggle}

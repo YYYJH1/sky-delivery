@@ -9,13 +9,14 @@ export const TUTORIAL_BASICS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder',
 const CORE_TOPICS = [
   'firstOrder', 'autoDispatchOn', 'firstRedOrder', 'canAddBay', 'gateBusy', 'openOffice', 'boardReady', 'dataClerk',
 ] as const;
-const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps'] as const;
-const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown'] as const;
+const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps', 'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket'] as const;
+const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown', 'mountain'] as const;
 
 export type TutorialTopicId = typeof TOPICS[number];
 
 const GUIDE_ORDER: readonly TutorialTopicId[] = [
-  'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'canAddBay', 'gateBusy', 'openOffice',
+  'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'mountain', 'canAddBay', 'gateBusy', 'openOffice',
+  'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket',
   'buildPad', 'business', 'procurement', 'activities', 'operatingWeek', 'maps', 'boardReady', 'dispatchPlan', 'dataClerk',
 ];
 
@@ -72,6 +73,10 @@ export function seedTutorialProgress(
   if (state.config.city === 'waterTown' && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
     result = completeTutorialTopic(result, 'waterTown');
   }
+  // 山城的旧档：已经玩过的局不再提示进城的那一条
+  if (state.config.city === 'mountain' && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
+    result = completeTutorialTopic(result, 'mountain');
+  }
   return result;
 }
 
@@ -94,6 +99,7 @@ export function createTutorialView(
   const tagged = new Set<TutorialTopicId>(available);
   tagged.add('maps');
   if (city === 'waterTown') tagged.add('waterTown');
+  if (city === 'mountain') tagged.add('mountain');
   if (clockReady(state)) tagged.add('clock');
   for (const tip of state.campaign?.tips ?? []) {
     if (isTutorialTopic(tip.id)) tagged.add(tip.id);
@@ -126,6 +132,8 @@ export function createTutorialView(
       coach = { id: firstTip.id, text: tipText(firstTip, city), ...(firstTip.station === null ? {} : { station: firstTip.station }) };
     } else if (tagged.has('waterTown') && !completed.has('waterTown')) {
       coach = { id: 'waterTown', text: STR.tutorial.topics.waterTown.body };
+    } else if (tagged.has('mountain') && !completed.has('mountain')) {
+      coach = { id: 'mountain', text: STR.tutorial.topics.mountain.body };
     } else if (tagged.has('clock') && !completed.has('clock')) {
       coach = { id: 'clock', text: STR.tutorial.topics.clock.body };
     }
@@ -133,6 +141,7 @@ export function createTutorialView(
 
   const topics = GUIDE_ORDER.filter((id) => {
     if (id === 'waterTown') return city === 'waterTown';
+    if (id === 'mountain') return city === 'mountain';
     return !(CONTEXTUAL_TOPICS as readonly string[]).includes(id) || tagged.has(id) || completed.has(id);
   }).map((id) => ({ id, status: completed.has(id) ? 'done' : tagged.has(id) ? 'ready' : 'locked' } as const));
 

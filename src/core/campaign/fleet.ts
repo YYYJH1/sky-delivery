@@ -3,16 +3,17 @@
 // - 高峰窗口内（peakWindow，午、晚两场的下单时段）：按无人机的归属站累计五类的「架·步」数，
 //   另外按归属站累计回站飞行的「架·步」数（飞行并且在回站，是空载飞行的一部分，五类的数不变），
 //   以及每座站「至少有 1 架无人机等待起飞」和「至少有 1 架无人机排队」的步数，站按无人机所在的站（station）归属。
-//   放行起飞的架次由起降口阶段调用 recordSortie 累加。
+//   派出的趟数由起降口阶段（放行起飞）和空中接单（回站路上接单的一趟没有起飞）调用 recordSortie 累加。
 // - 全天：按时刻分 24 段，累计全部无人机和其中占用的「架·步」数。占用指不是停放，或者停放但电量没有充满、正在充电。
 // 每一步只做与「无人机数加站数」同级的工作：扫描一遍无人机，扫描一遍站，不碰订单列表。
 // 小结时刻读出当场高峰的计数（summary.ts），日结时读出当天的计数（settle.ts），读完清零。
 import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, DroneState } from '../constants.ts';
 import { fleetBatteryCapacity, isHandling } from '../equipment.ts';
+import { droneBatteryCapacity } from '../fleet-kinds.ts';
 import { peakAt } from '../systems/schedule.ts';
 import type { DayTally, Drone, FleetTally, PeakTally, SimState } from '../types.ts';
 
-/** 机队时间的五类，也是计数行里五项的顺序。作业包括等待出餐。 */
+/** 机队时间的五类，也是计数行里五项的顺序。作业包括等待出餐和在中转站补电，排队包括在中转站旁边等充电位。 */
 export const FleetClass = { Loaded: 0, Empty: 1, Work: 2, Queue: 3, Parked: 4 } as const;
 export const FLEET_CLASSES = 5;
 
@@ -62,9 +63,11 @@ export function fleetClassOf(d: Drone): number {
     case DroneState.Pick:
     case DroneState.Drop:
     case DroneState.Prep:
+    case DroneState.Charge:
       return FleetClass.Work;
     case DroneState.TakeoffQueue:
     case DroneState.LandQueue:
+    case DroneState.TransferQueue:
       return FleetClass.Queue;
     case DroneState.Dock:
       // 停在机位上但已经接单，还没进起降口的队列，也算排队
@@ -114,7 +117,7 @@ export function recordFleet(state: SimState): void {
     if (d.removed) continue;
     const cls = fleetClassOf(d);
     all += 1;
-    if (cls !== FleetClass.Parked || d.battery < capacity) used += 1;
+    if (cls !== FleetClass.Parked || d.battery < (d.kind === undefined ? capacity : droneBatteryCapacity(state, d))) used += 1;
     if (waiting === null || queued === null) continue;
     const row = peak.fleet[d.home] as number[];
     row[cls] = (row[cls] ?? 0) + 1;
@@ -138,7 +141,7 @@ export function recordFleet(state: SimState): void {
   }
 }
 
-/** 起降口放行一架无人机起飞时调用，高峰窗口内才计。 */
+/** 派出一趟时调用，高峰窗口内才计：起降口放行一架无人机起飞，或者回站路上的无人机接了新的一趟。station 是这一趟从哪座站算起。 */
 export function recordSortie(state: SimState, station: number): void {
   const campaign = state.campaign;
   if (campaign === null || peakAt(state.step) < 0) return;

@@ -2,7 +2,7 @@
 
 # 第三方许可说明
 
-本仓库的游戏代码以 MIT 许可发布，见 `LICENSE`。网页版的构建产物里含有或附带下列第三方软件和字体。每一项写名称、版本、许可证和版权行，以及随包或随字体附带的许可证原文。
+本仓库的游戏代码以 MIT 许可发布，见 `LICENSE`。网页版的构建产物和 Windows 桌面版里含有或附带下列第三方软件和字体。每一项写名称、版本、许可证和版权行，以及随包或随字体附带的许可证原文。Windows 桌面版另带的 Electron 运行时写在最后一节。
 
 ## npm 包
 
@@ -411,3 +411,41 @@ Google Fonts 版附带的许可证文件开头有各自的版权行：`OFL-NotoS
 ### 对字体做的改动
 
 OFL 允许修改，改过的版本仍用 OFL。这里的字体文件都是子集：只留游戏用到的字，加上半角可打印字符和几个版式符号。字形提示去掉了。可变字体取了实例，思源宋体取 wght=700，思源黑体把字重轴限在 400 到 700。每种字体的字体名加了后缀「Sky Subset」。思源黑体声明了保留字体名「Source」，所以新名字里不含它，另外三种没有保留字体名。名称表里的版权、许可证和许可证网址条目没有改。OS/2 的嵌入标志 fsType 没有改，缝合像素字体是 4，即仅限预览和打印嵌入。`public/fonts/SOURCES_zh.md` 写了子集是怎样做的，以及每个原件的大小和 SHA-256。
+
+## 桌面版的运行时
+
+Windows 桌面版在上面列出的软件和字体之外，还附带 Electron 45.6.1 运行时。网页版没有这一项。
+
+### Electron 45.6.1
+
+许可证：MIT。版权：Copyright (c) Electron contributors / Copyright (c) 2013-2020 GitHub Inc.
+
+许可证原文随桌面版放在程序目录的 `LICENSE.electron.txt` 里。下面原样复制了它。
+
+```text
+Copyright (c) Electron contributors
+Copyright (c) 2013-2020 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Chromium、Node.js 等组件
+
+Electron 运行时还含有 Chromium、Node.js 等组件。它们的许可说明随桌面版放在程序目录的 `LICENSES.chromium.html` 里。

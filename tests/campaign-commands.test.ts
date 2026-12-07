@@ -63,15 +63,15 @@ function takeoffRecorder(starts: number[]): StepObserver {
 describe('价格', () => {
   it('飞机：一座站的第 1、2 架是基础价，第 n 架（n 不小于 3）是 round(基础价 × 增长率^(n-3))', () => {
     const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-    expect(all.map(dronePrice)).toEqual(all.map(droneAt));
-    expect([1, 2, 3].map(dronePrice)).toEqual([FIRST_DRONE, FIRST_DRONE, FIRST_DRONE]);
+    expect(all.map((n) => dronePrice(n))).toEqual(all.map(droneAt));
+    expect([1, 2, 3].map((n) => dronePrice(n))).toEqual([FIRST_DRONE, FIRST_DRONE, FIRST_DRONE]);
     // 增长率大于 1：越往后越贵
     for (let n = 4; n <= 12; n++) expect(dronePrice(n)).toBeGreaterThan(dronePrice(n - 1));
   });
 
   it('停机位：新站自带 2 个，第 n 个（n 不小于 3）是 round(基础价 × 增长率^(n-3))', () => {
     const all = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-    expect(all.map(bayPrice)).toEqual(all.map(bayAt));
+    expect(all.map((n) => bayPrice(n))).toEqual(all.map(bayAt));
     expect(bayPrice(3)).toBe(FIRST_BAY);
     for (let n = 4; n <= 12; n++) expect(bayPrice(n)).toBeGreaterThan(bayPrice(n - 1));
   });

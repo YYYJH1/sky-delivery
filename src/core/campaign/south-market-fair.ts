@@ -1,4 +1,5 @@
 import { orderPromiseSteps } from '../business-conditions.ts';
+import { isOriginalCity } from '../cities.ts';
 import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER_SECOND } from '../constants.ts';
 import { createRng, nextInt, nextRange } from '../rng.ts';
 import { addOrder, orderById } from '../systems/orders.ts';
@@ -22,7 +23,7 @@ const FINAL_WAVE_OFFSET = ((SOUTH_MARKET_FAIR.count / SOUTH_MARKET_FAIR.waveSize
 /** 何时最早能再次出餐。没有开通南岸，或者已有活动待结算时为 null。 */
 export function southMarketFairNextDay(state: SimState): number | null {
   const campaign = state.campaign;
-  if (campaign?.ending == null || state.config.city === 'waterTown' || campaign.districts[DISTRICT_SOUTH_MARKET]?.open !== true) return null;
+  if (campaign?.ending == null || !isOriginalCity(state.config.city) || campaign.districts[DISTRICT_SOUTH_MARKET]?.open !== true) return null;
   const previous = campaign.southMarketFair;
   if (previous?.result === null) return null;
   let day = Math.max(dayOf(state.step) + 1, previous === undefined ? 0 : previous.day + SOUTH_MARKET_FAIR.cooldown);

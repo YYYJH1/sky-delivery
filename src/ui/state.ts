@@ -3,14 +3,18 @@
 // 游戏状态算出来的界面数据（uiData）也放在这里，由 game.ts 每秒最多更新十次。
 // 部件的点击通过 actions 交给 game.ts 去做，部件自己不碰游戏状态，也不引用核心。
 import { signal } from '@preact/signals';
-import type { ChallengeView, EastTrainsPlan, FirstShiftDefinition, PlazaGroundDefinition, PlazaGroundPlan, RoofForecastResult, TwinFerriesDefinition } from '../app/index.ts';
+import type {
+  ChallengeView, EastTrainsPlan, FirstShiftDefinition, PlazaGroundDefinition, PlazaGroundPlan, RoofForecastResult, TwinFerriesDefinition, ValleyNightDefinition,
+  ValleyNightPlan,
+} from '../app/index.ts';
 import { DEFAULT_SETTINGS } from '../audio/index.ts';
 import type { AudioSettings } from '../audio/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { RuleId } from '../content/strings.zh.ts';
 import type { CareerSlot } from '../save/index.ts';
 import type { BoardCard } from './board.ts';
-import type { ChallengeRecords, ShiftId } from './challenge-mode.ts';
+import type { GroundModeOption } from './ground.ts';
+import type { ChallengeOrdersView, ChallengeRecords, OrderSetRecords, ShiftId } from './challenge-mode.ts';
 import type { PlazaGroundReasons } from './challenge-plaza-ground.ts';
 import type { SavePanelCommand, SavePanelView } from './save-panel-model.ts';
 import type { BusinessCommand } from './business.ts';
@@ -19,6 +23,7 @@ import type { ForecastPlan, ForecastSheetState } from './forecast.ts';
 import { CARD_HEIGHT } from './map-layout.ts';
 import type { PlacedRoofLabel } from './map-layout.ts';
 import type { BuildKind } from './roofs.ts';
+import type { RouteReplayView } from './route-replay.ts';
 import type { PeakKey } from './schedule.ts';
 import type { TutorialView } from './tutorial.ts';
 import type { ServiceCommand } from './service.ts';
@@ -92,6 +97,44 @@ export const cardHeight = signal(CARD_HEIGHT);
 export const run = signal<{ readonly paused: boolean; readonly speed: Speed }>({ paused: false, speed: 1 });
 export const selected = signal<number | null>(null);
 export const anchor = signal<StationAnchor | null>(null);
+/** 选中的地面站（核心里地面站的编号），没有为 null。地面站和普通站点一次只选中一个。 */
+export const selectedGround = signal<number | null>(null);
+/** 选中的地面站的小标记在窗口里的位置，小卡摆在它旁边。 */
+export const groundAnchor = signal<StationAnchor | null>(null);
+
+/** 选地面站的路口时，一个空路口上的价签：路口的编号，价签在窗口里的位置，价格，钱不够时变淡。 */
+export interface GroundNodeTag {
+  readonly node: number;
+  readonly x: number;
+  readonly y: number;
+  readonly price: number;
+  readonly dim: boolean;
+}
+export const groundNodeTags = signal<readonly GroundNodeTag[]>([]);
+
+/** 谷地夜市开班前，地图上标出的一个候选路口：哪一个，名称，在窗口里的位置，是不是现在选的。 */
+export interface ValleyNightNodeTag {
+  readonly station: 'near' | 'far';
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly selected: boolean;
+}
+export const valleyNightNodes = signal<readonly ValleyNightNodeTag[]>([]);
+/** 选中的中转站（核心里中转站的编号），没有为 null。中转站、地面站和普通站点一次只选中一个。 */
+export const selectedTransfer = signal<number | null>(null);
+/** 选中的中转站的平台在窗口里的位置，小卡摆在它旁边。 */
+export const transferAnchor = signal<StationAnchor | null>(null);
+
+/** 选中转站的位置时，一个空着的候选位置上的价签：候选位置的下标，价签在窗口里的位置，价格，钱不够时变淡。 */
+export interface TransferSpotTag {
+  readonly spot: number;
+  readonly x: number;
+  readonly y: number;
+  readonly price: number;
+  readonly dim: boolean;
+}
+export const transferSpotTags = signal<readonly TransferSpotTag[]>([]);
 export const buildMode = signal(false);
 export const buildKind = signal<BuildKind>('buildStation');
 export const buildDistrict = signal<number | null>(null);
@@ -115,7 +158,8 @@ export const guideOpen = signal(false);
 export const forecastOptionsVisible = signal(false);
 export const tutorialView = signal<TutorialView | null>(null);
 export type ChallengeAirspace = NonNullable<ChallengeView['airspace']>;
-export const challengePanel = signal<((ChallengeView | ChallengeView<FirstShiftDefinition> | ChallengeView<TwinFerriesDefinition> | ChallengeView<PlazaGroundDefinition>) & {
+export const challengePanel = signal<((ChallengeView | ChallengeView<FirstShiftDefinition> | ChallengeView<TwinFerriesDefinition> | ChallengeView<PlazaGroundDefinition>
+  | ChallengeView<ValleyNightDefinition>) & {
   readonly stations: number;
   readonly drones: number;
   readonly mealOrdinaryPending: number | null;
@@ -125,8 +169,10 @@ export const challengePanel = signal<((ChallengeView | ChallengeView<FirstShiftD
   readonly firstClear: boolean;
   /** 双渡口开班前建站的入口：现在允许的屋顶里最低的价格，以及余额够不够。没有能建的屋顶，或者不是双渡口时为 null。 */
   readonly twinBuild: { readonly price: number; readonly dim: boolean } | null;
-  /** 广场地面配送开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。 */
+  /** 广场地面配送和谷地夜市开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。 */
   readonly plazaReasons: PlazaGroundReasons | null;
+  /** 这一班用的订单：编号、挑战码，以及开班纸条上能不能换一套。 */
+  readonly orders: ChallengeOrdersView;
 }) | null>(null);
 export const airspaceMap = signal<{
   readonly phase: 'upcoming' | 'active';
@@ -134,6 +180,8 @@ export const airspaceMap = signal<{
 } | null>(null);
 export const challengeAvailable = signal(false);
 export const challengeRecords = signal<ChallengeRecords>({});
+/** 各关换过订单的成绩，单独记，不计入通关。 */
+export const orderSetRecords = signal<OrderSetRecords>({});
 /** 老街首班已经开放：原城任一经营档第一次日结之后。它和六关的顺序解锁无关。 */
 export const firstShiftOpen = signal(false);
 /** 日结小票上给出「试试老街首班」。只在首个日结的小票开着时有，小票收起就取消。 */
@@ -141,8 +189,10 @@ export const firstShiftOffer = signal(false);
 export const cityTravel = signal<{
   readonly current: CityId;
   readonly waterTownReached: boolean;
+  /** 山城可以进了：水乡有过结局，或者山城已有存档。 */
+  readonly mountainReached: boolean;
   readonly progress?: Readonly<Partial<Record<CityId, { readonly day: number; readonly clock: string; readonly name: string }>>>;
-}>({ current: 'original', waterTownReached: false });
+}>({ current: 'original', waterTownReached: false, mountainReached: false });
 export const toast = signal<ToastInfo | null>(null);
 export const windowView = signal<WindowView>(windowViewFor(DESIGN_WIDTH, DESIGN_HEIGHT));
 /** 同一个浏览器里已经有别的页面在运行，这个页面停止。 */
@@ -153,6 +203,8 @@ export const mapFailed = signal(false);
 export const settingsOpen = signal(false);
 /** 制作人员页开着。从标题画面和结局纸条打开，开着时游戏停着（借用菜单的暂停）。 */
 export const creditsOpen = signal(false);
+/** 站长手册开着。从游戏菜单打开，菜单开着，手册代替菜单，开着时游戏停着（借用菜单的暂停）。 */
+export const handbookOpen = signal(false);
 /** 桌面版：外壳在页面里放了 window.skyDesktop。标题画面据此显示「退出」，存档页据此换提示。网页版为 false。 */
 export const desktopShell = signal(false);
 /** 声音设置现在的值，设置页按它画滑杆和勾选框。改设置由 game.ts 经过 actions.setSound 做，这里只放一份给界面读。 */
@@ -181,6 +233,10 @@ export const pickingDistrict = signal(false);
 export const noteDistrict = signal(0);
 export const mapFocus = signal<number | null>(null);
 export const summaryPhase = signal<SummaryPhase>('closed');
+/** 航线回看开着：地图上叠着一场高峰的航线，地图上方有一条回看条。游戏照常运行，点「收起」或按 Esc 收起。 */
+export const routeStrip = signal<RouteReplayView | null>(null);
+/** 回看画到的游戏时刻，写成 12:05 这样。只在文字变了才更新，回看条不用每帧重画。 */
+export const routeClock = signal('');
 /** 日结小票开着。游戏照常运行，点「继续」收起小票。 */
 export const dayEndOpen = signal(false);
 /** 结局的提示开着，点一下收起，游戏照常运行。 */
@@ -210,6 +266,24 @@ export interface Actions {
   clickRoofForecast(): void;
   clickAddBay(): void;
   clickAddDrone(): void;
+  /** 购买货运机，买在选中的站上。 */
+  clickAddCargo(): void;
+  /** 选址时点环路上的一个路口：在这里建地面站。 */
+  clickGroundNode(node: number): void;
+  /** 在一座地面站买一辆地面车。 */
+  clickGroundVehicle(station: number): void;
+  /** 退回当日买的地面车或者当日建的地面站。 */
+  clickGroundRefund(station: number, what: 'vehicle' | 'station'): void;
+  /** 切换车和无人机的派单方式，免费。 */
+  setGroundMode(mode: GroundModeOption['mode']): void;
+  /** 收起地面站的小卡。 */
+  closeGround(): void;
+  /** 选址时点一个候选位置：在这里建中转站。 */
+  clickTransferSpot(spot: number): void;
+  /** 退回当日建的中转站。现在退不了时核心给原因，界面弹出提示。 */
+  clickTransferRefund(station: number): void;
+  /** 收起中转站的小卡。 */
+  closeTransfer(): void;
   clickUpgrades(): void;
   hireMechanic(): void;
   clickBusiness(): void;
@@ -248,7 +322,14 @@ export interface Actions {
   toggleTutorial(): void;
   skipTutorial(): void;
   closeStation(): void;
-  openChallenge(id: ShiftId): void;
+  /** 打开一个题面。orders 是订单编号，缺省是 0，也就是关卡原来的订单。 */
+  openChallenge(id: ShiftId, orders?: number): void;
+  /** 开班纸条上换到编号表里的下一套订单，页面重新载入。 */
+  switchChallengeOrders(): void;
+  /** 开班纸条上换回关卡原来的订单，页面重新载入。 */
+  restoreChallengeOrders(): void;
+  /** 复制挑战码。浏览器不让复制时选中码，让玩家自己复制。 */
+  copyChallengeCode(): void;
   startChallenge(): void;
   planChallenge(peak: PeakKey): void;
   focusAirspace(): void;
@@ -258,6 +339,8 @@ export interface Actions {
   setEastTrainsPlan(change: Partial<EastTrainsPlan>): void;
   /** 广场地面配送开班前改选择：派单方式，是否给写字楼站补一架无人机。只在开班前有效。 */
   setPlazaGroundPlan(change: Partial<PlazaGroundPlan>): void;
+  /** 谷地夜市开班前改选择：地面站的路口，派单方式，准备预算买什么。只在开班前有效。 */
+  setValleyNightPlan(change: Partial<ValleyNightPlan>): void;
   retryChallenge(): void;
   nextChallenge(): void;
   returnFromChallenge(): void;
@@ -276,6 +359,10 @@ export interface Actions {
   closeCredits(): void;
   openSettings(): void;
   closeSettings(): void;
+  /** 菜单里的「站长手册」：打开手册，手册代替菜单。 */
+  openHandbook(): void;
+  /** 手册的「关闭」和 Esc：收起手册，回到菜单。 */
+  closeHandbook(): void;
   /** 改声音设置的几项，立刻生效并保存，不合格的值被丢掉。 */
   setSound(patch: Partial<AudioSettings>): void;
   /** 放一声音效试听，拖完音量滑杆之后用。 */
@@ -308,10 +395,17 @@ export interface Actions {
   clickSummaryContinue(): void;
   clickSummaryBoard(): void;
   openDayEnd(): void;
+  /** 看一场高峰的航线，index 是它在 campaign.peaks 里的位置。高峰小结开着时先收起，游戏照常运行。 */
+  openRoutes(index: number): void;
+  /** 回看从头再画一遍。 */
+  replayRoutes(): void;
+  closeRoutes(): void;
   /** 日结小票上的「试试老街首班」：保存经营档，进入老街首班。 */
   clickDayEndFirstShift(): void;
   clickDayEndContinue(): void;
   clickDayEndInspectOffice(): void;
+  /** 日结小票上的奖励卡：挑第 card 张，午高峰开始之前可以改选。 */
+  clickRewardCard(card: number): void;
   clickEnding(): void;
   openEnding(): void;
   clickEndingBreakfast(): void;
@@ -332,6 +426,15 @@ export const actions: Actions = {
   clickRoofForecast: none,
   clickAddBay: none,
   clickAddDrone: none,
+  clickAddCargo: none,
+  clickGroundNode: none,
+  clickGroundVehicle: none,
+  clickGroundRefund: none,
+  setGroundMode: none,
+  closeGround: none,
+  clickTransferSpot: none,
+  clickTransferRefund: none,
+  closeTransfer: none,
   clickUpgrades: none,
   hireMechanic: none,
   clickBusiness: none,
@@ -371,6 +474,9 @@ export const actions: Actions = {
   skipTutorial: none,
   closeStation: none,
   openChallenge: none,
+  switchChallengeOrders: none,
+  restoreChallengeOrders: none,
+  copyChallengeCode: none,
   startChallenge: none,
   planChallenge: none,
   focusAirspace: none,
@@ -378,6 +484,7 @@ export const actions: Actions = {
   prioritizeChallengeMeal: none,
   setEastTrainsPlan: none,
   setPlazaGroundPlan: none,
+  setValleyNightPlan: none,
   retryChallenge: none,
   nextChallenge: none,
   returnFromChallenge: none,
@@ -390,6 +497,8 @@ export const actions: Actions = {
   closeCredits: none,
   openSettings: none,
   closeSettings: none,
+  openHandbook: none,
+  closeHandbook: none,
   setSound: none,
   previewSound: none,
   toggleFullscreen: none,
@@ -412,9 +521,13 @@ export const actions: Actions = {
   clickSummaryContinue: none,
   clickSummaryBoard: none,
   openDayEnd: none,
+  openRoutes: none,
+  replayRoutes: none,
+  closeRoutes: none,
   clickDayEndFirstShift: none,
   clickDayEndContinue: none,
   clickDayEndInspectOffice: none,
+  clickRewardCard: none,
   clickEnding: none,
   openEnding: none,
   clickEndingBreakfast: none,

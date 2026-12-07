@@ -1,7 +1,8 @@
 // 制作人员页的内容：字体和程序库的清单，许可全文的排版。
 // 清单里的名称和许可证与随游戏附带的两份说明一致（licenses/third-party_zh.md 和 public/fonts/SOURCES_zh.md），测试逐项核对。
 // 许可全文就是那两份 Markdown。这里把它们拆成标题、段落、列表、表格和代码块几种块，页面（credits-panel.tsx）再按块排版。
-// 代码块是许可证原文，一个字符也不改。纯函数，不碰 DOM。
+// 代码块是许可证原文，一个字符也不改。第一份说明开头的段落是写给仓库读者的，页面用 replaceFirstParagraph 换成写给玩家的一段，别的块照旧。
+// 纯函数，不碰 DOM。
 
 /** 清单里的一项：名称和许可证的名称。 */
 export interface CreditEntry {
@@ -32,6 +33,14 @@ export const CREDIT_LIBRARIES: readonly CreditEntry[] = [
   { name: 'parse-svg-path', license: 'MIT' },
   { name: 'tiny-lru', license: 'BSD-3-Clause' },
 ];
+
+/** 桌面版带的 Electron 运行时。它不在网页的构建产物里，所以不在 CREDIT_LIBRARIES 里，桌面版的清单在最后多列这一行。 */
+export const CREDIT_DESKTOP_RUNTIME: CreditEntry = { name: 'Electron', license: 'MIT' };
+
+/** 程序库的清单：网页版是打进游戏页面的那些库，桌面版在最后多一行 Electron。 */
+export function creditLibraries(desktop: boolean): readonly CreditEntry[] {
+  return desktop ? [...CREDIT_LIBRARIES, CREDIT_DESKTOP_RUNTIME] : CREDIT_LIBRARIES;
+}
 
 /** 许可全文里的一块。 */
 export type DocBlock =
@@ -120,6 +129,12 @@ export function parseDocument(markdown: string): DocBlock[] {
     }
   }
   return blocks;
+}
+
+/** 把块里的第一个段落换成 text，别的块原样不动。没有段落时原样返回。返回新数组，不改传进来的块。 */
+export function replaceFirstParagraph(blocks: readonly DocBlock[], text: string): DocBlock[] {
+  const at = blocks.findIndex((block) => block.kind === 'paragraph');
+  return blocks.map((block, i) => (i === at ? { kind: 'paragraph', text } : block));
 }
 
 /** 一段行内文字：code 为真的是反引号里的部分。 */

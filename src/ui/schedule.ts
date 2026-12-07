@@ -96,6 +96,46 @@ export const TICK_MARKS: readonly TickMark[] = [10, 12, 14, 16, 18, 20].map((hou
   at: (hour * 60 - DAY_START_MINUTES) / DAY_LENGTH_MINUTES,
 }));
 
+// ---- 段名的摆放：时间轴上方一行字，午高峰、晚高峰、业务和限飞各写一个名，不叠在一起 ----
+
+/** 段名的字号，同样式表里 .band-name，一个字占这么宽，设计像素。 */
+export const BAND_NAME_EM = 14;
+/** 两个段名之间至少留的空：一个字宽。 */
+export const BAND_NAME_GAP = 14;
+
+/** 一个段名在纸条上占的范围，左右两端，纸条坐标。 */
+export interface NameSpan {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** 一段文字的宽度。 */
+export function nameWidth(text: string): number {
+  return [...text].length * BAND_NAME_EM;
+}
+
+/** 文字居中放在 center 时占的范围。 */
+export function centeredNameSpan(center: number, text: string): NameSpan {
+  const half = nameWidth(text) / 2;
+  return { from: center - half, to: center + half };
+}
+
+/**
+ * 限飞段名的左端（从左往右写）。限飞时段常落在晚高峰里，正对着时段写会压住「晚高峰」，所以先取正对着时段的位置，
+ * 离别的段名不到 BAND_NAME_GAP 时，试挪到它的右边或左边，几个位置里取中心离时段中心最近、不压任何一个段名、也不超出纸条的一个。
+ * 都放不下时写在最右边。center 是时段的中心，taken 是已经占着的段名，width 是纸条的宽。
+ */
+export function airspaceNameLeft(center: number, text: string, taken: readonly NameSpan[], width: number): number {
+  const size = nameWidth(text);
+  const last = Math.max(0, width - size);
+  const clear = (left: number): boolean => taken.every((other) => left + size + BAND_NAME_GAP <= other.from || left >= other.to + BAND_NAME_GAP);
+  const wanted = Math.min(last, Math.max(0, center - size / 2));
+  const candidates = [wanted, ...taken.flatMap((other) => [other.to + BAND_NAME_GAP, other.from - BAND_NAME_GAP - size])]
+    .filter((left) => left >= 0 && left <= last && clear(left))
+    .sort((a, b) => Math.abs(a + size / 2 - center) - Math.abs(b + size / 2 - center) || a - b);
+  return candidates[0] ?? last;
+}
+
 // ---- 运力占用带：时间轴下面的一条细带，24 格，涂的深浅是前一天这一段里占用的无人机的比例 ----
 
 /** 带上最淡和最深的涂色不透明度。淡色一律用同一种颜色降低不透明度得到，范围是 10% 到 55%。 */

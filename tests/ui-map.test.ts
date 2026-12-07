@@ -33,6 +33,7 @@ import {
   rectGap,
   rectsOverlap,
   roofLabelFontPx,
+  separateTags,
   tooltipPlacement,
 } from '../src/ui/map-layout.ts';
 import type { LabelRequest, Rect } from '../src/ui/map-layout.ts';
@@ -985,5 +986,37 @@ describe('站点小卡的位置', () => {
     const wide = cardPlacement({ x: 1100, y: 500, w: 60, h: 40 }, 1280, 720, 2 / 3);
     expect(1100 + 30 + CARD_GAP * (2 / 3) + CARD_WIDTH * (2 / 3)).toBeGreaterThan(1280 - 8);
     expect(wide.flip).toBe(true);
+  });
+});
+
+describe('价签错开', () => {
+  const W = 168;
+  const H = 44;
+  const overlapping = (a: { x: number; y: number }, b: { x: number; y: number }): boolean => Math.abs(a.x - b.x) < W && Math.abs(a.y - b.y) < H;
+
+  it('没有重叠的价签原样返回，输入不改', () => {
+    const tags = [{ node: 0, x: 100, y: 100 }, { node: 1, x: 400, y: 100 }, { node: 2, x: 100, y: 300 }];
+    const frozen = JSON.stringify(tags);
+    expect(separateTags(tags, W, H)).toEqual(tags);
+    expect(JSON.stringify(tags)).toBe(frozen);
+  });
+
+  it('两张价签重叠时沿竖直方向推开：上面的往上，下面的往下，各让一半，横向位置不动，顺序和其余字段不变', () => {
+    const tags = [{ node: 0, x: 500, y: 200, price: 300 }, { node: 1, x: 640, y: 210, price: 300 }];
+    const out = separateTags(tags, W, H);
+    expect(out.map((tag) => tag.node)).toEqual([0, 1]);
+    expect(out.map((tag) => tag.x)).toEqual([500, 640]);
+    expect(out.every((tag) => tag.price === 300)).toBe(true);
+    expect(overlapping(out[0]!, out[1]!)).toBe(false);
+    expect(out[0]!.y).toBeLessThan(200);
+    expect(out[1]!.y).toBeGreaterThan(210);
+    expect(Math.abs((200 - out[0]!.y) - (out[1]!.y - 210))).toBeLessThan(1e-9);
+  });
+
+  it('一排几张相邻的价签（谷地环路一条边上的三个路口）：推开之后两两不重叠，每张离原位置不远', () => {
+    const tags = [{ x: 600, y: 300 }, { x: 750, y: 292 }, { x: 900, y: 300 }, { x: 760, y: 330 }];
+    const out = separateTags(tags, W, H);
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) expect(overlapping(out[i]!, out[j]!), `${String(i)} 和 ${String(j)}`).toBe(false);
+    out.forEach((tag, i) => expect(Math.abs(tag.y - tags[i]!.y)).toBeLessThan(80));
   });
 });
