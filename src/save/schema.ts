@@ -85,7 +85,9 @@ function boundedInt(min: number, max: number): Check {
 const BUSINESS_LINE_ID = boundedInt(0, 6);
 const BUSINESS_TIER = boundedInt(1, Math.max(...BUSINESS_V1.lines.map((line) => line.tiers.length)));
 const ORIGINAL_MAP = mapForCity('original');
-const SHOP_ID = boundedInt(0, ORIGINAL_MAP.shops.length - 1);
+/** 店编号的上限按店最多的那座城市算：山城有 40 家店，比原城多。 */
+const MAX_SHOPS = Math.max(...(['original', 'waterTown', 'mountain'] as const).map((city) => mapForCity(city).shops.length));
+const SHOP_ID = boundedInt(0, MAX_SHOPS - 1);
 const ROOF_ID = boundedInt(0, ORIGINAL_MAP.roofs.length - 1);
 const BUILDING_ID = boundedInt(0, ORIGINAL_MAP.buildings.length - 1);
 const ACTIVITY_DISTRICT: Check = (value, ctx) => {
