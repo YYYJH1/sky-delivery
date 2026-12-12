@@ -54,6 +54,7 @@ export function ProcurementPanel({ view }: { view: ProcurementView | null }) {
           {view.specialistReserve === null ? null : (
             <div class="procurement-help" data-part="procurement-specialist-help">{view.specialistReserve}</div>
           )}
+          {view.campusFirst ? <div class="procurement-help" data-part="procurement-campus-first">{TEXT.campusFirst}</div> : null}
           <div class="procurement-help">{TEXT.zero}</div>
           <div class="procurement-rows">
             {view.rows.map((row) => (

@@ -293,7 +293,7 @@ export interface PlayOptions {
   maintenance?: MaintenancePolicy;
   /** 让均衡和全程不换卡的玩法使用 E5 至 E8 的新增决策。 */
   expanded?: boolean;
-  /** 原城的可选经营路线：留出大学城起降点及配机资金，先配本地机队。 */
+  /** 原城是否在开通前攒够起降点和机队的钱。两条路线开通后都先补本地机队。 */
   campusSetup?: boolean;
   /** 历史对照用。禁止所有业务订单，包括开局试单。 */
   business?: boolean;
@@ -717,14 +717,14 @@ export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: Ma
   const list: Command[] = [];
   const office = campaign.districts[OFFICE] as { open: boolean };
   const campus = campaign.districts[CAMPUS] as { open: boolean };
-  const prepareCampus = campusSetup && expanded && isOriginalCity(state.config.city);
+  const prepareCampus = expanded && isOriginalCity(state.config.city);
   const mountain = state.config.city === 'mountain';
   const padSlot = prepareCampus && landingPadCount(state) < landingPadLimit(state);
   // 片区还没显示或上一个片区还没到三星时，核心的报价说不能买，清单跳过它，继续看后面的
   if (spec.buys.district && !office.open) list.push({ type: 'openDistrict', district: OFFICE });
   if (spec.buys.district && office.open && !campus.open) {
     const open: Command = { type: 'openDistrict', district: CAMPUS };
-    if (padSlot && isUnlocked(state, 'showCampus') && campaign.districts[OFFICE]!.star >= ECONOMY_V1.districtOpenStars) {
+    if (campusSetup && padSlot && isUnlocked(state, 'showCampus') && campaign.districts[OFFICE]!.star >= ECONOMY_V1.districtOpenStars) {
       const roof = chooseRoof(state, CAMPUS);
       const setup = roof < 0 ? 0 : landingPadPrice(landingPadCount(state), roof, state.config.city) + landingPadFleetPrice();
       if (campaign.money < quoteCommand(state, open).price + setup) return [];
@@ -737,8 +737,11 @@ export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: Ma
       const roof = chooseRoof(state, CAMPUS);
       if (roof >= 0) return [...list, { type: 'buildLandingPad', roof }];
     }
-    const starter = sites.find((station) => fleetOf(state, station.id) < Math.min(LANDING_PADS_V1.bayLimit, stationBayCap(state, station.id)));
-    if (starter !== undefined && spec.buys.drone) {
+    // 只开通时按片区纸条补足四架，再恢复日常采购。攒够再开的玩法沿用逐站扩机计划。
+    const goal = LANDING_PADS_V1.bayLimit;
+    const needsFleet = campusSetup || sites.reduce((n, station) => n + fleetOf(state, station.id), 0) < goal;
+    const starter = needsFleet && sites.find((station) => fleetOf(state, station.id) < Math.min(goal, stationBayCap(state, station.id)));
+    if (starter && spec.buys.drone) {
       if (fleetOf(state, starter.id) < starter.bays) list.push({ type: 'buyDrone', station: starter.id });
       else if (spec.buys.bay && starter.bays < stationBayCap(state, starter.id)) list.push({ type: 'buyBay', station: starter.id });
     }

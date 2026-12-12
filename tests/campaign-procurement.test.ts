@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceTo, createPlay } from '../src/app/index.ts';
 import { twinCommand } from '../src/app/twins.ts';
-import { BUSINESS_EXPANSION_V1, MAP_V1, PROCUREMENT_V1, STEPS_PER_SECOND, campusOpeningBudget, fleetOf, isForwarded, procurementAvailable, procurementCommand, quoteCommand, unlock } from '../src/core/index.ts';
+import { BUSINESS_EXPANSION_V1, DAY_STEPS, MAP_V1, PROCUREMENT_V1, STEPS_PER_SECOND, advance, campusOpeningBudget, fleetOf, isForwarded, procurementAvailable, procurementCommand, quoteCommand, unlock } from '../src/core/index.ts';
 import type { ProcurementPurchase } from '../src/core/index.ts';
 import { businessDayStart } from '../src/core/campaign/business.ts';
 import { procurementStation } from '../src/render/scene.ts';
@@ -94,6 +94,54 @@ describe('采购员', () => {
       expect(twinCommand({ kind: 'gate', station: 0 }, command)).toBe(command);
       expect(twinCommand({ kind: 'landingPad', station: 2 }, command)).toBeNull();
     }
+  });
+
+  it('大学城首周只优先补已设置的本区目标，先用空位，再补停机位，照常保留资金', () => {
+    const { state, pad } = developed();
+    must(state, { type: 'hireProcurement' });
+    Object.assign(campaignOf(state).districts[1]!, { open: true, star: 4 });
+    must(state, { type: 'openDistrict', district: 2 });
+    const station = must(state, { type: 'buildStation', roof: MAP_V1.roofs.findIndex(r => r.district === 2 && r.size === 'large') });
+    const other = { type: 'buyDrone', station: pad } as const;
+    must(state, { type: 'setProcurementTarget', station: pad, bays: 2, drones: 2 });
+    expect(procurementCommand(state)).toEqual(other);
+    const bays = state.stations[station]!.bays;
+    must(state, { type: 'setProcurementTarget', station, bays: bays + 1, drones: bays + 1 });
+    const local = { type: 'buyDrone', station } as const;
+    expect(procurementCommand(state)).toEqual(local);
+    expect(procurementView(state)?.campusFirst).toBe(true);
+    const expired = structuredClone(state);
+    advance(expired, 7 * DAY_STEPS);
+    expect(procurementCommand(expired)).toEqual(other);
+    expect(procurementView(expired)?.campusFirst).toBe(false);
+    const saved = serializeSave(state, 0);
+    if (!saved.ok) throw Error(saved.reason.message);
+    const restored = parseSave(saved.text);
+    if (!restored.ok) throw Error(restored.reason.message);
+    expect(procurementCommand(restored.state)).toEqual(local);
+    must(state, { type: 'setProcurementReserve', reserve: 500 });
+    const price = quoteCommand(state, local).price;
+    withMoney(state, 500 + price - 1);
+    expect(procurementCommand(state)).toBeNull();
+    withMoney(state, 500 + price);
+    const play = createPlay(state);
+    play.step();
+    expect(campaignOf(state).money).toBe(500);
+    expect(fleetOf(state, station)).toBe(1);
+    withMoney(state);
+    for (let i = 1; i < bays; i++) must(state, local);
+    while (state.step % STEPS_PER_SECOND !== 0) play.step();
+    expect(procurementCommand(state)).toEqual({ type: 'buyBay', station });
+    must(state, { type: 'buyBay', station });
+    expect(procurementCommand(state)).toEqual(local);
+    must(state, local);
+    expect(procurementCommand(state)).toEqual(other);
+    must(state, { type: 'setProcurementTarget', station, bays: 5, drones: 5 });
+    expect(procurementCommand(state)).toEqual({ type: 'buyBay', station });
+    must(state, { type: 'buyBay', station });
+    must(state, local);
+    expect(fleetOf(state, station)).toBe(4);
+    expect(procurementCommand(state)).toEqual(other);
   });
 
   it('大学城留款随存档恢复，等片区显示才扣留，开通后自动取消', () => {

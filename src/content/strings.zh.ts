@@ -902,6 +902,12 @@ export const STR = {
       shortfall: '要配齐还差 ¥{amount}',
       buildTotal: '建起降点并配 4 架 ¥{price}',
       bundleNote: '配齐指一座起降点和 4 架无人机',
+      padStart: '起降点和首架无人机共 ¥{price} 起',
+      stationStart: '建站和首架无人机共 ¥{price} 起',
+      roofTotal: '另购首架无人机后共 ¥{price}',
+      chooseStation: '选建站屋顶',
+      noSite: '暂无可建站的屋顶',
+      gap: '还差 ¥{amount}',
     },
     pad: {
       roof: '起降点　停机位上限 {limit}　¥{price}',
@@ -931,7 +937,7 @@ export const STR = {
       padRoofs: '看起降点屋顶',
       campusOpening: '开业第 {day} 天，订单量约为平时的 {percent}%',
       campusRamp: '开业第 {day} 天，普通单约为平时的 {percent}%。配齐 4 架或到第 8 天恢复正常。',
-      campusFleet: '本地无人机 {count} 架，建议配到 {target} 架',
+      campusFleet: '本地无人机 {count} 架，建议 {target} 架',
       campusStation: '查看大学城站点',
     },
     // 站点上空
@@ -1390,6 +1396,7 @@ export const STR = {
     bays: '目标停机位',
     drones: '目标无人机',
     zero: '两项目标均设为 0，可停止该处采购。',
+    campusFirst: '大学城开业首周优先补本区机队，达到所设目标或本区满 4 架后恢复原顺序。',
     save: '保存',
   },
 

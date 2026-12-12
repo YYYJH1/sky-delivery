@@ -17,13 +17,50 @@ import type { TipSpot } from './tip-anchor.ts';
 import { endingLines } from './tips.ts';
 import type { UiData } from './view-model.ts';
 
+function CampusSetup({ d }: { d: UiData }) {
+  const fleet = d.note.campusFleet;
+  if (fleet === null) return null;
+  const { action } = fleet;
+  const text = STR.hud.campus;
+  const next = action?.kind === 'station' ? action.next : null;
+  const gap = action?.kind === 'roof' ? action.shortfall : next?.shortfall ?? 0;
+  return (
+    <div class="note-extra note-local-setup">
+      <span data-part="note-campus-fleet">{fleet.text}</span>
+      {action?.kind !== 'roof' ? null : (
+        <span data-part="note-campus-budget">{fmt(action.build === 'buildLandingPad' ? text.padStart : text.stationStart, { price: action.total })}</span>
+      )}
+      {gap === 0 ? null : <span data-part="note-campus-gap">{fmt(text.gap, { amount: gap })}</span>}
+      {action?.kind === 'roof' ? (
+        <button type="button" class="note-pad-roofs" data-part={action.build === 'buildLandingPad' ? 'note-campus-pad-roofs' : 'note-campus-roofs'}
+          aria-pressed={buildMode.value && buildKind.value === action.build && buildDistrict.value === d.note.district}
+          onClick={() => actions.clickBuild(action.build, d.note.district)}>
+          {action.build === 'buildLandingPad' ? STR.hud.districtNote.padRoofs : text.chooseStation}
+        </button>
+      ) : action?.kind === 'station' ? (
+        <>
+          {next === null ? null : (
+            <button type="button" class="business-action" data-part="note-campus-buy" disabled={gap > 0}
+              onClick={() => actions.clickCampusPurchase(action.station, next.type)}>
+              {fmt(next.type === 'buyDrone' ? STR.hud.price.addDrone : STR.hud.price.addBay, { price: next.price })}
+            </button>
+          )}
+          <button type="button" class="note-pad-roofs" data-part="note-campus-station" onClick={actions.clickCampusStation}>
+            {STR.hud.districtNote.campusStation}
+          </button>
+        </>
+      ) : <span>{text.noSite}</span>}
+    </div>
+  );
+}
+
 function OfficeSetup({ d }: { d: UiData }) {
   const setup = d.officeSetup;
   if (d.note.district !== 1 || setup === null) return null;
   const text = STR.hud.office;
   const placing = buildMode.value && buildKind.value === 'buildStation' && buildDistrict.value === 1;
   return (
-    <div class="note-extra note-office-setup" data-part="note-office-setup">
+    <div class="note-extra note-local-setup" data-part="note-office-setup">
       <span data-part="note-office-setup-budget">{setup.kind === 'roof'
         ? fmt(text.buildFrom, { price: setup.total })
         : fmt(text.fleet, { count: setup.count, target: OFFICE_STARTER_FLEET, price: setup.total })}</span>
@@ -133,22 +170,7 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
           )}
         </div>
       )}
-      {n.campusFleet === null ? null : (
-        <div class="note-extra">
-          <span data-part="note-campus-fleet">{n.campusFleet.text}</span>
-          {n.campusFleet.action?.kind === 'roof' ? (
-            <button type="button" class="note-pad-roofs" data-part="note-campus-pad-roofs"
-              aria-pressed={showingPadRoofs && buildDistrict.value === n.district}
-              onClick={() => actions.clickBuild('buildLandingPad', n.district)}>
-              {STR.hud.districtNote.padRoofs}
-            </button>
-          ) : n.campusFleet.action?.kind === 'station' ? (
-            <button type="button" class="note-pad-roofs" data-part="note-campus-station" onClick={() => actions.clickCampusStation()}>
-              {STR.hud.districtNote.campusStation}
-            </button>
-          ) : null}
-        </div>
-      )}
+      <CampusSetup d={d} />
     </>
   );
 }

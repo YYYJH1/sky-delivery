@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advance, currentOpeningMultiplier, DAY_STEPS, districtLambda, mapForCity, openingPhase } from '../src/core/index.ts';
+import { campusFleet } from '../src/core/campaign/delivery-review.ts';
 import { staggerOfficeOrders } from '../src/core/campaign/arrivals.ts';
 import { parseSave, serializeSave } from '../src/save/index.ts';
 import { playGame } from '../tools/autoplay-lib.ts';
@@ -39,6 +40,28 @@ describe('原城大学城开业一周', () => {
     expect(stars).toHaveLength(10);
     expect(stars.join('')).not.toMatch(/[123]{3}/);
     expect(record.nodes.ending).not.toBeNull();
+  });
+
+  it.each([110, 114])('只开通后有无起降点名额都能在前四天配上本地机队，种子 %i', (seed) => {
+    let opened = -1;
+    let first = -1;
+    let four = -1;
+    const { record } = playGame('balanced', seed, {
+      days: 21, decideEvery: 10, expanded: true, dailyRewards: true, newCareer: true, campusSetup: false,
+      onStep(s) {
+        if (!s.campaign!.districts[2]!.open || four >= 0) return;
+        if (opened < 0) opened = s.step - 1;
+        const count = campusFleet(s);
+        if (count && first < 0) first = s.step - 1;
+        if (count >= 4) four = s.step - 1;
+      },
+    });
+    expect(opened).toBe(seed === 110 ? 60320 : 40580);
+    const site = record.purchases.find(p => p.step > opened)!;
+    expect(site.type).toBe(seed === 110 ? 'buildStation' : 'buildLandingPad');
+    expect(first).toBeGreaterThanOrEqual(site.step);
+    expect(four).toBeGreaterThanOrEqual(first);
+    expect(four).toBeLessThan((Math.floor(opened / DAY_STEPS) + 4) * DAY_STEPS);
   });
 
   it('头两天按原比例，第三天看实有机队，建空站不增加接单量，读档后仍记得开业日', () => {

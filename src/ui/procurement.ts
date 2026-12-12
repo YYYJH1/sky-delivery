@@ -1,5 +1,5 @@
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { PROCUREMENT_V1, campusOpeningBudget, fleetOf, isLandingPad, isUnlocked, procurementAvailable, quoteCommand, specialistHiringBudget, stationBayCap } from '../core/index.ts';
+import { PROCUREMENT_V1, campusOpeningBudget, campusPriorityPurchase, fleetOf, isLandingPad, isUnlocked, procurementAvailable, quoteCommand, specialistHiringBudget, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 
 export type ProcurementCommand = Extract<Command, { type: 'hireProcurement' | 'setProcurementTarget' | 'setProcurementReserve' | 'setProcurementCampusReserve' | 'setProcurementSpecialistReserve' }>;
@@ -21,6 +21,7 @@ export interface ProcurementView {
   /** 为第三个片区（原城和水乡的大学城，山城的东坡小区）留开通费：开关的状态、说明和按钮上的字。 */
   readonly campusReserve: { readonly enabled: boolean; readonly text: string; readonly label: string; readonly cancel: string } | null;
   readonly specialistReserve: string | null;
+  readonly campusFirst: boolean;
   readonly rows: readonly ProcurementRow[];
 }
 
@@ -47,6 +48,7 @@ export function procurementView(state: SimState): ProcurementView | null {
   const specialist = procurement.hired && procurement.reserveSpecialist === true ? specialistHiringBudget(state) : null;
   return {
     hired: procurement.hired,
+    campusFirst: campusPriorityPurchase(state) !== null,
     price: PROCUREMENT_V1.hirePrice,
     canHire: !procurement.hired && quoteCommand(state, { type: 'hireProcurement' }).ok,
     reserve: procurement.reserve,

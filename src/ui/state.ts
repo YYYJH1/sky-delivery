@@ -388,6 +388,7 @@ export interface Actions {
   clickNoteName(): void;
   focusMapDistrict(district: number | null): void;
   clickCampusStation(): void;
+  clickCampusPurchase(station: number, type: 'buyDrone' | 'buyBay'): void;
   clickOfficeStation(): void;
   clickOfficeDrone(): void;
   /** 点开通价签。bundle 为真时是大学城的「开通并配齐」：开通之后直接进入起降点选址，选中屋顶时连无人机一起买。 */
@@ -519,6 +520,7 @@ export const actions: Actions = {
   clickNoteName: none,
   focusMapDistrict: none,
   clickCampusStation: none,
+  clickCampusPurchase: none,
   clickOfficeStation: none,
   clickOfficeDrone: none,
   clickOpenDistrict: none,

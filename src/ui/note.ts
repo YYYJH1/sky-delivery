@@ -23,7 +23,12 @@ export function starsText(star: number): string {
 
 export interface CampusFleetView {
   readonly text: string;
-  readonly action: { readonly kind: 'roof' } | { readonly kind: 'station'; readonly station: number } | null;
+  readonly action:
+    | { readonly kind: 'roof'; readonly build: 'buildLandingPad' | 'buildStation'; readonly total: number; readonly shortfall: number }
+    | { readonly kind: 'station'; readonly station: number; readonly next: {
+      readonly type: 'buyDrone' | 'buyBay'; readonly price: number; readonly shortfall: number;
+    } | null }
+    | null;
 }
 
 export interface NoteView {

@@ -15,7 +15,7 @@ import { createBrowserAudio } from '../audio/index.ts';
 import type { Attached, BrowserEnv, DriverHooks, FrameFacts, FrameResult, RoofForecastHandle, SaveReport } from '../app/index.ts';
 import { STR, districtName, fmt, reasonText } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, mapForCity, orderById, orderPromiseSteps, orderReason, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
+import { BREAKFAST_LINE, DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, UNLOCK_KEYS, dronePrice, mapForCity, orderById, orderPromiseSteps, orderReason, previewDispatch, quoteCommand, ruleSetAt, settleAway, unlock } from '../core/index.ts';
 import type { Command, SimState, UnlockKey } from '../core/index.ts';
 import { boardToScreen, worldRectToScreen, worldToScreen } from '../render/camera.ts';
 import type { Rect, Vec } from '../render/geometry.ts';
@@ -854,7 +854,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
       const office = kind === 'buildStation' && district === 1 && d.officeSetup?.kind === 'roof';
       const market = kind === 'buildStation' && district === DISTRICT_SOUTH_MARKET && d.southMarketSetup !== null;
       const east = kind === 'buildStation' && district === DISTRICT_EAST_STATION && d.eastStationSetup !== null;
-      const campus = kind === 'buildLandingPad' && d.note.campusFleet?.action?.kind === 'roof';
+      const site = d.note.campusFleet?.action;
+      const campus = district === DISTRICT_CAMPUS && site?.kind === 'roof' && site.build === kind;
       if (d.note.district !== district || (!office && !market && !east && !campus)) return;
     }
     if (kind === 'buildGroundStation') {
@@ -1808,6 +1809,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
     selectStation(null);
   };
 
+  actions.clickCampusPurchase = (station, type) => {
+    const target = uiData.peek()?.note.campusFleet?.action;
+    if (target?.kind !== 'station' || target.station !== station || target.next?.type !== type) return;
+    if (execute({ type, station }).ok) refreshUi();
+  };
+
   actions.clickCampusStation = () => {
     const target = uiData.peek()?.note.campusFleet?.action;
     if (target?.kind !== 'station') return;
@@ -1836,7 +1843,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickOpenDistrict = (district, bundle = false) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
-      if (city === 'original' && (district === 1 || district === DISTRICT_SOUTH_MARKET || district === DISTRICT_EAST_STATION || bundle)) noteDistrict.value = district;
+      if (city === 'original') noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
       if (bundle) enterPadBundle(district);
@@ -2247,6 +2254,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
           lines.splice(1, 0, fmt(STR.southMarket.roofBudget, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
         } else if (bundleBuild) {
           lines.splice(1, 0, fmt(STR.hud.campus.buildTotal, { price: padBundlePrice(c.price) }));
+        } else if (!preview && buildDistrict.peek() === DISTRICT_CAMPUS) {
+          lines.splice(1, 0, fmt(STR.hud.campus.roofTotal, { price: c.price + dronePrice(1, city) }));
         }
         if (stage?.id === 'water-market') {
           lines.splice(1, 0, fmt(STR.challenge.padFleet, { count: affordablePadFleet(c, game.campaign?.money ?? 0) }));
@@ -2559,7 +2568,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       if (command === null) return;
       const result = execute(command);
       if (result.ok) {
-        const scoped = type === 'buildStation' && buildDistrict.peek() !== null;
+        const scoped = buildDistrict.peek() !== null;
         cancelBuild();
         selected.value = result.id; // 小卡在下一次算界面数据时出现，不为这一次点击多算一次
         if (scoped) refreshUi();

@@ -8,6 +8,7 @@ import { DAY_STEPS, DroneState, LANDING_PADS_V1, advance, applyCommand, bayPrice
 import type { PeakRecord } from '../src/core/index.ts';
 import { fastForward } from '../src/ui/debug-params.ts';
 import { DEFAULT_VIEW, computeUiData, refundLine, refundOption, upgradeRows, wholeMoney } from '../src/ui/view-model.ts';
+import { candidateRoofs } from '../src/ui/roofs.ts';
 import { campaignOf, campaignState, must, quietState, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
 
 function data(state: ReturnType<typeof campaignState>): NonNullable<ReturnType<typeof computeUiData>> {
@@ -478,7 +479,7 @@ describe('片区纸条、调度台、小结、日结、便签、结局的字段'
     expect(officeNote()).toBe(false);
   });
 
-  it('大学城无站点时显示本地机数，仅在还有可用起降点时提供选址', () => {
+  it('大学城无本地站时提示建点和首架预算，起降点名额用完改用常规站', () => {
     const state = withMoney(quietState());
     const campaign = campaignOf(state);
     campaign.districts[1] = { open: true, star: 4 };
@@ -486,16 +487,25 @@ describe('片区纸条、调度台、小结、日结、便签、结局的字段'
     const officeRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 1 ? [index] : []);
     const note = () => computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 2 })?.note.campusFleet;
     const text = fmt(STR.hud.districtNote.campusFleet, { count: 0, target: LANDING_PADS_V1.bayLimit });
-    expect(note()).toEqual({ text, action: null });
+    const total = (kind: 'buildStation' | 'buildLandingPad') => Math.min(...candidateRoofs(state, kind)
+      .filter(r => r.district === 2).map(r => r.price)) + dronePrice(1);
+    expect(note()).toEqual({ text, action: { kind: 'roof', build: 'buildStation', total: total('buildStation'), shortfall: 0 } });
 
     must(state, { type: 'buildStation', roof: officeRoofs[0]! });
     campaign.money = 0;
-    expect(note()).toEqual({ text, action: { kind: 'roof' } });
+    const pad = total('buildLandingPad');
+    expect(note()).toEqual({ text, action: { kind: 'roof', build: 'buildLandingPad', total: pad, shortfall: pad } });
+    campaign.money = pad - 0.01;
+    expect(note()?.action).toMatchObject({ shortfall: 1 });
     expect(data(state).note.campusFleet).toBeNull();
 
     withMoney(state);
     must(state, { type: 'buildLandingPad', roof: officeRoofs[1]! });
     must(state, { type: 'buildLandingPad', roof: officeRoofs[2]! });
+    expect(note()).toEqual({ text, action: { kind: 'roof', build: 'buildStation', total: total('buildStation'), shortfall: 0 } });
+    for (const roof of MAP_V1.roofs.flatMap((r, i) => r.district === 0 && campaign.roofStation[i] === -1 ? [i] : []).slice(0, 2)) {
+      must(state, { type: 'buildStation', roof });
+    }
     expect(note()).toEqual({ text, action: null });
   });
 
@@ -509,13 +519,18 @@ describe('片区纸条、调度台、小结、日结、便签、结局的字段'
     const campusRoofs = MAP_V1.roofs.flatMap((roof, index) => roof.district === 2 ? [index] : []);
     const pad = must(state, { type: 'buildLandingPad', roof: campusRoofs[0]! });
     const note = () => computeUiData(state, { ...DEFAULT_VIEW, noteDistrict: 2 })?.note.campusFleet;
-    expect(note()?.action).toEqual({ kind: 'station', station: pad });
+    const first = { type: 'buyDrone', price: dronePrice(1), shortfall: 0 };
+    expect(note()?.action).toEqual({ kind: 'station', station: pad, next: first });
+    campaign.money = dronePrice(1) - 1;
+    expect(note()?.action).toMatchObject({ next: { ...first, shortfall: 1 } });
+    withMoney(state);
 
     for (let n = 0; n < LANDING_PADS_V1.baysAtBuild; n++) must(state, { type: 'buyDrone', station: pad });
+    expect(note()?.action).toMatchObject({ next: { type: 'buyBay', price: bayPrice(3), shortfall: 0 } });
     const station = must(state, { type: 'buildStation', roof: campusRoofs[1]! });
     expect(note()).toEqual({
       text: fmt(STR.hud.districtNote.campusFleet, { count: LANDING_PADS_V1.baysAtBuild, target: LANDING_PADS_V1.bayLimit }),
-      action: { kind: 'station', station },
+      action: { kind: 'station', station, next: first },
     });
     for (let n = LANDING_PADS_V1.baysAtBuild; n < LANDING_PADS_V1.bayLimit; n++) must(state, { type: 'buyDrone', station });
     expect(note()).toBeNull();

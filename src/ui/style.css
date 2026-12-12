@@ -2252,14 +2252,14 @@ button.link {
   margin-inline-start: 0.7em;
 }
 
-.note-office-setup {
+.note-local-setup {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 10px;
 }
 
-.note-office-setup span + .note-pad-roofs {
+.note-local-setup span + .note-pad-roofs {
   margin-inline-start: 0;
 }
 

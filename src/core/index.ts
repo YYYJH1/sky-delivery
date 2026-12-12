@@ -11,7 +11,7 @@ export {
   droneStepDistance, fleetBayUnits, makeDrone, maxDroneCapacity,
 } from './fleet-kinds.ts';
 export { PROCUREMENT_V1 } from '../content/procurement_v1.ts';
-export { campusOpeningBudget, emptyProcurement, procurementAvailable, procurementCommand, specialistHiringBudget } from './campaign/procurement.ts';
+export { campusOpeningBudget, campusPriorityPurchase, emptyProcurement, procurementAvailable, procurementCommand, specialistHiringBudget } from './campaign/procurement.ts';
 export type { ProcurementPurchase } from './campaign/procurement.ts';
 export { LIGHT_STEP_PHASES, STEP_PHASES, advance, step, stepLight } from './step.ts';
 export type { StepObserver, StepPhase } from './step.ts';

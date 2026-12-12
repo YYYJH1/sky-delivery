@@ -5,7 +5,7 @@
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -365,20 +365,35 @@ function officeSetupView(state: SimState, stations: readonly StationCard[], roof
   return { kind: 'roof', total, shortfall: Math.max(0, total - balance) };
 }
 
-/** 大学城纸条用各站小卡已有的归属机数和购买条件。 */
-function campusFleetView(state: SimState, stations: readonly StationCard[], district: number, hasRoof: boolean): CampusFleetView | null {
+/** 按当前报价给出大学城的下一笔开销。起降点用完时仍可选常规站。 */
+function campusFleetView(state: SimState, stations: readonly StationCard[], district: number,
+  pads: readonly CandidateRoof[], roofs: readonly CandidateRoof[]): CampusFleetView | null {
   const { campaign, config } = state;
-  if (campaign === null || district !== 2 || !isOriginalCity(config.city)) return null;
+  if (campaign === null || district !== DISTRICT_CAMPUS || !isOriginalCity(config.city)) return null;
   const local = districtStations(state, stations, district);
   const count = local.reduce((sum, station) => sum + station.drones, 0);
   const target = LANDING_PADS_V1.bayLimit;
   if (count >= target) return null;
+  const text = fmt(STR.hud.districtNote.campusFleet, { count, target });
+  const gap = (price: number) => Math.max(0, price - wholeMoney(campaign.money));
   local.sort((a, b) => fleetPurchaseRank(b) - fleetPurchaseRank(a) || (b.bayLimit - b.drones) - (a.bayLimit - a.drones) || a.id - b.id);
   const station = local[0];
-  return {
-    text: fmt(STR.hud.districtNote.campusFleet, { count, target }),
-    action: station !== undefined ? { kind: 'station', station: station.id } : hasRoof ? { kind: 'roof' } : null,
-  };
+  if (station) {
+    const { addDrone, addBay } = station.tags;
+    const step = (type: 'buyDrone' | 'buyBay', tag: TagState) => ({ type, price: tag.price, shortfall: gap(tag.price) });
+    // 暂时有外站飞机占位时，不引导玩家花钱扩建。
+    const next = addDrone.ok || addDrone.reason === 'notEnoughMoney' ? step('buyDrone', addDrone)
+      : station.drones >= station.bays && (addBay.ok || addBay.reason === 'notEnoughMoney') ? step('buyBay', addBay) : null;
+    return { text, action: { kind: 'station', station: station.id, next } };
+  }
+  for (const build of ['buildLandingPad', 'buildStation'] as const) {
+    const available = (build === 'buildLandingPad' ? pads : roofs).filter(roof =>
+      roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney'));
+    if (available.length === 0) continue;
+    const total = Math.min(...available.map(roof => roof.price)) + dronePrice(1, config.city);
+    return { text, action: { kind: 'roof', build, total, shortfall: gap(total) } };
+  }
+  return { text, action: null };
 }
 
 /** 一个游戏状态在界面上要显示的全部内容。经营模式以外的状态没有余额和站点，返回 null。 */
@@ -469,7 +484,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     busy: busyCells(campaign.days[campaign.days.length - 1]?.busy ?? null),
     forecast: forecastInfo(state),
     openTags: openDistrictTags(state),
-    note: noteView(state, district, canPlotDistrictPad, campusFleetView(state, stations, district, canPlotDistrictPad)),
+    note: noteView(state, district, canPlotDistrictPad, campusFleetView(state, stations, district, pads, candidates)),
     noteChoices,
     board,
     summary: latestSummary(state, board !== null),
