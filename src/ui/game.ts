@@ -27,7 +27,7 @@ import { encodeSaveText, lastCareerSlot, openGameStore, readCareerCatalog, readC
 import type { CareerSlot, DesktopSaveBridge, IdbFactoryLike, KeyValueStore, StorageLike } from '../save/index.ts';
 import { computeBoard, ruleCommand } from './board.ts';
 import { bootCity, bootNotes, formatSavedAt, mountainCareerReached, newCampaign, randomSeed } from './boot.ts';
-import { endingBreakfastTrial } from './business.ts';
+import { endingBreakfastTrial, mealProgress } from './business.ts';
 import {
   FIRST_SHIFT_BOARD, FIRST_SHIFT_ID, PLAZA_GROUND_ID, TWIN_FERRIES_ID, VALLEY_NIGHT_ID, atDayEnd, canEnterChallenge, challengeUnlocked, challengeUrl, firstShiftCardLine, flagUnlocked,
   hasDayEnd, isFirstClear, ordersFromSearch, plazaGroundUnlocked, readChallengeRecords, readOrderSetRecords, resolveFirstShiftAccess, saveChallengeRecord, saveOrderSetRecord,
@@ -1106,6 +1106,12 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const paper = staffPaper(id, game);
     if (paper === null || challenge !== null) return;
     switch (paper.kind) {
+      case 'upgrades':
+        if (!upgradesOpen.peek()) actions.clickUpgrades();
+        break;
+      case 'procurement':
+        if (!procurementOpen.peek()) actions.clickProcurement();
+        break;
       case 'activity':
         actions.openDistrictActivities(paper.district);
         break;
@@ -1126,6 +1132,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function openPapers() {
     return {
       activityDistrict: activityDistrict.peek(),
+      upgrades: upgradesOpen.peek(),
+      procurement: procurementOpen.peek(),
       operatingWeek: operatingWeekOpen.peek(),
       business: businessOpen.peek(),
       station: selected.peek(),
@@ -2337,7 +2345,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         }),
       };
       challengePanel.value = {
-        ...view, lunch: lunch?.plan(),
+        ...view, lunch: lunch && practiceOrigin ? { ...lunch.plan(), progress: mealProgress(practiceOrigin.state) } : undefined,
         // 退回的站点和它的飞机不算，东站两班车里开局自带的站点是退回的。广场地面配送选了补机，开班时才买，开班之前就把这一架算进去
         stations: game.stations.filter((station) => !station.removed).length,
         drones: game.drones.filter((drone) => !drone.removed).length + (view.phase === 'setup' && (view.plazaGround?.plan.extraDrone === true || view.valleyNight?.plan.reach === 'cargo') ? 1 : 0),
@@ -2426,7 +2434,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const candidates = activeBuildCandidates();
     // 点开人物的那张纸条收起之后，人物回到远近的显示规则。挑战里没有可点的人物
     if (staffOpened !== null && !staffPaperOpen(staffOpened.paper, openPapers())) staffOpened = null;
-    const staff = staffFrame(game, { overview: staffOverview(focused, uiData.peek()?.canFocusDistricts === true), opened: staffOpened?.id ?? null });
+    const data = uiData.peek();
+    const staff = staffFrame(game, {
+      overview: staffOverview(focused, data?.canFocusDistricts === true), opened: staffOpened?.id ?? null,
+      mechanic: data?.mechanicWork, procurement: data?.procurement?.work,
+    });
     const groundNodes = building && buildKind.peek() === 'buildGroundStation' ? uiData.peek()?.ground?.build.nodes ?? [] : [];
     // 选充电站的位置时，空着的候选位置：画虚影，也是点选的目标
     const transferGhosts = building && buildKind.peek() === 'buildTransferStation' && uiData.peek()?.transfer?.build.canEnter === true ? candidateSites(game) : [];

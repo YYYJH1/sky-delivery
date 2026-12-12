@@ -228,6 +228,7 @@ export function ChallengeCards() {
             <div class="map-album-card-body">
               <strong>{STR.challenge.lunch.title}</strong>
               <p class="map-album-brief">{STR.challenge.lunch.brief}</p>
+              <p class="map-album-brief" data-part="lunch-progress">{uiData.value?.mealProgress}</p>
               <button type="button" class="business-action map-album-action" data-part="lunch-open" onClick={actions.openLunch}>{STR.challenge.lunch.title}</button>
             </div>
           </article>

@@ -80,6 +80,41 @@ describe('加练单独计分，开班前改选保留预算和站位', () => {
     }
   });
 
+  it('返程取餐只在开班后启用，最后五张普通单单独结算，切回正式班次不带设备', () => {
+    for (const split of [false, true]) {
+      const g = createTwinFerriesChallenge();
+      for (const roof of split ? [1, 5] : [2]) {
+        const built = g.command({ type: 'buildStation', roof });
+        if (!built.ok) throw Error(built.reason);
+        const station = built.id;
+        for (let i = 0; i < (split ? 2 : 4); i++) {
+          if (i >= 2) expect(g.command({ type: 'buyBay', station }).ok).toBe(true);
+          expect(g.command({ type: 'buyDrone', station }).ok).toBe(true);
+        }
+      }
+      const before = g.view().remainingBudget;
+      expect(g.setPractice('ferryReturn')).toBe(true);
+      expect(g.state.equipment.airPickup).toBeUndefined();
+      expect(g.view().remainingBudget).toBe(before);
+      expect(finish(g)).toEqual([[6, 6], [6, 6]]);
+      expect(g.state.equipment.airPickup).toBe(true);
+      expect(g.state.step).toBe(g.definition.startStep + 581);
+      expect(g.state.orders.slice(12).map(o => o.tOrder - g.definition.startStep)).toEqual([180, 205, 230, 255, 280]);
+      expect(g.view().ferryReturn).toEqual({ onTime: split ? 5 : 4, total: 5 });
+      expect(g.view().passed).toBe(split);
+      expect(g.view().stretch).toBe(split);
+    }
+    const normal = createTwinFerriesChallenge();
+    expect(normal.setPractice('ferryReturn')).toBe(true);
+    expect(normal.setPractice(null)).toBe(true);
+    finish(normal);
+    expect(normal.state.equipment.airPickup).toBeUndefined();
+    expect(normal.state.step).toBe(normal.definition.endStep);
+    expect(normal.view().ferryReturn).toBeUndefined();
+    expect(normal.state.orders[12]!.tOrder - normal.definition.startStep).toBe(450);
+    expect(createTwinFerriesChallenge({ orders: 1234 }).setPractice('ferryReturn')).toBe(false);
+  });
+
   it('不能把普通的换单编号当作练习，也不会往别的班次写入题目', () => {
     expect(createTwinFerriesChallenge({ orders: 1234 }).setPractice('eastFirst')).toBe(false);
     expect(createValleyNightChallenge().setPractice('plazaExit')).toBe(false);

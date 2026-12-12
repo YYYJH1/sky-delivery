@@ -1257,12 +1257,13 @@ button.link {
 
 .procurement-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) 105px 105px auto;
+  grid-template-columns: minmax(150px, 1fr) max-content max-content auto;
   padding: 7px 0;
   border-top: 1px solid var(--faint);
 }
 
 .procurement label {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1403,7 +1404,10 @@ button.link {
 }
 
 .closing-choices svg { width: 100%; }
-.closing-choices .business-actions { margin: 5px 0; align-items: center; }
+.closing-choices .business-actions,
+.weekend-market .business-actions { margin: 5px 0; align-items: center; }
+.weekend-market .weekend-confirm { padding: 4px 12px; font-weight: 700; }
+.weekend-market .business-action[aria-pressed="true"],
 .challenge-paper [data-part="shift-practice"] .business-action[aria-pressed="true"],
 .closing-choices .business-action[aria-pressed="true"] {
   background-color: var(--ink);

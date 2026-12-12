@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, SOUTH_MARKET_FAIR, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import { BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
 import type { Drone, GroundState, TransferState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Ctx, Shape } from './validate.ts';
@@ -371,7 +371,9 @@ const WEEK_DAY = obj({
 }, {
   donor: obj({ district: DISTRICT_ID, ordinary: DELIVERY_COUNT }),
   mealBatches: arr(DELIVERY_COUNT),
-  fair: obj({ slot: oneOf(['early', 'late']), market: DELIVERY_COUNT, tea: DELIVERY_COUNT, south: DELIVERY_COUNT }),
+  fair: obj({ slot: oneOf(['early', 'late']), market: DELIVERY_COUNT, tea: DELIVERY_COUNT, south: DELIVERY_COUNT }, {
+    weekend: obj({ batches: arr(DELIVERY_COUNT), fee: natural, net: num }, { assisted: boundedInt(0, WEEKEND_MARKET.count) }),
+  }),
 });
 const WEEK_SUPPORT = obj({
   ...WEEK_FOCUS, station: natural,
@@ -396,6 +398,8 @@ const OPERATING_WEEK: Check = obj({
   mealPlan: WEEK_MEAL_MODE,
   mealNext: nullable(obj({ day: natural, mode: WEEK_MEAL_MODE })),
 }, {
+  commission: oneOf(['support', 'meals']),
+  previousStamps: obj({ support: natural, meals: natural }),
   districts(value, ctx) {
     arr(DISTRICT_ID)(value, ctx);
     if (Array.isArray(value) && (value.length < 3 || value.length > ORIGINAL_MAP.districts.length || new Set(value).size !== value.length)) {
@@ -404,23 +408,27 @@ const OPERATING_WEEK: Check = obj({
   },
 });
 
-const FAIR: Check = obj({
-  day: natural,
-  shop: SHOP_ID,
-  slot: oneOf(['early', 'late']),
-  orderIds(value, ctx) {
-    arr(natural)(value, ctx);
-    const { count, waveSize } = SOUTH_MARKET_FAIR;
-    if (Array.isArray(value) && (value.length > count || value.length % waveSize !== 0 || new Set(value).size !== value.length)) {
-      report(ctx, 'expected distinct order ids in complete fair waves');
-    }
-  },
-  result: nullable(obj({
-    onTime: boundedInt(0, SOUTH_MARKET_FAIR.count),
-    total: boundedInt(SOUTH_MARKET_FAIR.count, SOUTH_MARKET_FAIR.count),
-    bonus: boundedInt(0, SOUTH_MARKET_FAIR.reward),
-  })),
-});
+const FAIR: Check = (value, ctx) => {
+  const weekend = isRecord(value) ? value.weekend : undefined;
+  const mode = isRecord(weekend) && (weekend.mode === 'split' || weekend.mode === 'concentrated') ? weekend.mode : undefined;
+  const { count, reward, waveSize } = southFairRules(mode);
+  obj({
+    day: natural,
+    shop: SHOP_ID,
+    slot: oneOf(['early', 'late']),
+    orderIds(value, ctx) {
+      arr(natural)(value, ctx);
+      if (Array.isArray(value) && (value.length > count || value.length % waveSize !== 0 || new Set(value).size !== value.length)) {
+        report(ctx, 'expected distinct order ids in complete fair waves');
+      }
+    },
+    result: nullable(obj({
+      onTime: boundedInt(0, count),
+      total: boundedInt(count, count),
+      bonus: boundedInt(0, reward),
+    })),
+  }, { weekend: obj({ mode: WEEK_MEAL_MODE, helper: bool, fee: natural }, { assisted: boundedInt(0, count) }) })(value, ctx);
+};
 
 const ACTIVITY_MODES = Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes]);
 

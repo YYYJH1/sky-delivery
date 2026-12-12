@@ -390,6 +390,9 @@ export function DayEndTicket({ d }: { d: UiData }) {
               </div>
             )}
           </div>
+          {lunchOffer.value && !e.officeReview && d.mealProgress ? (
+            <div class="sentences" data-part="dayend-meal-progress">{d.mealProgress}</div>
+          ) : null}
           {e.business.length === 0 ? null : (
             <>
               <Sep />

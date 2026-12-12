@@ -4,7 +4,7 @@ import { SHOPS, STR, fmt } from '../src/content/strings.zh.ts';
 import { businessDayStart } from '../src/core/campaign/business.ts';
 import { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE, addOrder, businessShopSeconds, refreshShops, settleDay } from '../src/core/index.ts';
 import { waitingTickets } from '../src/render/scene.ts';
-import { businessDayLines, businessPanelView, businessShopCommand, businessView } from '../src/ui/business.ts';
+import { businessDayLines, businessPanelView, businessShopCommand, businessView, mealProgress } from '../src/ui/business.ts';
 import { doneView, forecastCommand, forecastOptionName } from '../src/ui/forecast.ts';
 import { orderHoverText } from '../src/ui/names.ts';
 import { currentTip, tipText } from '../src/ui/tips.ts';
@@ -36,6 +36,23 @@ describe('团餐业务视图', () => {
     campaign.business.lines[LATE_NIGHT_LINE]!.phase = 'active';
     expect(computeUiData(state)?.businessActionCount).toBe(0);
     expect(computeUiData(state)?.businessPanel?.actionTabs).toEqual([]);
+  });
+
+  it('预告按写字楼缓冲日顺延，次日确实会自动试单', () => {
+    const state = quietState({ orderEndStep: null });
+    const info = campaignOf(state).business;
+    const meal = info.lines[line]!;
+    expect(mealProgress(state)).toBeNull();
+    meal.openDay = 6;
+    expect(mealProgress(state)).toContain('第 7 天');
+    info.officeOpenedDay = 6 - BUSINESS_V1.officeBufferDays;
+    expect(mealProgress(state)).toContain('第 8 天');
+    businessDayStart(state, 6);
+    expect(meal.phase).toBe('locked');
+    expect(mealProgress(state)).toContain('第 8 天');
+    businessDayStart(state, 7);
+    expect(meal.trialDay).toBe(7);
+    expect(mealProgress(state)).toContain('第 8 天');
   });
 
   it('开放前没有价签数据，试单当天显示实际店铺、份数和日程时刻', () => {

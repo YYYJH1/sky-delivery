@@ -2,6 +2,7 @@
 // 就近降落开着时，派单时按电量决定要不要预约降落的站（planLanding），送完单再选站（returnStation）。
 import { hasFlightRestriction, restrictionAt } from '../airspace.ts';
 import { recordSortie } from '../campaign/fleet.ts';
+import { assistMarketPickup } from '../campaign/south-market-fair.ts';
 import {
   DAY_STEPS,
   DROP_STEPS,
@@ -461,6 +462,7 @@ function onArrive(state: SimState, d: Drone, t: number): void {
     const order = orderOf(state, stop.order);
     if (stop.kind === StopKind.Pickup) {
       order.tArrive = t;
+      if (order.southMarketFair) assistMarketPickup(state, order, t);
       if (t >= order.prepDone) beginPick(state, d, order, t);
       else d.state = DroneState.Prep;
     } else {

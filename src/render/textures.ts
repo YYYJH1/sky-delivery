@@ -160,8 +160,8 @@ export class Atlas {
     // 地图人物和名牌
     for (const [role, name, title] of [
       ['clerk', STR.staff.dataClerk, null],
-      ['mechanic', STR.staff.mechanicName, null],
-      ['procurement', STR.procurement.name, null],
+      ['mechanic', STR.staff.mechanicName, STR.staff.mechanic],
+      ['procurement', STR.procurement.name, STR.procurement.role],
       ['specialist', STR.business.specialistName, null],
       ['dispatcher', STR.dispatchPlan.name, null],
       ['stationAttendant', STR.staff.stationAttendantName, STR.staff.stationAttendant],

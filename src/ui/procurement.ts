@@ -1,5 +1,5 @@
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { PROCUREMENT_V1, campusOpeningBudget, campusPriorityPurchase, fleetOf, isLandingPad, isUnlocked, procurementAvailable, quoteCommand, specialistHiringBudget, stationBayCap } from '../core/index.ts';
+import { PROCUREMENT_V1, campusOpeningBudget, campusPriorityPurchase, fleetOf, isLandingPad, isUnlocked, procurementAvailable, procurementPlan, quoteCommand, specialistHiringBudget, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 
 export type ProcurementCommand = Extract<Command, { type: 'hireProcurement' | 'setProcurementTarget' | 'setProcurementReserve' | 'setProcurementCampusReserve' | 'setProcurementSpecialistReserve' }>;
@@ -22,7 +22,22 @@ export interface ProcurementView {
   readonly campusReserve: { readonly enabled: boolean; readonly text: string; readonly label: string; readonly cancel: string } | null;
   readonly specialistReserve: string | null;
   readonly campusFirst: boolean;
+  readonly work: string | null;
   readonly rows: readonly ProcurementRow[];
+}
+
+export function procurementWork(state: SimState): string | null {
+  if (!state.procurement.hired || !state.campaign) return null;
+  const text = STR.procurement;
+  const next = procurementPlan(state);
+  if (next === null) return state.procurement.targets.length ? text.allSet : text.noTargets;
+  const { command, price, reserve, status } = next;
+  const station = fmt(isLandingPad(state, command.station) ? text.pad : text.station, { station: stationNumeral(command.station + 1) });
+  const item = command.type === 'buyDrone' ? text.drone : text.bay;
+  if (status === 'blocked') return fmt(command.type === 'buyDrone' ? text.awaitBay : text.checkTarget, { station });
+  if (status === 'ready') return fmt(text.nextItem, { station, item, price });
+  const gap = Math.ceil(price + reserve - state.campaign.money);
+  return reserve > 0 ? fmt(text.awaitReserve, { station, item, reserve, gap }) : fmt(text.awaitFunds, { station, item, gap });
 }
 
 export function procurementView(state: SimState): ProcurementView | null {
@@ -49,6 +64,7 @@ export function procurementView(state: SimState): ProcurementView | null {
   return {
     hired: procurement.hired,
     campusFirst: campusPriorityPurchase(state) !== null,
+    work: procurementWork(state),
     price: PROCUREMENT_V1.hirePrice,
     canHire: !procurement.hired && quoteCommand(state, { type: 'hireProcurement' }).ok,
     reserve: procurement.reserve,

@@ -120,6 +120,7 @@ export interface ChallengePanelView {
   /** 这一班用的订单。没给按原来的订单处理，纸条上不写挑战码。 */
   readonly orders?: ChallengeOrdersView | null;
   readonly practice?: ShiftPractice;
+  readonly ferryReturn?: { readonly onTime: number; readonly total: number };
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
 }
@@ -362,7 +363,14 @@ function TwinFerriesSetup({ view, onBuildStation }: { readonly view: ChallengePa
 /** 双渡口开班后站位那一行收成只读的文字，值班纸条和结算纸条上写出来。 */
 function TwinFerriesLayoutLine({ view }: { readonly view: ChallengePanelView }) {
   if (view.twinFerries === null) return null;
-  return <div class="challenge-plan-lines" data-part="challenge-twin-kind">{twinFerriesLayoutLine(view.twinFerries.kind)}</div>;
+  return <>
+    <div class="challenge-plan-lines" data-part="challenge-twin-kind">{twinFerriesLayoutLine(view.twinFerries.kind)}</div>
+    {view.ferryReturn && <div data-part="ferry-return-score">
+      <strong>{fmt(TEXT.practice.returnScore, view.ferryReturn)}</strong>
+      {view.phase === 'complete' && view.ferryReturn.onTime < view.ferryReturn.total && view.twinFerries.kind !== 'split'
+        ? <div>{TEXT.practice.returnMiss}</div> : null}
+    </div>}
+  </>;
 }
 
 /** 挑战码一行：标签、码和「复制」。码单独放在一个元素里，复制不了时选中它让玩家自己复制。 */
@@ -737,6 +745,7 @@ function LunchPanel({ view, onStart, onReturn, onRetry, onPrioritizeMealBatch, f
             <strong>{fmt(copy.now, { batch: plan.batch })} · {view.passed ? STR.metrics.summary.met : TEXT.missed}</strong>
             <div>{fmt(copy.result, { meals, ordinary })}</div>
           </div>
+          <div data-part="lunch-next">{copy.next}{plan.progress}</div>
           {previous ? <div data-part="lunch-delta">{fmt(copy.change, {
             meals: delta(meals - previous.meals), ordinary: delta(ordinary - previous.ordinary),
           })}</div> : null}

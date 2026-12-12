@@ -11,7 +11,7 @@ export {
   droneStepDistance, fleetBayUnits, makeDrone, maxDroneCapacity,
 } from './fleet-kinds.ts';
 export { PROCUREMENT_V1 } from '../content/procurement_v1.ts';
-export { campusOpeningBudget, campusPriorityPurchase, emptyProcurement, procurementAvailable, procurementCommand, specialistHiringBudget } from './campaign/procurement.ts';
+export { campusOpeningBudget, campusPriorityPurchase, emptyProcurement, procurementAvailable, procurementCommand, procurementPlan, specialistHiringBudget } from './campaign/procurement.ts';
 export type { ProcurementPurchase } from './campaign/procurement.ts';
 export { LIGHT_STEP_PHASES, STEP_PHASES, advance, step, stepLight } from './step.ts';
 export type { StepObserver, StepPhase } from './step.ts';
@@ -91,10 +91,10 @@ export type { CityId } from '../content/cities_v1.ts';
 export { cityConfigDefaults, groundForCity, isCityId, isOriginalCity, mapForCity, transferForCity } from './cities.ts';
 export type { CityGroundV1 } from '../content/table_types.ts';
 export { districtOpenPrice, endingDistrictCount, endingStar, shopDishKind, showRules, weekendMultiplier } from './campaign/city-rules.ts';
-export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, createBusinessState, largeOrderDispatchDay, largeOrderExpiresDay } from './campaign/business.ts';
+export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, createBusinessState, groupMealTrialDay, largeOrderDispatchDay, largeOrderExpiresDay } from './campaign/business.ts';
 export type { BusinessSchedule } from './campaign/business.ts';
-export { SOUTH_MARKET_FAIR, southMarketFairNextDay, southMarketFairOffer } from './campaign/south-market-fair.ts';
-export type { SouthMarketFair, SouthMarketFairSlot } from './types.ts';
+export { SOUTH_MARKET_FAIR, WEEKEND_MARKET, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves, southFairRules } from './campaign/south-market-fair.ts';
+export type { SouthMarketFair, SouthMarketFairSlot, WeekendMarketPlan } from './types.ts';
 export { DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
 export { EAST_STATION_OPEN_PRICE, EAST_STATION_REVEAL_STAR, EAST_STATION_STATION_BASE } from './campaign/east-station.ts';
 export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
@@ -148,5 +148,6 @@ export {
   OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_PEAK_BOOST,
   OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
+  WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps,
   activeWeekSupport, operatingWeekDonorDrones, operatingWeekMealPlan, operatingWeekMealEditDay,
 } from './campaign/operating-week.ts';

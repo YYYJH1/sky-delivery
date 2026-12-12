@@ -62,6 +62,9 @@ export const SAVE_FORMAT = 'sky-delivery-save';
  *     drones[].transfer 是正飞往、在旁边排队或正在充电的那座充电站的编号，飞机的状态多了 9（在充电站旁边排队）和 10（在充电站充电）。
  *     这些字段都可以没有，没有就是没有充电站，飞机的状态也只会是原来的 0 到 8。
  * 挑战换过订单的成绩不在存档里。它们存在存储里的 challenge.{关卡}.v{关卡版本}.orders，读出来时各自校验，不属于存档格式，也不随存档迁移。
+ *   southMarketFair.weekend 和经营周每日记录 fair.weekend 可缺省。旧档仍按普通赶集的三批各两份续送。
+ *   operatingWeek.commission 与 previousStamps 可缺省，旧周不追记委托。
+ *   周末集市的 assisted 记录现场加急份数。已请帮工但没有该记录的旧预约仍用提前备餐。
  * 迁移只做一件事：读入版本 8 及以前的经营档时开通日结二选一，把 campaign.dailyReward 补成还没有出过卡的初始值。出卡的条件与新档一样：日结做完的那一天不早于内容表里的起始日，这一次日结就出卡。
  * 沙盒模式没有 campaign，不开通。已经有这一项的存档原样保留，其余的字段一个不补。
  */

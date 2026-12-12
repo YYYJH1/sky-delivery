@@ -165,7 +165,7 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
                 else actions.openDistrictActivities(n.district);
               }}>
               {n.district !== d.southFair?.district ? STR.districtActivities.entry
-                : d.southFair.result === null ? STR.southFair.entry : STR.southFair.resultEntry}
+                : d.southFair.entry}
             </button>
           )}
         </div>

@@ -55,29 +55,44 @@ export function campusPriorityPurchase(state: SimState): ProcurementPurchase | n
   return bay;
 }
 
-/** 每个模拟秒最多买一项。先检查大学城首周的配机目标，其余按站点编号检查。 */
-export function procurementCommand(state: SimState): ProcurementPurchase | null {
+function* purchaseQueue(state: SimState): Generator<ProcurementPurchase> {
+  const priority = campusPriorityPurchase(state);
+  if (priority !== null) yield priority;
+  for (const target of state.procurement.targets) {
+    const station = state.stations[target.station];
+    if (!station || station.removed) continue;
+    if (station.bays < target.bays) yield { type: 'buyBay', station: station.id };
+    if (fleetOf(state, station.id) < target.drones) yield { type: 'buyDrone', station: station.id };
+  }
+}
+
+export interface ProcurementPlan {
+  command: ProcurementPurchase;
+  reserve: number;
+  price: number;
+  status: 'ready' | 'saving' | 'blocked';
+}
+
+/** 地图和采购表共用实际购买顺序。能买的优先，都不够时解释队首在等什么。 */
+export function procurementPlan(state: SimState): ProcurementPlan | null {
   const { campaign, procurement } = state;
-  if (campaign === null || !procurement.hired || state.step % STEPS_PER_SECOND !== 0) return null;
+  if (campaign === null || !procurement.hired) return null;
   const campus = procurement.reserveCampus === true && isUnlocked(state, 'showCampus') ? campusOpeningBudget(state) : null;
   const specialist = procurement.reserveSpecialist === true ? specialistHiringBudget(state) : null;
-  const available = campaign.money - Math.max(procurement.reserve, campus ?? 0, specialist ?? 0);
-  if (available <= 0) return null;
-  const priority = campusPriorityPurchase(state);
-  if (priority !== null) {
-    const quote = quoteCommand(state, priority);
-    if (quote.ok && quote.price <= available) return priority;
+  const reserve = Math.max(procurement.reserve, campus ?? 0, specialist ?? 0);
+  const available = campaign.money - reserve;
+  let first: ProcurementPlan | null = null;
+  for (const command of purchaseQueue(state)) {
+    const { ok, reason, price } = quoteCommand(state, command);
+    if (ok && available > 0 && price <= available) return { command, reserve, price, status: 'ready' };
+    first ??= { command, reserve, price, status: ok || reason === 'notEnoughMoney' ? 'saving' : 'blocked' };
   }
-  for (const target of procurement.targets) {
-    const station = state.stations[target.station];
-    if (station === undefined || station.removed) continue;
-    const commands: ProcurementPurchase[] = [];
-    if (station.bays < target.bays) commands.push({ type: 'buyBay', station: station.id });
-    if (fleetOf(state, station.id) < target.drones) commands.push({ type: 'buyDrone', station: station.id });
-    for (const command of commands) {
-      const quote = quoteCommand(state, command);
-      if (quote.ok && quote.price <= available) return command;
-    }
-  }
-  return null;
+  return first;
+}
+
+/** 每个模拟秒最多买一项。先检查大学城首周的配机目标，其余按站点编号检查。 */
+export function procurementCommand(state: SimState): ProcurementPurchase | null {
+  if (state.step % STEPS_PER_SECOND !== 0) return null;
+  const next = procurementPlan(state);
+  return next?.status === 'ready' ? next.command : null;
 }

@@ -12,7 +12,7 @@ import { computeBoard } from './board.ts';
 import { districtActivitiesView } from './district-activities.ts';
 import type { DistrictActivitiesView } from './district-activities.ts';
 import type { BoardOffer, BoardView } from './board.ts';
-import { businessPanelView, earlyEventView, endingBreakfastTrial } from './business.ts';
+import { businessPanelView, earlyEventView, endingBreakfastTrial, mealProgress } from './business.ts';
 import type { BusinessPanelView, BusinessView, EventView } from './business.ts';
 import { buyLines, stationRecent } from './card.ts';
 import { dailyAirspace } from './daily-airspace.ts';
@@ -51,7 +51,7 @@ import { southFairView } from './south-fair.ts';
 import type { SouthFairView } from './south-fair.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
-import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
+import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, mechanicWork, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
 import type { MechanicOffer, OpenDistrictTag, StationTags, TagState, UpgradeItem } from './tags.ts';
 import { latestDayEnd, latestSummary } from './tickets.ts';
 import type { DayEndView, SummaryView } from './tickets.ts';
@@ -167,11 +167,13 @@ export interface UiData {
   readonly fleetUpgrades: readonly UpgradeItem[];
   readonly equipment: { readonly speed: number; readonly range: number; readonly capacity: number };
   readonly mechanic: MechanicOffer | null;
+  readonly mechanicWork: string | null;
   readonly procurement: ProcurementView | null;
   /** 价签和改装面板要不要显示：第一次日结之后余额达到内容表里的数才开放，开放之前整排价签都不出现。 */
   readonly tagsShown: boolean;
   readonly business: BusinessView | null;
   readonly businessPanel: BusinessPanelView | null;
+  readonly mealProgress: string | null;
   /** 结局之前的事件（下雨、店庆、业务突增）：日程纸条上的预报和时段标记。结局之后的事件在 businessPanel 里，这里为 null。 */
   readonly events: EventView | null;
   readonly businessActionCount: number;
@@ -424,6 +426,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
   );
   const board = computeBoard(state, view.boardPeak, view.boardActivePeak, view.boardOffer);
   const businessPanel = businessPanelView(state);
+  const fleetUpgrades = fleetUpgradeRows(state);
   const businessActionCount = businessPanel?.actionTabs.length ?? 0;
   const tripleBox = tripleBoxItem(state);
   const airPickup = airPickupItem(state);
@@ -471,13 +474,15 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     ...(tripleBox === null ? {} : { tripleBox }),
     ...(airPickup === null ? {} : { airPickup }),
     nearbyLanding: nearbyLandingItem(state),
-    fleetUpgrades: fleetUpgradeRows(state),
+    fleetUpgrades,
+    mechanicWork: state.equipment.mechanicHired ? mechanicWork(fleetUpgrades, campaign.money) : null,
     equipment: { speed: fleetCruiseSpeed(state), range: fleetBatteryCapacity(state), capacity: state.capacity },
     mechanic: mechanicOffer(state),
     procurement: procurementView(state),
     tagsShown: isUnlocked(state, 'priceTags'),
     business: businessPanel?.lines[0] ?? null,
     businessPanel,
+    mealProgress: mealProgress(state),
     events: earlyEventView(state),
     businessActionCount,
     doubleBoxShown: isUnlocked(state, 'doubleBox'),

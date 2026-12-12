@@ -5,7 +5,7 @@ import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
 import { dayOf, peakWindow } from '../systems/schedule.ts';
-import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState } from '../types.ts';
+import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState, WeekCommission } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../world.ts';
 
 export const OPERATING_WEEK_DAYS = 7;
@@ -31,14 +31,43 @@ export function operatingWeekStartDay(state: SimState): number {
   return dayOf(state.step) + Number(state.step % DAY_STEPS >= OPERATING_WEEK_MEAL_FIRST_TICK);
 }
 
-export function nextOperatingWeek(state: SimState): OperatingWeek {
+export const WEEK_COMMISSION_DAYS = 3;
+
+export function commissionDayMet(kind: WeekCommission, row: OperatingWeekDay): boolean {
+  if (kind === 'meals') {
+    const batches = row.mealBatches;
+    return batches?.length === 2 && batches.every(batch => batch.total > 0 && batch.onTime === batch.total);
+  }
+  const local = row.donor?.ordinary;
+  return row.supportOnTime > 0 && row.supportOnTime === row.supportTotal && !!local && local.total > 0 && local.onTime * 100 >= OPERATING_WEEK_OTHER_RATE * local.total;
+}
+
+export function commissionProgress(week: OperatingWeek): number {
+  const kind = week.commission;
+  return kind ? week.days.filter(row => commissionDayMet(kind, row)).length : 0;
+}
+
+/** 印章只作纪念。重复查看周报或读档时不写回存档。 */
+export function weekStamps(week: OperatingWeek): Record<WeekCommission, number> {
+  const stamps = { support: 0, meals: 0, ...week.previousStamps };
+  if (week.commission && week.days.length === OPERATING_WEEK_DAYS && commissionProgress(week) >= WEEK_COMMISSION_DAYS) {
+    stamps[week.commission]++;
+  }
+  return stamps;
+}
+
+export function nextOperatingWeek(state: SimState, commission?: WeekCommission): OperatingWeek {
   const campaign = state.campaign;
+  const previous = campaign?.operatingWeek;
+  const stamps = previous && weekStamps(previous);
   const districts = [...ORIGINAL_WEEK_DISTRICTS] as number[];
   if (campaign?.districts[DISTRICT_SOUTH_MARKET]?.open === true) districts.push(DISTRICT_SOUTH_MARKET);
   if (campaign?.districts[DISTRICT_EAST_STATION]?.open === true) districts.push(DISTRICT_EAST_STATION);
   return {
     number: (state.campaign?.operatingWeek?.number ?? 0) + 1,
     startDay: operatingWeekStartDay(state),
+    ...(commission ? { commission } : {}),
+    ...(stamps && (stamps.support || stamps.meals) ? { previousStamps: stamps } : {}),
     days: [],
     support: [],
     ...(districts.length > ORIGINAL_WEEK_DISTRICTS.length ? { districts } : {}),
@@ -50,6 +79,10 @@ export function nextOperatingWeek(state: SimState): OperatingWeek {
 export function operatingWeekFocus(state: SimState, day: number): OperatingWeekFocus | null {
   const week = state.campaign?.operatingWeek;
   if (week === undefined || !isOriginalCity(state.config.city)) return null;
+  return weekFocus(week, day);
+}
+
+function weekFocus(week: OperatingWeek, day: number): OperatingWeekFocus | null {
   const index = day - week.startDay;
   if (index < 0 || index >= OPERATING_WEEK_DAYS) return null;
   const districts: readonly number[] = week.districts ?? ORIGINAL_WEEK_DISTRICTS;
@@ -59,6 +92,25 @@ export function operatingWeekFocus(state: SimState, day: number): OperatingWeekF
   // 四个片区轮班时每周错开午晚班，否则同一片区永远轮到同一时段。
   const phase = rotation + (districts.length === 4 ? week.number - 1 : 0);
   return { day, district, peak: district !== DISTRICT_SOUTH_MARKET && phase % 2 === 0 ? 'noon' : 'evening' };
+}
+
+/** 先检查下周排班是否有足够多的跨区支援机会，团餐只向仍有合约的玩家开放。 */
+export function weekCommissions(state: SimState): WeekCommission[] {
+  if (!operatingWeekAvailable(state)) return [];
+  const next = nextOperatingWeek(state);
+  const choices: WeekCommission[] = [];
+  let shifts = 0;
+  for (let i = 0; i < OPERATING_WEEK_DAYS; i++) {
+    const focus = weekFocus(next, next.startDay + i)!;
+    if (state.stations.some(station => operatingWeekDonorDrones(state, station.id, focus.district).length)) shifts++;
+    if (shifts >= WEEK_COMMISSION_DAYS) {
+      choices.push('support');
+      break;
+    }
+  }
+  const meal = state.campaign?.business.lines[GROUP_MEAL_LINE];
+  if (meal?.phase === 'active' && meal.shop !== null && !meal.pending?.paused && !meal.pending?.end) choices.push('meals');
+  return choices;
 }
 
 export function operatingWeekSupportEditDay(state: SimState): number | null {
@@ -153,12 +205,22 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
     if (meals.length === row.mealTotal) row.mealBatches = ticks.map(tick => deliveryCount(meals.filter(o => o.tOrder === tick)));
   }
   if (fair?.day === day) {
+    const orders = today.filter(o => o.southMarketFair);
     row.fair = {
       slot: fair.slot,
-      market: deliveryCount(today.filter(o => o.southMarketFair)),
+      market: deliveryCount(orders),
       tea: deliveryCount(today.filter(o => o.line === AFTERNOON_TEA_LINE)),
       south: deliveryCount(peakOrdinary(state, day, 'evening', DISTRICT_SOUTH_MARKET)),
     };
+    if (fair.weekend) {
+      const { fee, assisted } = fair.weekend;
+      const ticks = [...new Set(orders.map(o => o.tOrder))].sort((a, b) => a - b);
+      row.fair.weekend = {
+        batches: ticks.map(tick => deliveryCount(orders.filter(o => o.tOrder === tick))),
+        ...(assisted === undefined ? {} : { assisted }),
+        fee, net: orders.reduce((sum, o) => sum + o.rev, 0) + (fair.result?.bonus ?? 0) - fee,
+      };
+    }
   }
   row.met = row.total >= operatingWeekTargetMinOrders(focus.district) && row.otherTotal >= OPERATING_WEEK_OTHER_MIN_ORDERS &&
     row.onTime * 100 >= row.total * OPERATING_WEEK_TARGET_RATE && row.otherOnTime * 100 >= row.otherTotal * OPERATING_WEEK_OTHER_RATE;

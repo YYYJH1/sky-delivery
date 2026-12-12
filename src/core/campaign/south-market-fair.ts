@@ -4,7 +4,8 @@ import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER
 import { createRng, nextInt, nextRange } from '../rng.ts';
 import { addOrder, orderById } from '../systems/orders.ts';
 import { dayOf } from '../systems/schedule.ts';
-import type { SimState } from '../types.ts';
+import { OPERATING_WEEK_DAYS } from './operating-week.ts';
+import type { Order, SimState, SouthMarketFair, WeekendMarketPlan } from '../types.ts';
 import { DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { resultStep } from './rating.ts';
 
@@ -17,6 +18,27 @@ export const SOUTH_MARKET_FAIR = {
   waveSize: 2,
   waveEvery: 30,
 } as const;
+
+export const WEEKEND_MARKET = {
+  ticks: { early: SOUTH_MARKET_FAIR.ticks.early, late: 1725 },
+  count: 24, required: 23, reward: 120, fee: 30, waveEvery: 50,
+  homes: [44, 47],
+} as const;
+
+const WEEKEND_RULES = {
+  split: { ...WEEKEND_MARKET, waveSize: WEEKEND_MARKET.count / 2 },
+  concentrated: { ...WEEKEND_MARKET, waveSize: WEEKEND_MARKET.count },
+};
+
+export function southFairRules(mode?: WeekendMarketPlan['mode']) {
+  return mode === undefined ? SOUTH_MARKET_FAIR : WEEKEND_RULES[mode];
+}
+
+export function weekendWaves(slot: SouthMarketFair['slot'], mode: WeekendMarketPlan['mode']) {
+  const { ticks, waveEvery, waveSize } = southFairRules(mode);
+  const first = { tick: ticks[slot], count: waveSize };
+  return mode === 'split' ? [first, { tick: first.tick + waveEvery, count: waveSize }] : [first];
+}
 
 const FINAL_WAVE_OFFSET = ((SOUTH_MARKET_FAIR.count / SOUTH_MARKET_FAIR.waveSize) - 1) * SOUTH_MARKET_FAIR.waveEvery;
 
@@ -46,22 +68,45 @@ export function southMarketFairOffer(state: SimState): { day: number; shop: numb
   return state.campaign?.shopOpen[shop] === true ? { day, shop } : null;
 }
 
-/** 分三批送往南岸住户。用活动自己的随机源预定目的地和出餐时间，普通订单流不受影响。 */
+/** 只在经营周的第六天提供。普通赶集的间隔和其他片区的预约同样有效。 */
+export function weekendMarketOffer(state: SimState) {
+  const week = state.campaign?.operatingWeek;
+  if (!week || dayOf(state.step) !== week.startDay + OPERATING_WEEK_DAYS - 2) return null;
+  const offer = southMarketFairOffer(state);
+  if (!offer || !WEEKEND_MARKET.homes.every(id => state.world.buildings[id]?.district === DISTRICT_SOUTH_MARKET)) return null;
+  const last = offer.day * DAY_STEPS + WEEKEND_MARKET.ticks.late + WEEKEND_MARKET.waveEvery;
+  return state.config.orderEndStep !== null && last >= state.config.orderEndStep ? null : offer;
+}
+
+/** 派单时仍按普通备餐时间估计。有人等餐才插手，最多省去一半备餐时间。 */
+export function assistMarketPickup(state: SimState, order: Order, arrival: number): void {
+  const fair = state.campaign?.southMarketFair;
+  const help = fair?.weekend;
+  if (!help?.helper || help.assisted === undefined || !fair?.orderIds.includes(order.id) || arrival >= order.prepDone) return;
+  const halfway = order.tOrder + Math.ceil((order.prepDone - order.tOrder) / 2);
+  const ready = Math.max(arrival, halfway);
+  if (ready < order.prepDone) {
+    order.prepDone = ready;
+    help.assisted++;
+  }
+}
+
+/** 同一家店的同一份餐使用相同的备餐时长抽样。 */
 export function southMarketFairArrivals(state: SimState): void {
   const fair = state.campaign?.southMarketFair;
   if (fair === undefined || fair.result !== null || fair.day !== dayOf(state.step)) return;
-  const { count, ticks, waveEvery, waveSize } = SOUTH_MARKET_FAIR;
+  const { ticks, count, waveEvery, waveSize } = southFairRules(fair.weekend?.mode);
+  const first = fair.orderIds.length;
   const offset = state.step % DAY_STEPS - ticks[fair.slot];
-  if (offset < 0 || offset > FINAL_WAVE_OFFSET || offset % waveEvery !== 0) return;
-  const first = offset / waveEvery * waveSize;
-  if (fair.orderIds.length !== first) return;
-  const targets = state.world.buildingsByDistrict[DISTRICT_SOUTH_MARKET];
+  if (first >= count || offset !== first / waveSize * waveEvery) return;
+  const targets = fair.weekend ? WEEKEND_MARKET.homes : state.world.buildingsByDistrict[DISTRICT_SOUTH_MARKET];
   if (targets === undefined || targets.length === 0) return;
   const seed = fairSeed(state, fair.day);
-  const startingTarget = nextInt(createRng(seed ^ 110527), targets.length);
+  const startingTarget = fair.weekend ? 0 : nextInt(createRng(seed ^ 110527), targets.length);
   for (let i = first; i < Math.min(first + waveSize, count); i++) {
     const rng = createRng(seed ^ Math.imul(i + 1, 525391));
-    const prepSteps = Math.round(nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS) * STEPS_PER_SECOND);
+    const prep = Math.round(nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS) * STEPS_PER_SECOND);
+    const prepSteps = fair.weekend?.helper && fair.weekend.assisted === undefined ? Math.ceil(prep / 2) : prep;
     const building = targets[(startingTarget + i) % targets.length]!;
     const order = addOrder(state, { merchant: fair.shop, building, prepSteps, portion: 1 });
     order.southMarketFair = true;
@@ -73,9 +118,11 @@ export function southMarketFairArrivals(state: SimState): void {
 export function settleSouthMarketFair(state: SimState): void {
   const campaign = state.campaign;
   const fair = campaign?.southMarketFair;
-  if (campaign === null || fair === undefined || fair.result !== null || fair.orderIds.length !== SOUTH_MARKET_FAIR.count) return;
-  const { ticks, required, reward, count } = SOUTH_MARKET_FAIR;
-  const deadline = fair.day * DAY_STEPS + ticks[fair.slot] + FINAL_WAVE_OFFSET + PROMISE_STEPS;
+  if (campaign === null || fair === undefined || fair.result !== null) return;
+  const { ticks, required, reward, count, waveEvery, waveSize } = southFairRules(fair.weekend?.mode);
+  if (fair.orderIds.length !== count) return;
+  const last = ticks[fair.slot] + (count / waveSize - 1) * waveEvery;
+  const deadline = fair.day * DAY_STEPS + last + PROMISE_STEPS;
   let resolved = 0;
   let onTime = 0;
   for (const id of fair.orderIds) {

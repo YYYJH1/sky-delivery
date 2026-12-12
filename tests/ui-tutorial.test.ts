@@ -6,6 +6,19 @@ import { campaignOf } from './campaign-helpers.ts';
 const progress = { enabled: true, completed: [] } as const;
 
 describe('新手指南和自动提示', () => {
+  it('新局可查地图和存档，未开放的业务和存档说明都不打断首单', () => {
+    const state = createState({ mode: 'campaign', seed: 42 });
+    const guide = createTutorialView(state, progress);
+    expect(guide.topics.filter(t => ['maps', 'saves'].includes(t.id))).toEqual([
+      { id: 'maps', status: 'ready' }, { id: 'saves', status: 'ready' },
+    ]);
+    expect(guide.topics.some(t => t.id === 'business')).toBe(false);
+    expect(guide.coach).toBeNull();
+    const text = createTutorialView(state, progress, 'business', ['business']).coach!.text;
+    expect(text).toContain('自动试送');
+    expect(text).toContain('换一家');
+  });
+
   it('按实际开局状态显示提示，送完手动单后不再出现旧的首单提示', () => {
     const state = createState({ mode: 'campaign', seed: 42 });
     expect(createTutorialView(state, progress).coach).toBeNull();

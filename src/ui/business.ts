@@ -1,4 +1,4 @@
-import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, eventSchedule, isOriginalCity, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
+import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, eventSchedule, groupMealTrialDay, isOriginalCity, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
 import type { BusinessEvent, Command, DayRecord, SimState } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, shopsOf } from '../content/strings.zh.ts';
@@ -52,6 +52,25 @@ export interface BusinessExpansionView {
 export interface EventView {
   readonly notices: readonly string[];
   readonly mark: { at: number; endAt: number } | null;
+}
+
+/** 正式团餐的进度取自出发的经营档，练习机队不参与判断。 */
+export function mealProgress(state: SimState): string | null {
+  const business = state.campaign?.business;
+  const meal = business?.lines[GROUP_MEAL_LINE];
+  if (!business || !meal) return null;
+  if (meal.phase === 'locked') {
+    if (meal.openDay === null) return null;
+    return fmt(TEXT.mealPreview, { day: groupMealTrialDay(business, meal.openDay) + 1, count: BUSINESS_V1.trialCount });
+  }
+  if (meal.phase === 'ready') return businessReservedSlots(state) >= businessSlotLimit(state)
+    ? TEXT.mealFull : TEXT.mealSign;
+  if (meal.phase === 'trial') {
+    if (meal.trialDay !== null) return fmt(TEXT.mealScheduled, { day: meal.trialDay + 1 });
+    if (meal.batch !== null) return TEXT.mealRunning;
+    if (meal.trialResult !== null) return TEXT.mealRetry;
+  }
+  return TEXT.mealCheck;
 }
 
 export function businessPanelView(state: SimState): BusinessPanelView | null {

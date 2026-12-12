@@ -153,6 +153,29 @@ function WeekRoster({ week }: { week: Week }) {
   );
 }
 
+function WeekStart({ view }: { view: OperatingWeekView }) {
+  const [picked, setPicked] = useState('');
+  const choice = view.choices.find(item => item.id === picked);
+  const text = TEXT.commission;
+  return <>
+    <div class="week-settings">
+      {view.choices.length > 0 && (
+        <label>{view.week ? text.next : text.title}
+          <select data-part="week-commission-select" value={choice?.id ?? ''} onChange={event => setPicked(event.currentTarget.value)}>
+            <option value="">{text.skip}</option>
+            {view.choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+      )}
+      <button type="button" class="business-action" data-part="operating-week-start"
+        onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek', ...(choice && { commission: choice.id }) })}>
+        {view.startToday ? (view.week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}
+      </button>
+    </div>
+    {view.choices.length > 0 && <p data-part="week-commission-help">{choice?.rule ?? text.optional}</p>}
+  </>;
+}
+
 export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
   const { week } = view;
   return (
@@ -171,12 +194,17 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
         {week?.complete ? <p class="week-result" data-part="week-result">{week.left === 0
           ? fmt(TEXT.passed, { met: week.met })
           : fmt(TEXT.missed, { met: week.met, left: week.left })}</p> : null}
-        {week === null || week.complete ? <button type="button" class="business-action" data-part="operating-week-start"
-          onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek' })}>{view.startToday ? (week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}</button> : null}
+        {week?.commission && <p data-part="week-commission"><strong>{week.commission.status}</strong>{week.commission.rule}</p>}
+        {week?.review.record && <p data-part="week-stamps">{week.review.record}</p>}
+        {week === null || week.complete ? <WeekStart key={week?.number ?? 0} view={view} /> : null}
         {week === null ? null : <>
+          {(week.activities.weekend || week.activities.planned) && <button type="button" class="business-action week-activity-book"
+            data-part={week.activities.weekend ? 'weekend-invite' : 'weekend-planned'}
+            onClick={() => actions.openDistrictActivities(week.activities.marketDistrict)}>{week.activities.planned ?? STR.southFair.weekend.entry}</button>}
           {week.complete ? null : <Crew week={week} />}
           {week.done > 0 && <section class="week-section" data-part="week-review">
             <h3>{TEXT.review}</h3>
+            {week.review.duty && <p data-part="week-duty">{week.review.duty}</p>}
             <p data-part="week-current">{week.review.current ?? TEXT.noHistory}</p>
             <p data-part="week-prior">{week.review.prior ?? TEXT.noPrior}</p>
           </section>}

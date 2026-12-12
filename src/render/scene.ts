@@ -621,14 +621,14 @@ export function eastContactSpot(city: City): Vec | null {
 
 // ---- 地图人物的状态和点选 ----
 /** 地图上有状态一行、可以点选的人物。 */
-export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact';
+export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact' | 'mechanic' | 'procurement';
 
 /** 人物这一帧画成什么样：只画人，人头上加小圆点，人加名牌（有事时再加状态一行）。 */
 export type StaffMark = 'bare' | 'dot' | 'tag';
 
 /**
  * 远近的显示规则：全城总览时只画人，有事的人头上加一个小圆点。查看本区，或者人物被点开时，画名牌和状态。
- * hasLine 是这个人物现在有没有状态一行，没有事的人物（或者没有状态的数据员、机务员之类）总览时没有圆点。
+ * hasLine 是这个人物现在有没有状态一行，没有事的人物（或者没有状态的数据员之类）总览时没有圆点。
  */
 export function staffMark(overview: boolean, opened: boolean, hasLine: boolean): StaffMark {
   if (!overview || opened) return 'tag';

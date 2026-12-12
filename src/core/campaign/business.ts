@@ -132,6 +132,12 @@ function businessTip(state: SimState, id: TipId, business: BusinessTip): void {
   state.campaign?.tips.push({ id, step: state.step, station: null, read: false, business });
 }
 
+/** 试单与写字楼的缓冲日重合时，预告和实际开单一致顺延一天。 */
+export function groupMealTrialDay(business: BusinessState, day: number): number {
+  const officeDay = business.officeOpenedDay;
+  return officeDay !== null && day === officeDay + BUSINESS_V1.officeBufferDays ? day + 1 : day;
+}
+
 /** 建成第二座站的首次记录。即使后来退款，也保留开放日。 */
 export function recordBusinessStation(state: SimState): void {
   const campaign = state.campaign;
@@ -331,9 +337,9 @@ export function businessDayStart(state: SimState, day: number): void {
       }
     }
     if (line === GROUP_MEAL_LINE && info.phase === 'locked' && info.openDay !== null && info.openDay <= day) {
-      const officeDay = campaign.business.officeOpenedDay;
-      if (officeDay !== null && day === officeDay + BUSINESS_V1.officeBufferDays) {
-        info.openDay = day + 1;
+      const scheduled = groupMealTrialDay(campaign.business, day);
+      if (scheduled > day) {
+        info.openDay = scheduled;
         return;
       }
       const candidates = campaign.shopOpen.flatMap((open, shop) => {

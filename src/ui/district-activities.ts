@@ -111,7 +111,7 @@ export function districtActivitiesView(state: SimState) {
   const booked = campaign.districtActivity;
   const fair = campaign.southMarketFair;
   const waiting = fair?.result === null && (booked?.result !== null || fair.day > booked.day)
-    ? fmt(TEXT.waiting, { day: fair.day + 1, name: STR.southFair.title })
+    ? fmt(TEXT.waiting, { day: fair.day + 1, name: fair.weekend ? STR.southFair.weekend.title : STR.southFair.title })
     : booked?.result === null ? fmt(TEXT.waiting, { day: booked.day + 1, name: districtActivityName(booked.district) }) : null;
   const marker = booked?.day !== dayOf(state.step) ? null : {
     at: districtActivityWaves(booked).map(({ tick }) => tick / DAY_STEPS),

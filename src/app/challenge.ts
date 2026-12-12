@@ -13,7 +13,7 @@ import type { ChallengeArrival } from './challenge-traffic.ts';
 import { ORIGINAL_ORDERS, challengeTraffic } from './challenge-orders.ts';
 import { EAST_TRAINS_LAYOUT, EAST_TRAINS_SHOP, EAST_TRAINS_STATIONS, createEastTrainsSupport, prepareEastTrainsState } from './east-trains.ts';
 import type { EastTrainsPlan, EastTrainsSupport } from './east-trains.ts';
-import { practiceTraffic, shiftPractices } from './shift-practice.ts';
+import { FERRY_RETURN_TICK, practiceTraffic, shiftPractices } from './shift-practice.ts';
 import type { ShiftPractice } from './shift-practice.ts';
 import { TWIN_FERRIES_LAYOUT, TWIN_FERRIES_SHOPS, prepareTwinFerriesState, twinFerriesAllows, twinFerriesView } from './twin-ferries.ts';
 import type { TwinFerriesView } from './twin-ferries.ts';
@@ -335,6 +335,7 @@ export interface ChallengeView<Definition extends SessionDefinition = ChallengeD
   readonly earned: number;
   readonly goals: readonly ChallengeGoalView<Definition>[];
   readonly practice?: ShiftPractice;
+  readonly ferryReturn?: { readonly onTime: number; readonly total: number };
   readonly oldStreet: DoublePeakScore | null;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
@@ -665,6 +666,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
   const campaign = state.campaign!;
   const original = challengeTraffic(definition, TRAFFIC[definition.id], state, orders);
   let practice: ShiftPractice | null = null;
+  let endStep = definition.endStep;
   let traffic = original;
   let goalsForShift: readonly Definition['goals'][number][] = definition.goals;
   const support: EastTrainsSupport | null = definition.id === 'east-trains' ? createEastTrainsSupport(state, EAST_TRAINS_SHOP) : null;
@@ -772,7 +774,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
       const { orderSpan, cutoff, district } = definition.listed;
       listedScore = scoreWindow(state, orderSpan, cutoff, district);
     }
-    if (state.step !== definition.endStep) return;
+    if (state.step !== endStep) return;
     if (definition.id === 'double-peak') {
       const [noon, evening] = definition.goals;
       oldStreet = sumScores(scoreWindow(state, noon.orderSpan, noon.cutoff, 0), scoreWindow(state, evening.orderSpan, evening.cutoff, 0));
@@ -788,13 +790,16 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
       if (phase !== 'setup' || orders !== ORIGINAL_ORDERS || choices.length === 0 || (key !== null && !choices.includes(key))) return false;
       practice = key;
       traffic = key === null ? original : practiceTraffic(state, key, original);
+      // 五张回程单提前到达，最后一单的准时窗口关闭就可结算。
+      endStep = key === 'ferryReturn' ? definition.startStep + traffic.at(-1)![0] + PROMISE_STEPS + 1 : definition.endStep;
       goalsForShift = definition.goals;
       if (practice && definition.id === 'twin-ferries') {
         // 两岸分开计时。后来的六单也在计分窗内，后续普通单不计分。
         goalsForShift = definition.goals.map((goal, index) => {
           const shop = index === 0 ? TWIN_FERRIES_SHOPS.west : TWIN_FERRIES_SHOPS.east;
           const steps = traffic.slice(0, TWIN_FERRIES_BATCH_ORDERS).filter(t => t[1] === shop).map(t => definition.startStep + t[0]);
-          return { ...goal, orderSpan: { start: Math.min(...steps), end: Math.max(...steps) + 1 } };
+          return { ...goal, orderSpan: { start: Math.min(...steps), end: Math.max(...steps) + 1 },
+            scoreStep: Math.min(goal.scoreStep, endStep), cutoff: Math.min(goal.cutoff, endStep) };
         });
       }
       return true;
@@ -802,6 +807,8 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
     start() {
       if (phase !== 'setup') return;
       phase = 'running';
+      // 返程设备只供这张练习单试用，切换班次、改站位时不更改原机队。
+      if (practice === 'ferryReturn') state.equipment.airPickup = true;
       support?.begin();
       groundSupport?.begin();
       valleySupport?.begin();
@@ -831,6 +838,14 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
         return { ...goal, result: scored?.result ?? null, missedCluster: scored?.missedCluster ?? null };
       });
       const complete = phase === 'complete';
+      // 渡口两批仍各计六单。后续的普通单单独统计，只有返程练习要求它们全准时。
+      const ferryReturn = practice === 'ferryReturn' ? {
+        onTime: scoreWindow(state, {
+          start: definition.startStep + FERRY_RETURN_TICK, end: endStep,
+        }, state.step, null).onTime,
+        total: traffic.length - TWIN_FERRIES_BATCH_ORDERS,
+      } : undefined;
+      const returnMet = !ferryReturn || ferryReturn.onTime === ferryReturn.total;
       const stretchTarget = definition.stretchTarget;
       // 目标可以有自己的进阶线，没有就用整关的进阶线。
       const stretchLines = goals.map((goal) => 'stretchTarget' in goal && typeof goal.stretchTarget === 'number' ? goal.stretchTarget : stretchTarget);
@@ -855,6 +870,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
         : valleySupport !== null ? valleySupport.cost() : 0;
       return {
         ...(practice ? { practice } : {}),
+        ...(ferryReturn ? { ferryReturn } : {}),
         id: definition.id, phase, budget: definition.budget, remainingBudget: definition.budget - campaign.spent - planned,
         stretchTarget, spent: campaign.spent + planned, earned: campaign.income[Math.floor(definition.startStep / DAY_STEPS)] ?? 0,
         goals, oldStreet, triggeredAt, mealBatches, airspace, listed,
@@ -862,9 +878,9 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
         twinFerries: definition.id === 'twin-ferries' ? twinFerriesView(state) : null,
         plazaGround: groundSupport === null ? null : { plan: groundSupport.plan(), extraDronePrice: groundSupport.extraDronePrice() },
         valleyNight: valleySupport === null ? null : { plan: valleySupport.plan(), prices: valleySupport.prices() },
-        passed: complete ? goals.every((goal) => goal.result?.passed === true) : null,
+        passed: complete ? returnMet && goals.every((goal) => goal.result?.passed === true) : null,
         stretch: complete && stretchLines.every((line) => line !== null)
-          ? goals.every((goal, index) => gradeDoublePeakTarget(goal.result!, stretchLines[index]!).passed) : null,
+          ? returnMet && goals.every((goal, index) => gradeDoublePeakTarget(goal.result!, stretchLines[index]!).passed) : null,
       };
     },
     eastTrains: support === null ? null : {

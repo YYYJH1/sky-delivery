@@ -23,6 +23,7 @@ export interface LunchScore {
 }
 
 export interface LunchPlan {
+  readonly progress?: string | null;
   readonly batch: MealBatchNumber;
   readonly previous: LunchScore | null;
 }

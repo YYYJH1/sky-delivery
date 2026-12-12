@@ -1,15 +1,15 @@
 // 地图人物的状态一行、点人物打开的纸条，以及东站两班车结束后的反馈句。
-// 三个人物：林晓（值班站务员）、何晴（团餐打包员）、孟川（东站接驳员）。人物站在哪里由 render/scene.ts 定，这里只管他们说什么、点了开哪一张纸条。
+// 林晓、何晴、孟川跟随班次，周岚和许宁使用改装与采购面板的实时报价。
 // 全是纯函数，只读游戏状态，不碰 DOM，不读系统时钟，输出只由状态和参数决定，测试可以直接调用。
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import {
-  DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR,
+  DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR, WEEKEND_MARKET, weekendWaves,
   activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, districtActivityWaves, isLandingPad,
   districtActivityRecords, operatingWeekSupportPlan, orderById, orderPromiseSteps, peakWindow, reservesDistrictActivityCrew, resultStep, scoreActivityBatches,
 } from '../core/index.ts';
 import type { DistrictActivity, DistrictActivityBatch, Order, SimState } from '../core/index.ts';
-import { activityRecordOn, eastTrainActivity, mealPackerPost, settledPackerActivity, stationAttendantStation } from '../render/scene.ts';
+import { activityRecordOn, eastTrainActivity, mealPackerPost, mechanicStation, procurementStation, settledPackerActivity, stationAttendantStation } from '../render/scene.ts';
 import type { EastTrainDay, StaffFrame, StaffId } from '../render/scene.ts';
 import { clockText } from './schedule.ts';
 
@@ -187,6 +187,9 @@ function mealPlan(state: SimState): MealPlan | null {
   if (post.source === 'fair') {
     const fair = campaign.southMarketFair;
     if (fair === undefined) return null;
+    if (fair.weekend) return {
+      batches: weekendWaves(fair.slot, fair.weekend.mode), orderIds: fair.orderIds, expected: WEEKEND_MARKET.count,
+    };
     return { batches: [{ tick: SOUTH_MARKET_FAIR.ticks[fair.slot], count: SOUTH_MARKET_FAIR.count }], orderIds: fair.orderIds, expected: SOUTH_MARKET_FAIR.count };
   }
   const schedule = businessSchedule(state, GROUP_MEAL_LINE);
@@ -260,7 +263,8 @@ export function mealPackerLine(state: SimState): string | null {
   if (first === undefined) return null;
   if (second === undefined) return fmt(TEXT.packerOne, { time: clockText(first.tick), count: first.count });
   // 只看今天这家店实际发出的团餐，暂停在出餐时刻、还没发单时仍然显示计划。
-  if (plan.orderIds.length >= first.count && mealPackerPost(state)?.source === 'meal') {
+  const source = mealPackerPost(state)?.source;
+  if (plan.orderIds.length >= first.count && (source === 'meal' || source === 'fair')) {
     const orders = plan.orderIds.map(id => orderById(state, id));
     if (orders.every(order => order !== undefined)) {
       const picked = orders.filter(order => order.tPick >= 0).length;
@@ -343,8 +347,10 @@ export function eastContactLine(state: SimState): string | null {
 
 // ---- 点人物 ----
 
-/** 点人物要打开的纸条：片区活动纸条（带片区），经营周页，团餐，站点小卡。 */
+/** 点人物要打开的工作面板。 */
 export type StaffPaper =
+  | { readonly kind: 'upgrades' }
+  | { readonly kind: 'procurement' }
   | { readonly kind: 'activity'; readonly district: number }
   | { readonly kind: 'week' }
   | { readonly kind: 'business'; readonly line: number }
@@ -357,6 +363,10 @@ export type StaffPaper =
  */
 export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
   switch (id) {
+    case 'mechanic':
+      return mechanicStation(state) === null ? null : { kind: 'upgrades' };
+    case 'procurement':
+      return procurementStation(state) === null ? null : { kind: 'procurement' };
     case 'eastContact':
       return eastTrainActivity(state) === null ? null : { kind: 'activity', district: DISTRICT_EAST_STATION };
     case 'mealPacker': {
@@ -377,6 +387,8 @@ export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
 
 /** 界面上现在开着哪些纸条。 */
 export interface OpenPapers {
+  readonly upgrades?: boolean;
+  readonly procurement?: boolean;
   readonly activityDistrict: number | null;
   readonly operatingWeek: boolean;
   readonly business: boolean;
@@ -386,6 +398,8 @@ export interface OpenPapers {
 /** 人物点开的那张纸条现在还开着。收起之后，人物的名牌和状态也回到远近的显示规则。 */
 export function staffPaperOpen(paper: StaffPaper, open: OpenPapers): boolean {
   switch (paper.kind) {
+    case 'upgrades': return open.upgrades === true;
+    case 'procurement': return open.procurement === true;
     case 'activity': return open.activityDistrict === paper.district;
     case 'week': return open.operatingWeek;
     case 'business': return open.business;
@@ -408,6 +422,17 @@ export function staffLines(state: SimState): Partial<Record<StaffId, string>> {
 }
 
 /** 这一帧交给渲染器的人物信息：总览还是本区，被点开的人物，各人物的状态一行。 */
-export function staffFrame(state: SimState, view: { readonly overview: boolean; readonly opened: StaffId | null }): StaffFrame {
-  return { overview: view.overview, opened: view.opened, lines: staffLines(state) };
+export function staffFrame(state: SimState, view: {
+  readonly overview: boolean;
+  readonly opened: StaffId | null;
+  readonly mechanic?: string | null;
+  readonly procurement?: string | null;
+}): StaffFrame {
+  const lines = staffLines(state);
+  // 长期岗位没有临时待办。总览不常亮提示点，放大或点开才显示，复用面板数据，避免逐帧报价。
+  for (const id of ['mechanic', 'procurement'] as const) {
+    const text = view[id];
+    if (text && (!view.overview || view.opened === id)) lines[id] = text;
+  }
+  return { overview: view.overview, opened: view.opened, lines };
 }

@@ -376,7 +376,7 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
             {fairMark == null ? null : <g data-part="south-fair-mark">
               <title>{fairMark.label}</title>
               <line class="business-tick" x1={fairMark.at * RULER_WIDTH} y1="18" x2={fairMark.at * RULER_WIDTH} y2="33" />
-              <text class="band-name" x={fairMark.at * RULER_WIDTH} y="47" text-anchor="middle">{STR.southFair.entry}</text>
+              <text class="band-name" x={fairMark.at * RULER_WIDTH} y="47" text-anchor="middle">{fairMark.name}</text>
             </g>}
             {districtActivity == null ? null : <g data-part="district-activity-mark">
               <title>{districtActivity.label}</title>
@@ -721,7 +721,7 @@ export function UpgradePanel({ d }: { d: UiData }) {
             <div class="mechanic-offer" data-part="mechanic-offer">
               <div>
                 <div class="upgrade-name">{fmt(STR.staff.nameBadge, { role: STR.staff.mechanic, name: STR.staff.mechanicName })}</div>
-                <div class="upgrade-when">{STR.staff.desc}</div>
+                <div class="upgrade-when" data-part="mechanic-work">{d.mechanicWork ?? STR.staff.desc}</div>
               </div>
               {d.mechanic.hired ? <div data-part="mechanic-hired">{STR.staff.hired}</div> : (
                 <button

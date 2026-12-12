@@ -5,13 +5,16 @@ import type { ChallengeArrival } from './challenge-traffic.ts';
 import { TWIN_FERRIES_BATCH_ORDERS } from './challenge-traffic.ts';
 import { TWIN_FERRIES_SHOPS } from './twin-ferries.ts';
 
-export type ShiftPractice = 'nightClose' | 'plazaExit' | 'westFirst' | 'eastFirst';
+export type ShiftPractice = 'nightClose' | 'plazaExit' | 'westFirst' | 'eastFirst' | 'ferryReturn';
+
+// 双渡口开班于 15:30。渡口的十二单先出，16:06 起每隔五分钟来一张回程单。
+export const FERRY_RETURN_TICK = 180;
 
 export function shiftPractices(id: string): readonly ShiftPractice[] {
   switch (id) {
     case 'valley-night': return ['nightClose'];
     case 'plaza-ground': return ['plazaExit'];
-    case 'twin-ferries': return ['westFirst', 'eastFirst'];
+    case 'twin-ferries': return ['westFirst', 'eastFirst', 'ferryReturn'];
     default: return [];
   }
 }
@@ -31,6 +34,8 @@ export function practiceTraffic(state: SimState, key: ShiftPractice, original: r
       // 第 500 步解禁。广场内十单挤在散场前二十分钟，随后十二张区外单接连到达。
       if (touchesRestrictedArea(state, { merchant: shop, building: home })) at = 400 + Math.floor(95 * inside++ / 9);
       else if (tick > 500) at = 505 + 12 * outside++;
+    } else if (key === 'ferryReturn' && i >= TWIN_FERRIES_BATCH_ORDERS) {
+      at = FERRY_RETURN_TICK + (i - TWIN_FERRIES_BATCH_ORDERS) * 25;
     } else if (i < TWIN_FERRIES_BATCH_ORDERS) {
       if (key === 'westFirst' && shop === TWIN_FERRIES_SHOPS.east) at += 15;
       if (key === 'eastFirst' && shop === TWIN_FERRIES_SHOPS.west) at += 75;

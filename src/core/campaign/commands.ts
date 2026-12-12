@@ -27,7 +27,7 @@ import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DailyReward, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId } from '../types.ts';
+import type { CampaignState, CampaignStation, DailyReward, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId, WeekCommission, WeekendMarketPlan } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { canChooseReward, chooseRewardCard } from './daily-reward.ts';
@@ -41,7 +41,7 @@ import { districtOpenPrice } from './city-rules.ts';
 import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
 import { eastStationShown, refreshShops, southMarketShown } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
-import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, OPERATING_WEEK_DAYS } from './operating-week.ts';
+import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, weekCommissions, OPERATING_WEEK_DAYS } from './operating-week.ts';
 import { batteryPrice, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, fleetUpgradePrice, gatePrice, gateUpgradesTotal, maxStationsOf, mechanicPrice, nearestLandingPrice, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
@@ -49,7 +49,7 @@ import { DECORATIONS, canDecorate, decorationsAvailable, neighborhoodAvailable }
 import { isHandbookDecoration } from './handbook.ts';
 import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
 import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
-import { southMarketFairOffer } from './south-market-fair.ts';
+import { WEEKEND_MARKET, southMarketFairOffer, weekendMarketOffer } from './south-market-fair.ts';
 import { districtShown, isUnlocked, refreshUnlocks, ruleOpen, showKeyOf, unlock } from './unlocks.ts';
 
 export type Command =
@@ -82,7 +82,7 @@ export type Command =
   | { type: 'endBusiness'; line: number }
   | { type: 'hireBusinessSpecialist' }
   | { type: 'acceptLargeOrder'; offerDay?: number }
-  | { type: 'bookSouthMarketFair'; day: number; slot: SouthMarketFairSlot }
+  | { type: 'bookSouthMarketFair'; day: number; slot: SouthMarketFairSlot; weekend?: WeekendMarketPlan }
   | { type: 'bookDistrictActivity'; district: DistrictActivityDistrict; day: number; mode: DistrictActivityMode; donor?: { station: number; count: 1 | 2 } }
   | { type: 'useForecast' } // 数据员的推演：免费，扣一次推演次数。推演本身在应用层算，不改模拟，也不做给小结对照的副本
   | { type: 'hireMechanic' }
@@ -98,7 +98,7 @@ export type Command =
   | { type: 'hireDispatcher' }
   | { type: 'setDispatchPlan'; period: number; plan: DispatchPlan }
   | { type: 'resumeDispatchPlan' }
-  | { type: 'startOperatingWeek' }
+  | { type: 'startOperatingWeek'; commission?: WeekCommission }
   | { type: 'setWeekSupport'; station: number | null; district: number; count: 1 | 2; peak: PeakName }
   | { type: 'setWeekMealPlan'; mode: OperatingWeekMealMode }
   | { type: 'enableRegulars' }
@@ -712,8 +712,9 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (!operatingWeekAvailable(state)) return fail('operatingWeekUnavailable');
       const current = campaign.operatingWeek;
       if (current !== undefined && current.days.length < OPERATING_WEEK_DAYS) return fail('operatingWeekActive');
+      if (command.commission !== undefined && !weekCommissions(state).includes(command.commission)) return fail('operatingWeekUnavailable');
       return plan('free', 0, () => {
-        campaign.operatingWeek = nextOperatingWeek(state);
+        campaign.operatingWeek = nextOperatingWeek(state, command.commission);
         return -1;
       });
     }
@@ -823,11 +824,19 @@ function evaluate(state: SimState, command: Command): Evaluation {
     }
 
     case 'bookSouthMarketFair': {
-      const { day, slot } = command;
-      const offer = southMarketFairOffer(state);
+      const { day, slot, weekend } = command;
+      if (weekend !== undefined && (!weekend || !['split', 'concentrated'].includes(weekend.mode) ||
+          typeof weekend.helper !== 'boolean')) return fail('southMarketFairUnavailable');
+      const offer = weekend ? weekendMarketOffer(state) : southMarketFairOffer(state);
       if (offer === null || offer.day !== day || (slot !== 'early' && slot !== 'late')) return fail('southMarketFairUnavailable');
-      return plan('free', 0, () => {
+      const fee = weekend?.helper ? WEEKEND_MARKET.fee : 0;
+      if (fee > 0 && campaign.money < fee) return fail('notEnoughMoney', 'buy', fee);
+      return plan(fee ? 'buy' : 'free', fee, () => {
+        if (fee) spend(campaign, fee);
         campaign.southMarketFair = { ...offer, slot, orderIds: [], result: null };
+        if (weekend) campaign.southMarketFair.weekend = {
+          mode: weekend.mode, helper: weekend.helper, fee, ...(weekend.helper ? { assisted: 0 } : {}),
+        };
         return day;
       });
     }

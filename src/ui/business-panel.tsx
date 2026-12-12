@@ -127,7 +127,7 @@ function LargeOrder({ offer }: { offer: NonNullable<BusinessExpansionView['offer
   );
 }
 
-function BusinessLines({ panel, forecast }: { panel: BusinessPanelView; forecast: ForecastInfo | null }) {
+function BusinessLines({ panel, forecast, mealHint }: { panel: BusinessPanelView; forecast: ForecastInfo | null; mealHint: string | null }) {
   const selected = businessTab.value ?? panel.initialTab;
   const view = panel.lines[selected] ?? null;
   const offer = panel.expansion?.offer ?? null;
@@ -152,7 +152,7 @@ function BusinessLines({ panel, forecast }: { panel: BusinessPanelView; forecast
         ))}
       </div>
       {selected === offerTab && offer !== null ? <LargeOrder offer={offer} />
-        : view === null ? <div data-part="business-locked">{selected === 1 && cityTravel.value.current === 'waterTown' ? STR.city.marketTea : selected === 1 && cityTravel.value.current === 'mountain' ? STR.city.valleyTea : LOCKED[selected]}</div>
+        : view === null ? <div data-part="business-locked">{selected === 0 && mealHint ? mealHint : selected === 1 && cityTravel.value.current === 'waterTown' ? STR.city.marketTea : selected === 1 && cityTravel.value.current === 'mountain' ? STR.city.valleyTea : LOCKED[selected]}</div>
           : <BusinessBody key={selected} view={view} forecast={forecast} />}
       {panel.expansion === undefined ? null : <Specialist staff={panel.expansion.staff} />}
     </Sheet>
@@ -201,6 +201,6 @@ function BusinessBody({ view, forecast }: { view: BusinessView; forecast: Foreca
 
 export function BusinessPanel({ d }: { d: UiData }) {
   return d.businessPanel === null || !businessOpen.value ? null : (
-    <BusinessLines panel={d.businessPanel} forecast={forecastOptionsVisible.value ? d.forecast : null} />
+    <BusinessLines panel={d.businessPanel} mealHint={d.mealProgress} forecast={forecastOptionsVisible.value ? d.forecast : null} />
   );
 }

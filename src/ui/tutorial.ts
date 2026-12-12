@@ -9,7 +9,7 @@ export const TUTORIAL_BASICS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder',
 const CORE_TOPICS = [
   'firstOrder', 'autoDispatchOn', 'firstRedOrder', 'canAddBay', 'gateBusy', 'openOffice', 'boardReady', 'dataClerk',
 ] as const;
-const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps', 'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket'] as const;
+const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps', 'saves', 'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket'] as const;
 const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown', 'mountain'] as const;
 
 export type TutorialTopicId = typeof TOPICS[number];
@@ -17,7 +17,7 @@ export type TutorialTopicId = typeof TOPICS[number];
 const GUIDE_ORDER: readonly TutorialTopicId[] = [
   'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'mountain', 'canAddBay', 'gateBusy', 'openOffice',
   'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket',
-  'buildPad', 'business', 'procurement', 'activities', 'operatingWeek', 'maps', 'boardReady', 'dispatchPlan', 'dataClerk',
+  'buildPad', 'business', 'procurement', 'activities', 'operatingWeek', 'maps', 'saves', 'boardReady', 'dispatchPlan', 'dataClerk',
 ];
 
 export interface TutorialProgress {
@@ -98,6 +98,7 @@ export function createTutorialView(
   const completed = new Set(progress.completed);
   const tagged = new Set<TutorialTopicId>(available);
   tagged.add('maps');
+  tagged.add('saves');
   if (city === 'waterTown') tagged.add('waterTown');
   if (city === 'mountain') tagged.add('mountain');
   if (clockReady(state)) tagged.add('clock');

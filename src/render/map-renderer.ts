@@ -337,9 +337,10 @@ interface StaffLabel {
   readonly scale: number;
 }
 
-/** 人物在地图上点选和状态一行的编号：只有这三个人物有，数据员、机务员之类没有。 */
+/** 只给有对应工作面板的人物记录点击位置。 */
 function staffIdOf(role: StaffRole): StaffId | null {
-  return role === 'stationAttendant' || role === 'mealPacker' || role === 'eastContact' ? role : null;
+  return role === 'stationAttendant' || role === 'mealPacker' || role === 'eastContact' ||
+    role === 'mechanic' || role === 'procurement' ? role : null;
 }
 
 /** 站点旁要写的字：围着哪个圈，等降落和等起飞各几架。 */
@@ -1537,7 +1538,7 @@ export class MapRenderer {
   /**
    * 人物的名牌、状态一行和总览里的小圆点。每个人物这一帧画成什么样由 staffMark 定：
    * 全城总览时只画人，有事的人头上加一个小圆点，查看本区或者人物被点开时画名牌，有状态的再在名牌旁边加一行。
-   * 名牌和状态叠成一块，名牌靠着人物，躲开已经占着的地方。三个可以点选的人物同时记下位置，点选用。
+   * 名牌和状态叠成一块，名牌靠着人物，躲开已经占着的地方。可以点选的人物同时记下位置，点选用。
    */
   private placeStaffLabels(labels: readonly StaffLabel[], occupied: Rect[], staff: StaffFrame | undefined): void {
     const view = this.content ?? this.visible();

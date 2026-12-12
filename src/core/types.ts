@@ -819,7 +819,13 @@ export interface OperatingWeekSupport extends OperatingWeekFocus {
 export interface OperatingWeekDay extends OperatingWeekFocus {
   donor?: { district: number; ordinary: DeliveryCount };
   mealBatches?: DeliveryCount[];
-  fair?: { slot: SouthMarketFairSlot; market: DeliveryCount; tea: DeliveryCount; south: DeliveryCount };
+  fair?: {
+    slot: SouthMarketFairSlot;
+    market: DeliveryCount;
+    tea: DeliveryCount;
+    south: DeliveryCount;
+    weekend?: { batches: DeliveryCount[]; fee: number; net: number; assisted?: number };
+  };
   onTime: number;
   total: number;
   otherOnTime: number;
@@ -831,7 +837,12 @@ export interface OperatingWeekDay extends OperatingWeekFocus {
   met: boolean;
 }
 
+export type WeekCommission = 'support' | 'meals';
+
 export interface OperatingWeek {
+  /** 开周时自选。印章只存以前周的数量，当周成绩从日结计算。 */
+  commission?: WeekCommission;
+  previousStamps?: Record<WeekCommission, number>;
   number: number;
   /** 第一个完整经营日，从 0 开始计数。 */
   startDay: number;
@@ -845,7 +856,14 @@ export interface OperatingWeek {
 
 export type SouthMarketFairSlot = 'early' | 'late';
 
+export interface WeekendMarketPlan {
+  mode: OperatingWeekMealMode;
+  helper: boolean;
+}
+
 export interface SouthMarketFair {
+  /** assisted 记录到店加急的份数。旧预约未记录，继续按原规则提前备餐。 */
+  weekend?: WeekendMarketPlan & { fee: number; assisted?: number };
   /** 出餐日，从 0 开始。 */
   day: number;
   shop: number;

@@ -24,7 +24,7 @@ export function ProcurementPanel({ view }: { view: ProcurementView | null }) {
         )}
         <PanelClose inline part="procurement-close" onClose={actions.clickProcurement} />
       </div>
-      <div class="procurement-help">{TEXT.desc}</div>
+      <div class="procurement-help" data-part="procurement-work">{view.work ?? TEXT.desc}</div>
       {view.hired ? (
         <>
           <form

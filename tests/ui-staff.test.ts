@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, GROUP_MEAL_LINE, NOON_WINDOW, OPERATING_WEEK_MEAL_SECOND_TICK, PROMISE_STEPS, SOUTH_MARKET_FAIR,
-  activeDistrictActivity, districtActivityWaves, operatingWeekFocus, operatingWeekSupportEditDay, peakWindow, southMarketFairOffer,
+  activeDistrictActivity, districtActivityWaves, hashState, procurementCommand, procurementPlan, operatingWeekFocus, operatingWeekSupportEditDay, peakWindow, southMarketFairOffer,
 } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { businessArrivals, businessTrials } from '../src/core/campaign/business.ts';
@@ -13,6 +13,7 @@ import { eastTrainActivity, mealPackerPost, stationAttendantStation, staffMark }
 import type { StaffPoint } from '../src/render/scene.ts';
 import { districtActivitiesView } from '../src/ui/district-activities.ts';
 import { hitTest, pickStaff } from '../src/ui/map-hit.ts';
+import { computeUiData } from '../src/ui/view-model.ts';
 import { clockText } from '../src/ui/schedule.ts';
 import {
   eastContactLine, eastTrainFeedback, mealPackerLine, mealPackerScore, staffFrame, staffLines, staffOverview, staffPaper, staffPaperOpen,
@@ -500,6 +501,46 @@ describe('孟川的状态一行和反馈句', () => {
     at(shared.state, shared.day, 100);
     at(staged.state, staged.day, 100);
     expect(eastContactLine(shared.state)).toBe(eastContactLine(staged.state));
+  });
+});
+
+describe('周岚和许宁', () => {
+  it('按到岗状态给出入口和实时报价，窗口关闭后不占用地图', () => {
+    const state = fiveDistrictCity();
+    expect(staffPaper('mechanic', state)).toBeNull();
+    expect(staffPaper('procurement', state)).toBeNull();
+    const office = officeStation(state);
+    must(state, { type: 'hireMechanic' });
+    eastStationWithFleet(state);
+    must(state, { type: 'hireProcurement' });
+    const mechanic = staffPaper('mechanic', state)!;
+    const buyer = staffPaper('procurement', state)!;
+    expect(mechanic.kind).toBe('upgrades');
+    expect(buyer.kind).toBe('procurement');
+    const opened = { activityDistrict: null, operatingWeek: false, business: false, station: null, upgrades: true, procurement: false };
+    expect(staffPaperOpen(mechanic, opened)).toBe(true);
+    expect(staffPaperOpen(buyer, opened)).toBe(false);
+    expect(staffPaperOpen(buyer, { ...opened, procurement: true })).toBe(true);
+    expect(computeUiData(state)?.procurement?.work).toContain('设目标');
+    must(state, { type: 'setProcurementTarget', station: office, bays: 1, drones: 1 });
+    must(state, { type: 'setProcurementReserve', reserve: 900 });
+    const planned = procurementPlan(state)!;
+    expect(planned.status).toBe('ready');
+    expect(procurementCommand(state)).toEqual(planned.command);
+    campaignOf(state).money = 900 + planned.price - 10;
+    const before = hashState(state);
+    const data = computeUiData(state)!;
+    expect(data.mechanicWork).toContain('¥');
+    expect(data.procurement?.work).toContain('留 ¥900 后还差 ¥10');
+    expect(procurementCommand(state)).toBeNull();
+    const info = { overview: true, opened: null, mechanic: data.mechanicWork, procurement: data.procurement!.work };
+    expect(staffFrame(state, info).lines.mechanic).toBeUndefined();
+    expect(staffFrame(state, { ...info, opened: 'mechanic' }).lines.mechanic).toBe(data.mechanicWork);
+    expect(staffFrame(state, { ...info, overview: false }).lines.procurement).toBe(info.procurement);
+    expect(hashState(state)).toBe(before);
+    campaignOf(state).money += 10;
+    must(state, procurementCommand(state)!);
+    expect(computeUiData(state)?.procurement?.work).toContain('已完成');
   });
 });
 

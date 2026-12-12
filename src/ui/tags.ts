@@ -151,6 +151,15 @@ export function fleetUpgradeRows(state: SimState): readonly UpgradeItem[] {
   ];
 }
 
+// 改装当场生效。只从当前可装的项目中取报价最低的一项，沿用城市价格和折扣。
+export function mechanicWork(rows: readonly UpgradeItem[], money: number): string {
+  const next = rows.filter(row => row.note === 'desc').sort((a, b) => a.price - b.price)[0];
+  const text = STR.staff.status;
+  if (!next) return text.mechanicDone;
+  const item = fmt(STR.upgrades[next.key].name, { price: next.price });
+  return money < next.price ? fmt(text.mechanicSave, { item, gap: Math.ceil(next.price - money) }) : fmt(text.mechanicNext, { item });
+}
+
 function quoted(key: UpgradeKey, quote: CommandQuote, command: Command, money: number): UpgradeItem {
   if (quote.reason === 'alreadyOwned') return { key, price: quote.price, note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } };
   if (quote.reason === 'needTwoStations') return { key, price: quote.price, note: 'locked', dim: false, click: { kind: 'hint', hint: 'needTwoStations' } };
