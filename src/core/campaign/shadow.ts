@@ -92,6 +92,7 @@ const FORWARDED: ReadonlySet<CommandType> = new Set<CommandType>([
   'enableRegulars',
   'startOperatingWeek',
   'setWeekSupport',
+  'skipWeekActivity',
   'setWeekMealPlan',
   'chooseDailyReward', // 日结二选一的选择改变运力，对照里两边一样
 ]);

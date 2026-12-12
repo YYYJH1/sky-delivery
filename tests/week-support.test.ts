@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DAY_STEPS, DroneState, hashState, operatingWeekDonorDrones, operatingWeekFocus, weekSupportAdvice,
+  DAY_STEPS, DroneState, hashState, operatingWeekDonorDrones, operatingWeekFocus, weekSupportAdvice, weekSupportHistory,
 } from '../src/core/index.ts';
 import { operatingWeekView } from '../src/ui/operating-week.ts';
 import { batchOrders, campaignOf, must } from './campaign-helpers.ts';
@@ -23,6 +23,29 @@ function ready(commission = true) {
 }
 
 describe('林晓跨区支援候选', () => {
+  it('按拟借机顺序累计本区、重点区和其他区的普通单，剔除活动、团餐、超时和取消', () => {
+    const { s, station, drones } = ready();
+    batchOrders(s, 2, 0, { onTime: 5, late: 1, cancelled: 1 });
+    const campus = s.orders.filter(o => o.district === 2);
+    for (const o of campus) o.drone = drones[0]!;
+    campus[0]!.line = 0;
+    campus[1]!.southMarketFair = true;
+    campus[2]!.districtActivity = 2;
+    for (const o of s.orders.filter(o => o.district < 2)) o.drone = drones[1]!;
+    const focus = operatingWeekFocus(s, 1)!;
+    const before = hashState(s);
+    expect(weekSupportHistory(s, focus)?.(drones, 1)).toEqual([
+      { local: 0, target: 0, other: 2 },
+      { local: 12, target: 12, other: 2 },
+    ]);
+    const loads = (open: boolean) => operatingWeekView(s, open)?.week?.support.stationOptions.find(o => o.id === station)?.loads;
+    expect(loads(false)).toBeUndefined();
+    expect(loads(true)?.[1]).toContain('写字楼区 12 单');
+    expect(hashState(s)).toBe(before);
+    s.orders.length = 0;
+    expect(loads(true)).toBeUndefined();
+  });
+
   it('建议只读，采纳后不替换已有安排。撤回后仍需再次确认', () => {
     const { s, station, drones } = ready();
     const before = hashState(s);

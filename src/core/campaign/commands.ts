@@ -100,6 +100,7 @@ export type Command =
   | { type: 'resumeDispatchPlan' }
   | { type: 'startOperatingWeek'; commission?: WeekCommission; autoSplit?: boolean }
   | { type: 'setWeekSupport'; station: number | null; district: number; count: 1 | 2; peak: PeakName }
+  | { type: 'skipWeekActivity' }
   | { type: 'setWeekMealPlan'; mode: OperatingWeekMealMode }
   | { type: 'enableRegulars' }
   | { type: 'decorateStation'; station: number; decoration: Decoration }
@@ -735,6 +736,15 @@ function evaluate(state: SimState, command: Command): Evaluation {
         week.support = week.support.filter((assignment) => assignment.day !== day);
         if (station !== null) week.support.push({ ...focus, station, drones });
         return station ?? -1;
+      });
+    }
+
+    case 'skipWeekActivity': {
+      const week = campaign.operatingWeek;
+      if (!week || week.activitySkipped || !operatingWeekFocus(state, today + 1)) return fail('operatingWeekUnavailable');
+      return plan('free', 0, () => {
+        week.activitySkipped = true;
+        return -1;
       });
     }
 

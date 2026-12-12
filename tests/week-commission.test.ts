@@ -27,6 +27,40 @@ function close(s: SimState) {
   return weekOf(s).days.at(-1)!;
 }
 
+describe('每周活动建议', () => {
+  const view = (s: SimState) => operatingWeekView(s)!.week!.activities;
+  it('收起只影响本周建议，不占用预约、不扣费，读档保留，次周恢复', () => {
+    const s = fiveDistrictCity();
+    const cmd = { type: 'skipWeekActivity' } as const;
+    expectRejected(s, cmd, 'operatingWeekUnavailable');
+    must(s, { type: 'startOperatingWeek' });
+    const money = campaignOf(s).money;
+    const before = hashState(s);
+    expect(view(s).suggestion?.district).toBe(1);
+    expect(hashState(s)).toBe(before);
+    must(s, cmd);
+    expectRejected(s, cmd, 'operatingWeekUnavailable');
+    const saved = reload(s);
+    expect(view(saved).suggestion).toBeNull();
+    expect(view(saved).offer?.district).toBe(1);
+    expect(view(saved).empty).toContain('仍可手动预约');
+    expect(campaignOf(saved).money).toBe(money);
+    expect(view(saved).rows).toEqual([]);
+    for (let i = 0; i < OPERATING_WEEK_DAYS; i++) close(saved);
+    expect(view(saved).empty).toBe('本周建议已收起。');
+    must(saved, { type: 'startOperatingWeek' });
+    expect(view(saved).suggestion?.district).toBe(2);
+  });
+  it('普通赶集从预约起就进周报，活动建议让位给预约', () => {
+    const s = fiveDistrictCity();
+    must(s, { type: 'startOperatingWeek' });
+    must(s, { type: 'bookSouthMarketFair', day: 1, slot: 'early' });
+    expect(view(s).suggestion).toBeNull();
+    expect(view(s).rows).toMatchObject([{ day: 1, settled: false }]);
+    expect(view(s).rows[0]!.text).toContain('南岸赶集');
+  });
+});
+
 describe('何晴开周分批', () => {
   function finish(s: SimState) {
     for (let i = 0; i < OPERATING_WEEK_DAYS; i++) close(s);

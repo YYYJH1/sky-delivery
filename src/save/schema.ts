@@ -404,6 +404,7 @@ const OPERATING_WEEK: Check = obj({
 }, {
   commission: oneOf(['support', 'meals']),
   autoSplit: bool,
+  activitySkipped: bool,
   previousStamps: obj({ support: natural, meals: natural }),
   districts(value, ctx) {
     arr(DISTRICT_ID)(value, ctx);

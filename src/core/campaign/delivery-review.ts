@@ -20,14 +20,18 @@ export function campusFleet(state: SimState): number {
     stationArea(state, site.id) === DISTRICT_CAMPUS ? fleetOf(state, site.id) : 0), 0);
 }
 
+export function deliveredOnTime(o: Order): boolean {
+  return o.tDeliver >= 0 && o.tDeliver - o.tOrder <= orderPromiseSteps(o);
+}
+
 export function deliveryCount(orders: readonly Order[]): DeliveryCount {
-  const onTime = orders.filter(o => o.tDeliver >= 0 && o.tDeliver - o.tOrder <= orderPromiseSteps(o)).length;
+  const onTime = orders.filter(deliveredOnTime).length;
   return { onTime, total: orders.length };
 }
 
-export function peakOrdinary(state: SimState, day: number, peak: PeakName, district: number): Order[] {
+export function peakOrdinary(state: SimState, day: number, peak: PeakName, district?: number): Order[] {
   const { start, end } = peakWindow(day, peak);
-  return state.orders.filter(o => o.district === district && o.line < 0 && !o.southMarketFair &&
+  return state.orders.filter(o => (district === undefined || o.district === district) && o.line < 0 && !o.southMarketFair &&
     o.districtActivity === undefined && o.tOrder >= start && o.tOrder < end);
 }
 

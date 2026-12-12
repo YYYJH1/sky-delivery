@@ -143,7 +143,7 @@ export type { PlaceRect } from './campaign/places.ts';
 export { AWAY_CAP_SECONDS, AWAY_DAY_SECONDS, AWAY_LOG_LIMIT, AWAY_MAX_DAYS, AWAY_PERCENT, quoteAway, settleAway } from './campaign/away.ts';
 export type { AwayQuote } from './campaign/away.ts';
 export type * from './types.ts';
-export { weekSupportAdvice } from './campaign/week-support.ts';
+export { weekSupportAdvice, weekSupportHistory } from './campaign/week-support.ts';
 export { MILESTONE_IDS, MILESTONE_REWARDS, REWARD_LIMITS, SERVICE_TARGETS, addOnTime, emptyServiceProgress, forecastChargeLimit, milestoneOptions, recordBusinessTier, recordServiceDay } from './campaign/progress.ts';
 export {
   OPERATING_WEEK_DAYS, OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_RATE, OPERATING_WEEK_OTHER_RATE,

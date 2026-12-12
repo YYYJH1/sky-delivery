@@ -857,6 +857,8 @@ export interface OperatingWeek {
   districts?: number[];
   /** 玩家选择接团餐委托时沿用分批。没有委托的周仍按原计划开班。 */
   autoSplit?: boolean;
+  /** 仅收起本周活动建议，仍可手动预约。 */
+  activitySkipped?: boolean;
   mealPlan: OperatingWeekMealMode;
   mealNext: { day: number; mode: OperatingWeekMealMode } | null;
 }

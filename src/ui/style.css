@@ -1483,6 +1483,17 @@ button.link {
   padding: 2px 0;
 }
 
+.week-skip {
+  align-self: center;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 .week-activity-book {
   margin-top: 6px;
 }

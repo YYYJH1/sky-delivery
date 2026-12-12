@@ -4,31 +4,33 @@ import {
   SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, weekendMarketOffer, festivalMarketOffer, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
-  WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps, weekSupportAdvice,
+  WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps, weekSupportAdvice, weekSupportHistory,
   activeWeekSupport, dayOf, DISTRICT_CAMPUS, graduationOffer, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
   operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
 import type { Command, OperatingWeek, OperatingWeekDay, SimState, WeekCommission } from '../core/index.ts';
 import { districtActivityName, graduationResults } from './district-activities.ts';
+import { weekActivityChoice, type WeekActivityChoice } from './week-activity-choice.ts';
 import { weekendTime } from './south-fair.ts';
 import { wholeMoney } from './money.ts';
 import { clockText } from './schedule.ts';
 
 const TEXT = STR.operatingWeek;
 
-export type OperatingWeekCommand = Extract<Command, { type: 'startOperatingWeek' | 'setWeekSupport' | 'setWeekMealPlan' }>;
+export type OperatingWeekCommand = Extract<Command, { type: 'startOperatingWeek' | 'setWeekSupport' | 'setWeekMealPlan' | 'skipWeekActivity' }>;
 
 /**
  * 这一周（经营周的七天）里安排过的片区活动：已结算的取自活动记录，已安排还没结算的取自当前的预约，按日期排。
- * 明天的重点片区能约活动时给一个预约入口，能不能约由 districtActivityOffer 判断，经营周页不另设规则。
+ * 本周有安排时不再建议。保留明天的重点片区入口，玩家可随时手动选择。
  */
-function weekActivities(state: SimState, week: OperatingWeek) {
+function weekActivities(state: SimState, week: OperatingWeek, open: boolean) {
   const inWeek = (day: number): boolean => day >= week.startDay && day < week.startDay + OPERATING_WEEK_DAYS;
   const booked = state.campaign?.districtActivity;
   const fair = state.campaign?.southMarketFair;
-  const event = fair?.weekend?.mode === 'festival' ? STR.southFair.festival : STR.southFair.weekend;
+  const weekend = fair?.weekend?.mode === 'festival' ? STR.southFair.festival : STR.southFair.weekend;
+  const event = fair?.weekend ? weekend : STR.southFair;
   const rows = [
-    ...(fair?.weekend && inWeek(fair.day) && !week.days.some(row => row.day === fair.day)
+    ...(fair && inWeek(fair.day) && !week.days.some(row => row.day === fair.day)
       ? [{ day: fair.day, settled: fair.result !== null, text: fair.result
         ? fmt(event.result, { day: fair.day + 1, ...fair.result })
         : fmt(TEXT.activityBooked, { day: fair.day + 1, name: event.title }) }] : []),
@@ -54,8 +56,27 @@ function weekActivities(state: SimState, week: OperatingWeek) {
     : null;
   const offer = district !== undefined && activity ? { district, label: fmt(TEXT.bookActivity, { activity }) } : null;
   const planned = fair?.weekend && fair.result === null && inWeek(fair.day)
-    ? fmt(event.planned, { time: weekendTime(fair.slot, fair.weekend.mode) }) : null;
-  return { title: TEXT.activities, empty: TEXT.noActivities, rows, offer, weekend: weekendMarketOffer(state) !== null, festival: festivalMarketOffer(state) !== null, planned, marketDistrict: DISTRICT_SOUTH_MARKET };
+    ? fmt(weekend.planned, { time: weekendTime(fair.slot, fair.weekend.mode) }) : null;
+  const choice = open && !rows.length && !week.activitySkipped ? weekActivityChoice(state, week) : null;
+  const suggestion = choice && activitySuggestion(choice);
+  const empty = !week.activitySkipped ? TEXT.noActivities : offer ? TEXT.manualActivity : TEXT.skippedActivity;
+  return { title: TEXT.activities, empty, rows, offer, suggestion, weekend: weekendMarketOffer(state) !== null, festival: festivalMarketOffer(state) !== null, planned, marketDistrict: DISTRICT_SOUTH_MARKET };
+}
+
+function activitySuggestion(choice: WeekActivityChoice) {
+  const { tick, count, district, mode } = choice;
+  const when = fmt(TEXT.suggestActivity, { time: clockText(tick), count });
+  if (district === DISTRICT_SOUTH_MARKET) {
+    const words = STR.southFair;
+    const name = mode === 'ordinary' ? words.title : words[mode].title;
+    return { district, when, detail: name, label: fmt(TEXT.seeActivity, { activity: name }), weekend: mode !== 'ordinary' };
+  }
+  const name = districtActivityName(district, mode);
+  const text = STR.districtActivities;
+  const detail = mode === 'gradWest' || mode === 'gradTogether'
+    ? [name, mode === 'gradWest' ? text.graduation.west : text.graduation.together].join(' · ')
+    : fmt(TEXT.activityMode, { area: districtName(district), name, mode: text.modes[mode] });
+  return { district, when, detail, label: fmt(TEXT.seeActivity, { activity: name }), weekend: false };
 }
 
 const COMMISSION = TEXT.commission;
@@ -234,13 +255,18 @@ export function operatingWeekView(state: SimState, open = true) {
   const editable = supportDay === null ? null : operatingWeekFocus(state, supportDay);
   const active = activeWeekSupport(state);
   const stationPlan = supportDay === null ? null : operatingWeekSupportPlan(state, supportDay);
+  const history = open && editable ? weekSupportHistory(state, editable) : null;
   const stationOptions = editable === null ? [] : state.stations.flatMap(({ id, removed }) => {
     const station = state.campaign?.stations[id];
     if (removed || station === undefined) return [];
     const district = mapForCity(state.config.city).roofs[station.roof]?.district;
-    const fleet = operatingWeekDonorDrones(state, id, editable.district).length;
+    const drones = operatingWeekDonorDrones(state, id, editable.district);
+    const fleet = drones.length;
     if (district === undefined || fleet === 0) return [];
-    return [{ id, fleet, name: fmt(TEXT.station, { station: stationNumeral(id + 1), district: districtName(district as DistrictIndex), fleet }) }];
+    const loads = history?.(drones, district).map(load => fmt(TEXT.supportLoad, {
+      home: districtName(district as DistrictIndex), focus: districtName(editable.district as DistrictIndex), ...load,
+    }));
+    return [{ id, fleet, loads, name: fmt(TEXT.station, { station: stationNumeral(id + 1), district: districtName(district as DistrictIndex), fleet }) }];
   });
   const advice = open && editable && !stationPlan && stationOptions.length > 0 ? supportNote(state) : null;
 
@@ -270,7 +296,7 @@ export function operatingWeekView(state: SimState, open = true) {
       meal: { hint: week.autoSplit && mealPlan?.mode === 'split' ? TEXT.splitEnabled
         : week.commission === 'meals' && commissionProgress(week) < WEEK_COMMISSION_DAYS && mealPlan?.mode === 'concentrated'
           ? TEXT.splitRequired : TEXT.mealHint, plan: mealPlan, signed: mealShop !== undefined, editable: mealDay !== null },
-      activities: weekActivities(state, week),
+      activities: weekActivities(state, week, open),
     },
   };
 }

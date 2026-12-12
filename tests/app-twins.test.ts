@@ -402,6 +402,7 @@ describe('命令做不做给副本：twinCommand', () => {
     resumeDispatchPlan: { type: 'resumeDispatchPlan' },
     startOperatingWeek: { type: 'startOperatingWeek' },
     setWeekSupport: { type: 'setWeekSupport', station: 1, district: 0, count: 1, peak: 'noon' },
+    skipWeekActivity: { type: 'skipWeekActivity' },
     setWeekMealPlan: { type: 'setWeekMealPlan', mode: 'split' },
     enableRegulars: { type: 'enableRegulars' },
     decorateStation: { type: 'decorateStation', station: 0, decoration: 'plants' },

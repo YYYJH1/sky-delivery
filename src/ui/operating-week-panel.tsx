@@ -19,15 +19,20 @@ function SupportPlan({ shift, support }: { shift: Shift; support: Week['support'
   const [picked, setStation] = useState<number | null>(null);
   const station = picked ?? stationPlan?.station ?? advice?.station ?? -1;
   const [count, setCount] = useState<1 | 2>(stationPlan?.drones.length === 2 ? 2 : 1);
-  const available = stationOptions.find(({ id }) => id === station)?.fleet ?? 0;
+  const selected = stationOptions.find(({ id }) => id === station);
+  const available = selected?.fleet ?? 0;
   const flightCount = count === 2 && available >= 2 ? 2 : 1;
+  const load = selected?.loads?.[flightCount - 1];
   return (
     <>
       <strong data-part="week-shift">{shiftText(shift)}</strong>
       {stationPlan === null ? null : <span data-part="week-support-saved">{fmt(TEXT.savedSupport, {
         station: stationNumeral(stationPlan.station + 1), count: stationPlan.drones.length,
       })}</span>}
-      {advice && <p data-part="week-support-advice">{advice.text}</p>}
+      {advice && (!selected || (station === advice.station && flightCount === 1)) && <p data-part="week-support-advice">{advice.text}</p>}
+      {load && <p data-part="week-support-load" aria-live="polite">
+        {fmt(TEXT.supportHistory, { count: flightCount, peak: peakName(shift.peak) })}<br /><strong>{load}</strong>
+      </p>}
       {stationOptions.length === 0 ? <p>{TEXT.noStations}</p> : (
         <form class="week-settings" onSubmit={(event) => {
           event.preventDefault();
@@ -103,18 +108,25 @@ function Crew({ week }: { week: Week }) {
 }
 
 function WeekActivities({ activities }: { activities: Week['activities'] }) {
-  const { offer } = activities;
+  const { offer, suggestion } = activities;
   return (
     <section class="week-section" data-part="week-activities" aria-labelledby="week-activities-heading">
       <h3 id="week-activities-heading">{activities.title}</h3>
-      {activities.rows.length === 0 ? <p data-part="week-activities-empty">{activities.empty}</p> : (
+      {suggestion && <p data-part="week-activity-suggestion"><strong>{suggestion.when}</strong><br />{suggestion.detail}</p>}
+      {activities.rows.length === 0 ? (!suggestion && <p data-part="week-activities-empty">{activities.empty}</p>) : (
         <ul class="week-activity-list">
           {activities.rows.map((row) => <li key={row.day} data-part={`week-activity-${row.day}`} data-settled={String(row.settled)}>{row.text}</li>)}
         </ul>
       )}
-      {offer === null ? null : (
-        <button type="button" class="business-action week-activity-book" data-part="week-activity-book" onClick={() => actions.openDistrictActivities(offer.district)}>{offer.label}</button>
-      )}
+      {(suggestion || offer) && <div class="week-settings">
+        {suggestion && suggestion.district !== offer?.district && <button type="button" class="business-action"
+          data-part={suggestion.weekend ? 'weekend-invite' : 'week-activity-see'}
+          onClick={() => actions.openDistrictActivities(suggestion.district)}>{suggestion.label}</button>}
+        {offer && <button type="button" class="business-action" data-part="week-activity-book"
+          onClick={() => actions.openDistrictActivities(offer.district)}>{offer.label}</button>}
+        {suggestion && <button type="button" class="week-skip" data-part="week-activity-skip"
+          onClick={() => actions.runOperatingWeek({ type: 'skipWeekActivity' })}>{TEXT.skipActivity}</button>}
+      </div>}
     </section>
   );
 }
@@ -214,9 +226,10 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
         {week?.review.record && <p data-part="week-stamps">{week.review.record}</p>}
         {week === null || week.complete ? <WeekStart key={week?.number ?? 0} view={view} /> : null}
         {week === null ? null : <>
-          {(week.activities.weekend || week.activities.planned) && <button type="button" class="business-action week-activity-book"
+          {((week.activities.weekend && !week.activities.suggestion?.weekend) || week.activities.planned) && <button type="button" class="business-action week-activity-book"
             data-part={week.activities.weekend ? 'weekend-invite' : 'weekend-planned'}
             onClick={() => actions.openDistrictActivities(week.activities.marketDistrict)}>{week.activities.planned ?? (week.activities.festival ? STR.southFair.festival.entry : STR.southFair.weekend.entry)}</button>}
+          {week.activities.suggestion && <WeekActivities activities={week.activities} />}
           {week.complete ? null : <Crew week={week} />}
           {week.done > 0 && <section class="week-section" data-part="week-review">
             <h3>{TEXT.review}</h3>
@@ -224,7 +237,7 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
             <p data-part="week-current">{week.review.current ?? TEXT.noHistory}</p>
             <p data-part="week-prior">{week.review.prior ?? TEXT.noPrior}</p>
           </section>}
-          <WeekActivities activities={week.activities} />
+          {!week.activities.suggestion && <WeekActivities activities={week.activities} />}
           <WeekRoster key={week.number} week={week} />
         </>}
       </div>

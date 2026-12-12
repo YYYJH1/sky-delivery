@@ -2,12 +2,42 @@ import { DroneState, PROMISE_STEPS } from '../constants.ts';
 import { droneStepDistance } from '../fleet-kinds.ts';
 import { dist } from '../world.ts';
 import { dayOf } from '../systems/schedule.ts';
-import type { DeliveryCount, SimState } from '../types.ts';
-import { deliveryCount, peakOrdinary, stationArea } from './delivery-review.ts';
+import type { DeliveryCount, OperatingWeekFocus, SimState } from '../types.ts';
+import { deliveredOnTime, deliveryCount, peakOrdinary, stationArea } from './delivery-review.ts';
 import {
   OPERATING_WEEK_OTHER_RATE, OPERATING_WEEK_TARGET_RATE, WEEK_COMMISSION_DAYS, commissionProgress,
   operatingWeekDonorDrones, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from './operating-week.ts';
+
+/** 同一张周表只遍历一次上次同期的普通单。按实际送达的无人机统计，含跨区单。 */
+export function weekSupportHistory(state: SimState, focus: OperatingWeekFocus) {
+  const previous = dayOf(state.step) - 1;
+  if (previous < 0) return null;
+  const orders = peakOrdinary(state, previous, focus.peak);
+  if (!orders.length) return null;
+  const byDrone = new Map<number, Map<number, number>>();
+  for (const order of orders) {
+    if (!deliveredOnTime(order)) continue;
+    let counts = byDrone.get(order.drone);
+    if (!counts) {
+      counts = new Map();
+      byDrone.set(order.drone, counts);
+    }
+    counts.set(order.district, (counts.get(order.district) ?? 0) + 1);
+  }
+  // 与 setWeekSupport 相同，借两架时加上第二架的成绩。
+  return (ids: readonly number[], district: number) => {
+    let local = 0, target = 0, other = 0;
+    return ids.slice(0, 2).map(id => {
+      for (const [area, count] of byDrone.get(id) ?? []) {
+        if (area === district) local += count;
+        else if (area === focus.district) target += count;
+        else other += count;
+      }
+      return { local, target, other };
+    });
+  };
+}
 
 interface Candidate {
   station: number;
