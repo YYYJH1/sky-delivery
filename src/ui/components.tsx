@@ -7,6 +7,8 @@
 import { Fragment } from 'preact';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { BASE_COLORS } from '../content/palette.ts';
+import { ROOF_ART } from '../content/roof-art.ts';
 import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.zh.ts';
 import { BoardPanel } from './board-panel.tsx';
 import { BusinessPanel } from './business-panel.tsx';
@@ -25,7 +27,7 @@ import { chargesText, upgradeForecast } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton, ForecastSheet } from './forecast-panel.tsx';
 import { HandbookPanel } from './handbook-panel.tsx';
-import { cardPlacement } from './map-layout.ts';
+import { CARD_BOTTOM_RESERVE, cardPlacement } from './map-layout.ts';
 import { MapPicker } from './map-picker.tsx';
 import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
@@ -157,6 +159,7 @@ function ServicePanel({ d }: { d: UiData }) {
       )}
       <div class="service-scroll" data-part="service-scroll" ref={scroll}>
         <p>{view.next}</p>
+        <p class="anniversary" data-part="service-anniversary">{view.anniversary}</p>
         {view.discounts > 0 ? <p>{fmt(STR.service.discounts, { count: view.discounts })}</p> : null}
         {view.milestones.length > 0 ? (
           <section class="service-list">
@@ -828,61 +831,82 @@ function CardView({ card, at, buyShown, info }: { card: StationCard; at: Station
   const challenge = challengePanel.value !== null;
   const view = windowView.value;
   const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value, upgradesOpen.value);
-  const style = { left: `${place.left}px`, top: `${place.top}px`, transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}` };
+  const style = {
+    left: `${place.left}px`, top: `${place.top}px`, maxHeight: `${(view.height - 16) / view.scale - CARD_BOTTOM_RESERVE}px`,
+    transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}`,
+  };
   return (
     <Sheet kind="strip" seed={16} class="block paper card" part="card" style={style} onSize={trackCardHeight}>
       <div class="panel-heading card-title">
         <span>{fmt(card.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(card.number) })}</span>
         <PanelClose part="card-close" onClose={actions.closeStation} inline />
       </div>
-      <div>{fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })}</div>
-      <div>{fmt(STR.hud.card.drones, { count: card.drones })}</div>
-      {card.cargo > 0 ? <div data-part="card-cargo">{fmt(STR.hud.card.cargo, { count: card.cargo })}</div> : null}
-      <div>{fmt(STR.hud.card.gate, { level: card.gateLevel })}</div>
-      {card.extensionSize === undefined ? null : (
-        <div data-part="card-roof-extension">{STR.hud.extension.installed} · {STR.hud.extension.traits[card.extensionSize]}</div>
-      )}
-      {challenge || card.extensionCandidates === undefined ? null : (
-        <button class="business-action" type="button" data-part="extend-station" onClick={() => actions.clickBuild('extendStation')}>
-          {STR.hud.extension.choose}
-        </button>
-      )}
-      <div data-part="card-takeoff">{fmt(STR.hud.takeoffQueue, { count: card.takeoffWaiting })}</div>
-      <div data-part="card-holding">{fmt(STR.hud.holding, { count: card.holding })}</div>
-      {challenge || card.decorations === null ? null : (
-        <details class="card-block" data-part="card-decoration">
-          <summary>{STR.cityLife.decoration}</summary>
-          {card.decorations.choices.map((choice) => (
-            <div class="decoration-choice" key={choice.id}>
-              <button type="button" class="business-action" data-part={`decorate-${choice.id}`}
-                disabled={choice.locked !== null} title={choice.locked ?? undefined} aria-pressed={choice.id === card.decorations?.selected}
-                aria-describedby={choice.locked === null ? undefined : `decorate-${choice.id}-lock`}
-                onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: choice.id })}>{choice.label}</button>
-              {choice.locked === null ? null : <small class="decoration-lock" id={`decorate-${choice.id}-lock`} data-part={`decorate-${choice.id}-lock`}>{choice.locked}</small>}
-            </div>
-          ))}
-        </details>
-      )}
-      {challenge || card.refund === null ? null : (
-        <div class="refund" data-part="refund" onClick={() => actions.clickRefund()}>
-          {refundLine(card.refund)}
-        </div>
-      )}
-      <CardRecent recent={card.recent} />
-      {buyShown ? <CardBuy card={card} info={info} /> : null}
-      {buyShown && info !== null && card.fleetExpansion !== undefined ? (
-        <div class="card-block card-buy-row" data-part="card-fleet-expansion">
-          <div>
-            <div data-part="card-fleet-expansion-price">{fmt(STR.hud.card.expandFleet, { price: card.fleetExpansion.price })}</div>
-            {card.fleetExpansion.shortfall === 0 ? null : (
-              <div class="card-buy-reason" data-part="card-fleet-expansion-shortfall">
-                {fmt(STR.reasons.notEnoughMoney, { shortfall: card.fleetExpansion.shortfall })}
+      <div class="card-scroll" data-part="card-scroll" key={card.id}>
+        <div>{fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })}</div>
+        <div>{fmt(STR.hud.card.drones, { count: card.drones })}</div>
+        {card.cargo > 0 ? <div data-part="card-cargo">{fmt(STR.hud.card.cargo, { count: card.cargo })}</div> : null}
+        <div>{fmt(STR.hud.card.gate, { level: card.gateLevel })}</div>
+        {card.extensionSize === undefined ? null : (
+          <div data-part="card-roof-extension">{STR.hud.extension.installed} · {STR.hud.extension.traits[card.extensionSize]}</div>
+        )}
+        {challenge || card.extensionCandidates === undefined ? null : (
+          <button class="business-action" type="button" data-part="extend-station" onClick={() => actions.clickBuild('extendStation')}>
+            {STR.hud.extension.choose}
+          </button>
+        )}
+        <div data-part="card-takeoff">{fmt(STR.hud.takeoffQueue, { count: card.takeoffWaiting })}</div>
+        <div data-part="card-holding">{fmt(STR.hud.holding, { count: card.holding })}</div>
+        {challenge || card.decorations === null ? null : (
+          <details class="card-block" data-part="card-decoration">
+            <summary>{STR.cityLife.decoration}</summary>
+            {card.decorations.souvenirs.length > 0 && <>
+              <small data-part="souvenir-terms">{fmt(STR.cityLife.souvenirTerms, { balance: card.decorations.balance })}</small>
+              {card.decorations.souvenirs.map(({ id }) => {
+                const selected = card.decorations?.selected === id;
+                return <div class="decoration-choice souvenir" key={id}>
+                  <svg width="64" height="32" aria-hidden="true" viewBox="0 0 24 12" shape-rendering="crispEdges">
+                    {ROOF_ART[id].map(([x, y, width, height, color], i) =>
+                      <rect key={i} x={x} y={y} width={width} height={height} fill={BASE_COLORS[color]} />)}
+                  </svg>
+                  <button type="button" class="business-action" data-part={`souvenir-${id}`} aria-pressed={selected} disabled={selected}
+                    onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: id })}>
+                    {fmt(selected ? STR.cityLife.souvenirOn : STR.cityLife.souvenirWear, { name: STR.cityLife.decorations[id] })}
+                  </button>
+                </div>;
+              })}
+            </>}
+            {card.decorations.choices.map((choice) => (
+              <div class="decoration-choice" key={choice.id}>
+                <button type="button" class="business-action" data-part={`decorate-${choice.id}`}
+                  disabled={choice.locked !== null} title={choice.locked ?? undefined} aria-pressed={choice.id === card.decorations?.selected}
+                  aria-describedby={choice.locked === null ? undefined : `decorate-${choice.id}-lock`}
+                  onClick={() => actions.runNeighborhood({ type: 'decorateStation', station: card.id, decoration: choice.id })}>{choice.label}</button>
+                {choice.locked === null ? null : <small class="decoration-lock" id={`decorate-${choice.id}-lock`} data-part={`decorate-${choice.id}-lock`}>{choice.locked}</small>}
               </div>
-            )}
+            ))}
+          </details>
+        )}
+        {challenge || card.refund === null ? null : (
+          <div class="refund" data-part="refund" onClick={() => actions.clickRefund()}>
+            {refundLine(card.refund)}
           </div>
-          <ForecastButton info={info} option={{ kind: 'expandFleet', station: card.id }} host="card" part="forecast-card-expandFleet" />
-        </div>
-      ) : null}
+        )}
+        <CardRecent recent={card.recent} />
+        {buyShown ? <CardBuy card={card} info={info} /> : null}
+        {buyShown && info !== null && card.fleetExpansion !== undefined ? (
+          <div class="card-block card-buy-row" data-part="card-fleet-expansion">
+            <div>
+              <div data-part="card-fleet-expansion-price">{fmt(STR.hud.card.expandFleet, { price: card.fleetExpansion.price })}</div>
+              {card.fleetExpansion.shortfall === 0 ? null : (
+                <div class="card-buy-reason" data-part="card-fleet-expansion-shortfall">
+                  {fmt(STR.reasons.notEnoughMoney, { shortfall: card.fleetExpansion.shortfall })}
+                </div>
+              )}
+            </div>
+            <ForecastButton info={info} option={{ kind: 'expandFleet', station: card.id }} host="card" part="forecast-card-expandFleet" />
+          </div>
+        ) : null}
+      </div>
     </Sheet>
   );
 }

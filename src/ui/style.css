@@ -1345,6 +1345,21 @@ button.link {
   gap: 2px;
 }
 
+.week-repeat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.week-repeat input {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  accent-color: var(--ink);
+  font: inherit;
+}
+
 .week-settings select {
   color: var(--ink);
   background-color: var(--paper);
@@ -1676,6 +1691,8 @@ button.link {
 /* ---- 站点小卡 ---- */
 .card {
   position: absolute;
+  display: flex;
+  flex-direction: column;
   width: 270px;
   padding: 12px 16px 14px;
   font-size: 19px;
@@ -1684,7 +1701,14 @@ button.link {
   font-variant-numeric: tabular-nums;
 }
 
+.card-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .card-title {
+  flex: none;
   margin-bottom: 4px;
   font-size: 22px;
   font-weight: 700;
@@ -1710,6 +1734,11 @@ button.link {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 8px;
+}
+
+.decoration-choice.souvenir {
+  align-items: center;
+  margin: 6px 0;
 }
 
 .decoration-lock {
@@ -2834,6 +2863,10 @@ button.link {
 
 .long-ticket .ticket-title {
   text-align: center;
+}
+
+.anniversary {
+  white-space: pre-line;
 }
 
 .ticket-sub {

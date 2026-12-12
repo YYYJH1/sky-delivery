@@ -1,6 +1,7 @@
 import { STR, fmt, starNumeral } from '../content/strings.zh.ts';
-import { DECORATIONS, HANDBOOK_DECORATION_IDS, HANDBOOK_V1, REGULAR_TARGET, canDecorate, decorationsAvailable, handbookAvailable, isHandbookDecoration, neighborhoodAvailable } from '../core/index.ts';
+import { ANNIVERSARIES, DECORATIONS, HANDBOOK_DECORATION_IDS, HANDBOOK_V1, REGULAR_TARGET, canDecorate, decorationsAvailable, handbookAvailable, isHandbookDecoration, neighborhoodAvailable } from '../core/index.ts';
 import type { Command, Decoration, SimState } from '../core/index.ts';
+import { wholeMoney } from './money.ts';
 import { placeOfBuilding } from './names.ts';
 
 const TEXT = STR.cityLife;
@@ -43,6 +44,8 @@ export function decorationView(state: SimState, station: number, flagUnlocked: b
   const selected = state.campaign?.stations[station]?.decoration ?? 'none';
   const choices: readonly Decoration[] = ['none', ...DECORATIONS, 'flag', ...(handbookAvailable(state) ? HANDBOOK_DECORATION_IDS : [])];
   return {
+    balance: wholeMoney(state.campaign?.money ?? 0),
+    souvenirs: ANNIVERSARIES.filter(item => canDecorate(state, station, item.id)).reverse(),
     selected, choices: choices.map((decoration, index) => ({
       id: decoration,
       label: TEXT.decorations[decoration],

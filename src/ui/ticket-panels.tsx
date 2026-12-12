@@ -381,7 +381,8 @@ export function DayEndTicket({ d }: { d: UiData }) {
           <div class="ticket-title" data-part="dayend-title">
             {e.title}
           </div>
-          <div class="ticket-sub">{e.day}</div>
+          {e.anniversary ? <div class="ticket-sub anniversary" data-part="dayend-anniversary">{e.anniversary}</div>
+            : <div class="ticket-sub">{e.day}</div>}
           <Sep />
           <Rows rows={e.rows} />
           <Sep />

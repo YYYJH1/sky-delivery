@@ -56,7 +56,7 @@ export function weekStamps(week: OperatingWeek): Record<WeekCommission, number> 
   return stamps;
 }
 
-export function nextOperatingWeek(state: SimState, commission?: WeekCommission): OperatingWeek {
+export function nextOperatingWeek(state: SimState, commission?: WeekCommission, autoSplit = state.campaign?.operatingWeek?.autoSplit): OperatingWeek {
   const campaign = state.campaign;
   const previous = campaign?.operatingWeek;
   const stamps = previous && weekStamps(previous);
@@ -71,7 +71,8 @@ export function nextOperatingWeek(state: SimState, commission?: WeekCommission):
     days: [],
     support: [],
     ...(districts.length > ORIGINAL_WEEK_DISTRICTS.length ? { districts } : {}),
-    mealPlan: 'concentrated',
+    ...(autoSplit ? { autoSplit: true } : {}),
+    mealPlan: commission === 'meals' && autoSplit ? 'split' : 'concentrated',
     mealNext: null,
   };
 }

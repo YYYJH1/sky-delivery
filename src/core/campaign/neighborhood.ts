@@ -1,3 +1,5 @@
+import { ANNIVERSARIES } from '../../content/anniversaries.ts';
+import type { AnniversaryDecoration } from '../../content/anniversaries.ts';
 import { isOriginalCity } from '../cities.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { addOrder } from '../systems/orders.ts';
@@ -10,21 +12,28 @@ export const REGULAR_TARGET = 8;
 const REPEAT_TICK = 420;
 const DAILY_REPEATS = 2;
 
+export function isAnniversaryDecoration(value: Decoration): value is AnniversaryDecoration {
+  return ANNIVERSARIES.some(item => item.id === value);
+}
+
 export function neighborhoodAvailable(state: SimState): boolean {
   return state.campaign !== null && (state.campaign.ending !== null || !isOriginalCity(state.config.city) && state.campaign.days.length >= 2);
 }
 
 /**
- * 屋顶装饰的选项开放了：结局之后，或者成就已经换来至少一种装饰。
+ * 营业满三十天也可在站点装上本局纪念品。
  * 成就换来的装饰不等结局，达成的项数够了就能装，结局之前也是一样。只有有成就的城市（原城）按成就算，水乡和山城只看第一条。
  */
 export function decorationsAvailable(state: SimState): boolean {
-  return neighborhoodAvailable(state) || (handbookAvailable(state) && handbookDecorationsUnlocked(state).length > 0);
+  return (state.campaign?.days.length ?? 0) >= ANNIVERSARIES[0].day || neighborhoodAvailable(state) || (handbookAvailable(state) && handbookDecorationsUnlocked(state).length > 0);
 }
 
 export function canDecorate(state: SimState, station: number, decoration: Decoration): boolean {
   const building = state.stations[station];
   if (building === undefined || building.removed) return false;
+  if (isAnniversaryDecoration(decoration)) {
+    return ANNIVERSARIES.some(item => item.id === decoration && (state.campaign?.days.length ?? 0) >= item.day);
+  }
   // 成就换来的装饰只看达成的项数，不看片区星级，也不等结局
   if (isHandbookDecoration(decoration)) return handbookDecorationUnlocked(state, decoration);
   if (decoration === 'none') return decorationsAvailable(state);

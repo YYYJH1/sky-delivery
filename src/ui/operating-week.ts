@@ -4,7 +4,7 @@ import {
   SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, weekendMarketOffer, festivalMarketOffer, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
-  WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps,
+  WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps, weekSupportAdvice,
   activeWeekSupport, dayOf, DISTRICT_CAMPUS, graduationOffer, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
   operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
@@ -63,10 +63,10 @@ function commissionRule(kind: WeekCommission): string {
   return kind === 'support' ? fmt(COMMISSION.supportRule, { rate: OPERATING_WEEK_OTHER_RATE }) : COMMISSION.mealsRule;
 }
 
-function dayCommission(kind: WeekCommission, row: OperatingWeekDay): string {
+function dayCommission(kind: WeekCommission, row: OperatingWeekDay, assigned: boolean): string {
   if (commissionDayMet(kind, row)) return COMMISSION.met;
   if (kind === 'meals') return row.mealBatches?.length === 2 ? COMMISSION.lateMeals : COMMISSION.noSplit;
-  if (!row.supportTotal) return COMMISSION.noSupport;
+  if (!row.supportTotal) return assigned || row.donor ? COMMISSION.noSupport : COMMISSION.noAssignment;
   if (row.supportOnTime < row.supportTotal) return COMMISSION.lateSupport;
   return row.donor?.ordinary.total ? COMMISSION.local : COMMISSION.noLocal;
 }
@@ -174,7 +174,41 @@ function weekReview(state: SimState, week: OperatingWeek) {
   return { milestone, current, prior, duty, record };
 }
 
-export function operatingWeekView(state: SimState) {
+function lastSupport(week: OperatingWeek) {
+  const row = week.days.findLast(result => result.donor);
+  if (!row?.donor || !row.supportTotal || !row.donor.ordinary.total) return null;
+  return fmt(COMMISSION.lastShift, {
+    target: districtName(row.district as DistrictIndex), from: districtName(row.donor.district as DistrictIndex),
+    help: fmt(TEXT.score, { onTime: row.supportOnTime, total: row.supportTotal }),
+    local: fmt(TEXT.score, { ...row.donor.ordinary }),
+  });
+}
+
+function supportNote(state: SimState) {
+  const advice = weekSupportAdvice(state);
+  const copy = TEXT.supportAdvice;
+  if (!advice) return null;
+  if (advice.reason === 'offer') {
+    const { station, district, local, idle } = advice.choice;
+    return { station, text: fmt(copy.offer, { station: stationNumeral(station + 1), district: districtName(district as DistrictIndex), ...local, idle }) };
+  }
+  return { station: null, text: advice.reason === 'steady' ? fmt(copy.steady, { ...advice.target }) : copy[advice.reason] };
+}
+
+function recentMeals(state: SimState, week: OperatingWeek | undefined) {
+  const last = state.campaign?.days.at(-1);
+  const result = last?.business.find(row => row.line === GROUP_MEAL_LINE && row.tier !== null && !row.pending && row.total > 0);
+  if (!last || !result) return '';
+  const batches = week?.days.find(row => row.day === last.day)?.mealBatches;
+  const [first, second] = batches ?? [];
+  if (first && second) return fmt(TEXT.splitHistory, { first: fmt(TEXT.score, { ...first }), second: fmt(TEXT.score, { ...second }) });
+  const missed = result.onTime < result.total;
+  // 周外的团餐按整批出餐。缺少批次的旧经营周只列成绩。
+  const concentrated = !week || last.day < week.startDay || last.day >= week.startDay + OPERATING_WEEK_DAYS || batches?.length === 1;
+  return fmt(missed && concentrated ? COMMISSION.suggestSplit : COMMISSION.lastMeals, { onTime: result.onTime, total: result.total });
+}
+
+export function operatingWeekView(state: SimState, open = true) {
   if (!operatingWeekAvailable(state)) return null;
   const week = state.campaign?.operatingWeek;
   const day = dayOf(state.step);
@@ -182,6 +216,8 @@ export function operatingWeekView(state: SimState) {
     : week.districts?.includes(DISTRICT_EAST_STATION) === true;
   const sampleSizes = { target: OPERATING_WEEK_TARGET_MIN_ORDERS, other: OPERATING_WEEK_OTHER_MIN_ORDERS };
   const rules = {
+    autoSplit: week?.autoSplit === true,
+    lastMeals: recentMeals(state, week),
     days: OPERATING_WEEK_DAYS,
     startToday: operatingWeekStartDay(state) === day,
     choices: !week || week.days.length >= OPERATING_WEEK_DAYS ? weekCommissions(state).map(id => ({
@@ -206,8 +242,7 @@ export function operatingWeekView(state: SimState) {
     if (district === undefined || fleet === 0) return [];
     return [{ id, fleet, name: fmt(TEXT.station, { station: stationNumeral(id + 1), district: districtName(district as DistrictIndex), fleet }) }];
   });
-  const previousPlan = week.support.slice().reverse().find(({ day: plannedDay, station }) =>
-    supportDay !== null && plannedDay < supportDay && stationOptions.some(({ id }) => id === station));
+  const advice = open && editable && !stationPlan && stationOptions.length > 0 ? supportNote(state) : null;
 
   const mealDay = operatingWeekMealEditDay(state);
   const meal = state.campaign?.business.lines[GROUP_MEAL_LINE];
@@ -219,7 +254,7 @@ export function operatingWeekView(state: SimState) {
     const result = week.days.find(row => row.day === shiftDay);
     const activity = districtActivityRecords(state).find(row => row.day === shiftDay);
     const details = weekDayDetails(result, activity);
-    if (result && week.commission) details.push(dayCommission(week.commission, result));
+    if (result && week.commission) details.push(dayCommission(week.commission, result, week.support.some(plan => plan.day === result.day)));
     return { index, focus: operatingWeekFocus(state, shiftDay), result, details };
   });
   const done = week.days.length;
@@ -231,8 +266,10 @@ export function operatingWeekView(state: SimState) {
     week: {
       review: weekReview(state, week), commission: weekCommission(week, complete),
       number: week.number, start: week.startDay, waiting: day < week.startDay, done, met, left, complete, roster,
-      support: { editable, active, stationPlan, stationOptions, previousPlan },
-      meal: { plan: mealPlan, signed: mealShop !== undefined, editable: mealDay !== null },
+      support: { editable, active, stationPlan, stationOptions, advice, last: lastSupport(week) },
+      meal: { hint: week.autoSplit && mealPlan?.mode === 'split' ? TEXT.splitEnabled
+        : week.commission === 'meals' && commissionProgress(week) < WEEK_COMMISSION_DAYS && mealPlan?.mode === 'concentrated'
+          ? TEXT.splitRequired : TEXT.mealHint, plan: mealPlan, signed: mealShop !== undefined, editable: mealDay !== null },
       activities: weekActivities(state, week),
     },
   };

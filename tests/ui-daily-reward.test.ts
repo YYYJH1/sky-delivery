@@ -105,7 +105,7 @@ describe('奖励卡上的文字', () => {
   const text = STR.dayEnd.reward;
 
   it('提示写出改选的入口，名称同入口的按钮和页面标题，没选时生效的是写「默认」的那一张，到下一次日结时失效', () => {
-    expect(text.hint).toBe('二选一。加成从明日午高峰起生效，到下一次日结失效。午高峰开始前可在「配送数据」里点「查看最近日结」改选。未选时，标「默认」的一张生效。');
+    expect(text.hint).toBe('二选一，不选就用「默认」。明日午高峰生效，日结时结束。生效前可在「配送数据」里点「查看最近日结」改选。');
     expect(text.locked).toBe('加成已生效，到下一次日结失效。');
     expect(text.hint).toContain(`「${STR.service.page}」`);
     expect(text.hint).toContain(`「${STR.dayEnd.reopen}」`);

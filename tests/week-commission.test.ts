@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DAY_STEPS, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress,
+  DAY_STEPS, GROUP_MEAL_LINE, OPERATING_WEEK_MEAL_FIRST_TICK, operatingWeekMealPlan, OPERATING_WEEK_DAYS, WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress,
   hashState, weekCommissions, weekStamps,
 } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
@@ -26,6 +26,65 @@ function close(s: SimState) {
   settleOperatingWeekDay(s, day, []);
   return weekOf(s).days.at(-1)!;
 }
+
+describe('何晴开周分批', () => {
+  function finish(s: SimState) {
+    for (let i = 0; i < OPERATING_WEEK_DAYS; i++) close(s);
+  }
+
+  it('勾选仅在团餐周生效。跳过和跨区委托照常集中出餐，回到团餐可以取消沿用', () => {
+    const s = fiveDistrictCity();
+    signGroupMeal(s);
+    const cash = campaignOf(s).money;
+    expect(operatingWeekView(s)?.autoSplit).toBe(false);
+    must(s, { type: 'startOperatingWeek', commission: 'meals', autoSplit: true });
+    expect(weekOf(s)).toMatchObject({ autoSplit: true, mealPlan: 'split' });
+    finish(s);
+    must(s, { type: 'startOperatingWeek' });
+    expect(weekOf(s)).toMatchObject({ autoSplit: true, mealPlan: 'concentrated' });
+    finish(s);
+    must(s, { type: 'startOperatingWeek', commission: 'support' });
+    expect(weekOf(s)).toMatchObject({ autoSplit: true, mealPlan: 'concentrated' });
+    finish(s);
+    const restored = reload(s);
+    must(restored, { type: 'startOperatingWeek', commission: 'meals' });
+    expect(weekOf(restored).mealPlan).toBe('split');
+    finish(restored);
+    must(restored, { type: 'startOperatingWeek', commission: 'meals', autoSplit: false });
+    expect(weekOf(restored).mealPlan).toBe('concentrated');
+    expect(weekOf(restored)).not.toHaveProperty('autoSplit');
+    expect(campaignOf(restored).money).toBe(cash);
+    expect(weekOf(s).autoSplit).toBe(true);
+  });
+
+  it('首批开始后改回集中，保留今天第二批，取消以后的偏好', () => {
+    const s = fiveDistrictCity();
+    signGroupMeal(s);
+    must(s, { type: 'startOperatingWeek', commission: 'meals', autoSplit: true });
+    s.step += OPERATING_WEEK_MEAL_FIRST_TICK;
+    must(s, { type: 'setWeekMealPlan', mode: 'concentrated' });
+    expect(operatingWeekMealPlan(s, 0)).toBe('split');
+    expect(operatingWeekMealPlan(s, 1)).toBe('concentrated');
+    expect(operatingWeekView(reload(s))?.autoSplit).toBe(false);
+    finish(s);
+    must(s, { type: 'startOperatingWeek', commission: 'meals' });
+    expect(weekOf(s).mealPlan).toBe('concentrated');
+    must(s, { type: 'setWeekMealPlan', mode: 'split' });
+    expect(weekOf(s)).not.toHaveProperty('autoSplit');
+  });
+
+  it('未签约、停单预告、错误类型和其他委托不能打开沿用', () => {
+    const s = fiveDistrictCity();
+    const cmd = { type: 'startOperatingWeek', commission: 'meals', autoSplit: true } as const;
+    expectRejected(s, cmd, 'operatingWeekUnavailable');
+    signGroupMeal(s);
+    expectRejected(s, { ...cmd, commission: 'support' }, 'weekMealInvalid');
+    expectRejected(s, { ...cmd, autoSplit: 1 as unknown as boolean }, 'weekMealInvalid');
+    campaignOf(s).business.lines[GROUP_MEAL_LINE]!.pending = { day: 1, paused: true, shop: null, tier: 1 };
+    expectRejected(s, cmd, 'operatingWeekUnavailable');
+    expect(campaignOf(s).operatingWeek).toBeUndefined();
+  });
+});
 
 describe('自选经营周委托', () => {
   it('首周可以跳过，只提供能承接的工作。不从旧周追认印章', () => {

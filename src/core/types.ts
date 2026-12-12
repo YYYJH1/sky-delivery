@@ -5,6 +5,7 @@ import type { PeakName } from './systems/schedule.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { DailyRewardKind } from '../content/daily_reward_v1.ts';
 import type { HandbookGoalId } from '../content/handbook_v1.ts';
+import type { AnniversaryDecoration } from '../content/anniversaries.ts';
 import type { GroundState } from './ground/types.ts';
 import type { TransferState } from './transfer/types.ts';
 
@@ -854,6 +855,8 @@ export interface OperatingWeek {
   support: OperatingWeekSupport[];
   /** 开班时参与的片区。旧经营周缺省为原来的三个片区。 */
   districts?: number[];
+  /** 玩家选择接团餐委托时沿用分批。没有委托的周仍按原计划开班。 */
+  autoSplit?: boolean;
   mealPlan: OperatingWeekMealMode;
   mealNext: { day: number; mode: OperatingWeekMealMode } | null;
 }
@@ -1001,7 +1004,7 @@ export interface HandbookState {
   best: Partial<Record<HandbookGoalId, number>>;
 }
 
-export type Decoration = 'none' | 'plants' | 'lantern' | 'awning' | 'flag' | 'windsock' | 'dovecote' | 'clothesline';
+export type Decoration = AnniversaryDecoration | 'none' | 'plants' | 'lantern' | 'awning' | 'flag' | 'windsock' | 'dovecote' | 'clothesline';
 
 export interface RegularCustomer {
   building: number;

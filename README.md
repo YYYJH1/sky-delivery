@@ -29,6 +29,10 @@ Expand from Old Street to East Station. Reach the first ending to unlock Water T
 
 After the original city's ending, start an operating week. Choose cross-district support with 林晓, staggered meals with 何晴, or skip the assignment. Complete three days to earn a stamp. Open 看明细 to review daily results and event income.
 
+- 林晓 suggests a station based on the previous lunch or dinner rush and the drones available now. Choose another station if you like. Confirm to send a drone.
+- When you choose 何晴's assignment, tick the box to split meals into two batches this week and each time you accept it again. Switch back to 集中出餐 to cancel. If the first batch has gone out, today's second batch stays on schedule.
+- Each save earns a blue sign on day 30, star lights on day 60 and a lit sign on day 100. Check 配送数据 for progress. Select a station and expand 屋顶装饰 to preview, install or remove them for free.
+
 ## Challenges and practice
 
 Choose a shift in 菜单 → 地图 → 调度挑战. The first Old Street shift opens after day one. After clearing a challenge, try another order set or enter a challenge code to replay the same one. Exiting returns you to the same city and career.

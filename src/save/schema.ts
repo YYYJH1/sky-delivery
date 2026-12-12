@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import { ANNIVERSARIES, BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
 import type { Drone, GroundState, TransferState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Ctx, Shape } from './validate.ts';
@@ -403,6 +403,7 @@ const OPERATING_WEEK: Check = obj({
   mealNext: nullable(obj({ day: natural, mode: WEEK_MEAL_MODE })),
 }, {
   commission: oneOf(['support', 'meals']),
+  autoSplit: bool,
   previousStamps: obj({ support: natural, meals: natural }),
   districts(value, ctx) {
     arr(DISTRICT_ID)(value, ctx);
@@ -532,7 +533,7 @@ const CAMPAIGN: Check = obj({
   stations: arr(obj({ ...fields({ int: 'roof gateLevel' }), built: PURCHASE, bays: arr(PURCHASE) }, {
     kind: oneOf(['landingPad']), gatePaid: natural,
     extension: obj({ roof: ROOF_ID, purchase: PURCHASE }),
-    decoration: oneOf(['plants', 'lantern', 'awning', 'flag', ...HANDBOOK_DECORATION_IDS]),
+    decoration: oneOf(['plants', 'lantern', 'awning', 'flag', ...HANDBOOK_DECORATION_IDS, ...ANNIVERSARIES.map(item => item.id)]),
   })),
   drones: arr(PURCHASE),
   opening: obj({ orders: arr(int), done: bool }),

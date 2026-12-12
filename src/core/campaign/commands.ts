@@ -45,7 +45,7 @@ import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, op
 import { batteryPrice, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, fleetUpgradePrice, gatePrice, gateUpgradesTotal, maxStationsOf, mechanicPrice, nearestLandingPrice, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
-import { DECORATIONS, canDecorate, decorationsAvailable, neighborhoodAvailable } from './neighborhood.ts';
+import { DECORATIONS, canDecorate, isAnniversaryDecoration, decorationsAvailable, neighborhoodAvailable } from './neighborhood.ts';
 import { isHandbookDecoration } from './handbook.ts';
 import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
 import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
@@ -98,7 +98,7 @@ export type Command =
   | { type: 'hireDispatcher' }
   | { type: 'setDispatchPlan'; period: number; plan: DispatchPlan }
   | { type: 'resumeDispatchPlan' }
-  | { type: 'startOperatingWeek'; commission?: WeekCommission }
+  | { type: 'startOperatingWeek'; commission?: WeekCommission; autoSplit?: boolean }
   | { type: 'setWeekSupport'; station: number | null; district: number; count: 1 | 2; peak: PeakName }
   | { type: 'setWeekMealPlan'; mode: OperatingWeekMealMode }
   | { type: 'enableRegulars' }
@@ -712,9 +712,10 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (!operatingWeekAvailable(state)) return fail('operatingWeekUnavailable');
       const current = campaign.operatingWeek;
       if (current !== undefined && current.days.length < OPERATING_WEEK_DAYS) return fail('operatingWeekActive');
+      if (command.autoSplit !== undefined && (command.commission !== 'meals' || typeof command.autoSplit !== 'boolean')) return fail('weekMealInvalid');
       if (command.commission !== undefined && !weekCommissions(state).includes(command.commission)) return fail('operatingWeekUnavailable');
       return plan('free', 0, () => {
-        campaign.operatingWeek = nextOperatingWeek(state, command.commission);
+        campaign.operatingWeek = nextOperatingWeek(state, command.commission, command.autoSplit);
         return -1;
       });
     }
@@ -744,6 +745,8 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const { mode } = command;
       if (mode !== 'concentrated' && mode !== 'split') return fail('weekMealInvalid');
       return plan('free', 0, () => {
+        // 手动改回集中出餐，即使明天才生效，也立即取消下次沿用。
+        if (mode === 'concentrated') delete week.autoSplit;
         if (day <= today || today < week.startDay) {
           week.mealPlan = mode;
           week.mealNext = null;
@@ -767,7 +770,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const info = liveStation(state, command.station) === null ? undefined : campaign.stations[command.station];
       if (info === undefined) return fail('unknownTarget');
       if (!decorationsAvailable(state)) return fail('neighborhoodLocked');
-      if (command.decoration !== 'none' && command.decoration !== 'flag' && !isHandbookDecoration(command.decoration) && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
+      if (command.decoration !== 'none' && command.decoration !== 'flag' && !isAnniversaryDecoration(command.decoration) && !isHandbookDecoration(command.decoration) && !DECORATIONS.includes(command.decoration)) return fail('unknownTarget');
       if (!canDecorate(state, command.station, command.decoration)) return fail('decorationLocked');
       return plan('free', 0, () => {
         if (command.decoration === 'none') delete info.decoration;
@@ -1124,6 +1127,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
         info.bays = [];
         info.gateLevel = 1; // 退回的站不留任何购买的痕迹：起降口回到 1 级，间隔也跟着回去
         delete info.gatePaid;
+        delete info.decoration;
         s.gateInterval = gateSteps(1);
         campaign.roofStation[info.roof] = -1;
         if (info.extension !== undefined) {

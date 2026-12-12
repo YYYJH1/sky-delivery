@@ -111,7 +111,8 @@ export { DISTRICT_NAMES, RULE_NAMES } from './strings.ts';
 // ---- 经营模式：日结、口碑、解锁、两套策略、高峰小结、便签 ----
 export { settleDay } from './campaign/settle.ts';
 export { DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, applyDispatcher, dispatcherAvailable, dispatchPeriodAt } from './campaign/dispatcher.ts';
-export { DECORATIONS, REGULAR_TARGET, canDecorate, decorationsAvailable, neighborhoodAvailable } from './campaign/neighborhood.ts';
+export { ANNIVERSARIES } from '../content/anniversaries.ts';
+export { DECORATIONS, REGULAR_TARGET, isAnniversaryDecoration, canDecorate, decorationsAvailable, neighborhoodAvailable } from './campaign/neighborhood.ts';
 export { HANDBOOK_DECORATION_IDS, HANDBOOK_GOAL_IDS, HANDBOOK_V1 } from '../content/handbook_v1.ts';
 export type { HandbookDecoration, HandbookGoalId } from '../content/handbook_v1.ts';
 export { busiestDroneOnDay, handbookAvailable, handbookBest, handbookDecorationUnlocked, handbookDecorationsUnlocked, handbookDistrictTotal, handbookDoneCount, handbookDoneDay, isHandbookDecoration, judgeHandbookDay, judgeHandbookPeak } from './campaign/handbook.ts';
@@ -142,6 +143,7 @@ export type { PlaceRect } from './campaign/places.ts';
 export { AWAY_CAP_SECONDS, AWAY_DAY_SECONDS, AWAY_LOG_LIMIT, AWAY_MAX_DAYS, AWAY_PERCENT, quoteAway, settleAway } from './campaign/away.ts';
 export type { AwayQuote } from './campaign/away.ts';
 export type * from './types.ts';
+export { weekSupportAdvice } from './campaign/week-support.ts';
 export { MILESTONE_IDS, MILESTONE_REWARDS, REWARD_LIMITS, SERVICE_TARGETS, addOnTime, emptyServiceProgress, forecastChargeLimit, milestoneOptions, recordBusinessTier, recordServiceDay } from './campaign/progress.ts';
 export {
   OPERATING_WEEK_DAYS, OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_RATE, OPERATING_WEEK_OTHER_RATE,

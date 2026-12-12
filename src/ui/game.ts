@@ -2313,6 +2313,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       ...(stage?.id === FIRST_SHIFT_ID ? { boardOffer: FIRST_SHIFT_BOARD } : {}),
       dayEndOpen: dayEndOpen.peek(),
       reportOpen: serviceOpen.peek(),
+      operatingWeekOpen: operatingWeekOpen.peek(),
       handbookOpen: handbookOpen.peek(),
       flagUnlocked: flagUnlocked(challengeRecords.peek()),
     };

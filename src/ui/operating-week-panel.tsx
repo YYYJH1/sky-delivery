@@ -15,10 +15,10 @@ function shiftText(shift: Shift): string {
 }
 
 function SupportPlan({ shift, support }: { shift: Shift; support: Week['support'] }) {
-  const { stationOptions, stationPlan, previousPlan } = support;
-  const suggestion = stationPlan ?? previousPlan;
-  const [station, setStation] = useState(suggestion?.station ?? -1);
-  const [count, setCount] = useState<1 | 2>(suggestion?.drones.length === 2 ? 2 : 1);
+  const { stationOptions, stationPlan, advice } = support;
+  const [picked, setStation] = useState<number | null>(null);
+  const station = picked ?? stationPlan?.station ?? advice?.station ?? -1;
+  const [count, setCount] = useState<1 | 2>(stationPlan?.drones.length === 2 ? 2 : 1);
   const available = stationOptions.find(({ id }) => id === station)?.fleet ?? 0;
   const flightCount = count === 2 && available >= 2 ? 2 : 1;
   return (
@@ -27,6 +27,7 @@ function SupportPlan({ shift, support }: { shift: Shift; support: Week['support'
       {stationPlan === null ? null : <span data-part="week-support-saved">{fmt(TEXT.savedSupport, {
         station: stationNumeral(stationPlan.station + 1), count: stationPlan.drones.length,
       })}</span>}
+      {advice && <p data-part="week-support-advice">{advice.text}</p>}
       {stationOptions.length === 0 ? <p>{TEXT.noStations}</p> : (
         <form class="week-settings" onSubmit={(event) => {
           event.preventDefault();
@@ -39,12 +40,17 @@ function SupportPlan({ shift, support }: { shift: Shift; support: Week['support'
             </select>
           </label>
           <label>{TEXT.supportCount}
-            <select data-part="week-support-count" value={String(flightCount)} onChange={(event) => setCount(event.currentTarget.value === '2' ? 2 : 1)}>
+            <select data-part="week-support-count" value={String(flightCount)} onChange={(event) => {
+              setStation(station);
+              setCount(event.currentTarget.value === '2' ? 2 : 1);
+            }}>
               <option value="1">{fmt(TEXT.count, { count: 1 })}</option>
               <option value="2" disabled={available < 2}>{fmt(TEXT.count, { count: 2 })}</option>
             </select>
           </label>
-          <button class="business-action" type="submit" data-part="week-support-save" disabled={available === 0}>{TEXT.saveSupport}</button>
+          <button class="business-action" type="submit" data-part="week-support-save" disabled={available === 0}>
+            {station === advice?.station && flightCount === 1 ? TEXT.borrowOne : TEXT.saveSupport}
+          </button>
         </form>
       )}
       {stationPlan === null ? null : (
@@ -68,7 +74,7 @@ function Crew({ week }: { week: Week }) {
         })}</p>}
         {editable === null ? <p>{TEXT.noSupportShifts}</p> : (
           <>
-            <p>{TEXT.supportDescription}</p>
+            <p>{support.last ?? TEXT.supportDescription}</p>
             <SupportPlan key={`${editable.day}:${stationPlan?.station ?? ''}:${stationPlan?.drones.length ?? ''}`} shift={editable} support={support} />
           </>
         )}
@@ -80,7 +86,7 @@ function Crew({ week }: { week: Week }) {
         ) : meal.plan === null ? <p>{TEXT.noMealDay}</p> : (
           <>
             <p data-part="week-meal-day"><strong>{fmt(TEXT.mealLine, { day: meal.plan.day + 1, shop: meal.plan.shop })}</strong></p>
-            <p>{TEXT.mealHint}</p>
+            <p data-part="week-meal-hint">{meal.hint}</p>
             <div class="business-tabs week-meal-controls">
               {(['concentrated', 'split'] as const).map((mode) => (
                 <button type="button" class="business-action" key={mode} data-part={`week-meal-${mode}`} aria-pressed={meal.plan?.mode === mode}
@@ -155,6 +161,7 @@ function WeekRoster({ week }: { week: Week }) {
 
 function WeekStart({ view }: { view: OperatingWeekView }) {
   const [picked, setPicked] = useState('');
+  const [autoSplit, setAutoSplit] = useState(view.autoSplit);
   const choice = view.choices.find(item => item.id === picked);
   const text = TEXT.commission;
   return <>
@@ -168,11 +175,20 @@ function WeekStart({ view }: { view: OperatingWeekView }) {
         </label>
       )}
       <button type="button" class="business-action" data-part="operating-week-start"
-        onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek', ...(choice && { commission: choice.id }) })}>
+        onClick={() => actions.runOperatingWeek({
+          type: 'startOperatingWeek', ...(choice && { commission: choice.id }), ...(choice?.id === 'meals' && { autoSplit }),
+        })}>
         {view.startToday ? (view.week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}
       </button>
     </div>
     {view.choices.length > 0 && <p data-part="week-commission-help">{choice?.rule ?? text.optional}</p>}
+    {choice?.id === 'meals' && <>
+      <label class="week-repeat">
+        <input type="checkbox" data-part="week-auto-split" checked={autoSplit} onChange={event => setAutoSplit(event.currentTarget.checked)} />
+        {text.rememberSplit}
+      </label>
+      <p data-part="week-meal-advice">{view.lastMeals}{!autoSplit && text.manualSplit}</p>
+    </>}
   </>;
 }
 

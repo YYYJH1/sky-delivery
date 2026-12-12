@@ -223,6 +223,7 @@ export interface UiView {
   readonly boardOffer?: BoardOffer;
   readonly dayEndOpen: boolean;
   readonly reportOpen?: boolean;
+  readonly operatingWeekOpen?: boolean;
   /** 成就开着：要算它的内容。 */
   readonly handbookOpen?: boolean;
   /** 挑战成绩里已经有通过的关：站点小卡上的信号旗选项放开。成绩不在经营档里，由页面启动时读到之后给。 */
@@ -448,7 +449,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     eastStationSetup: district === DISTRICT_EAST_STATION ? setup : null,
     southFair: southFairView(state),
     districtActivities: districtActivitiesView(state),
-    operatingWeek: operatingWeekView(state),
+    operatingWeek: operatingWeekView(state, view.operatingWeekOpen),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
     service: serviceView(campaign, state.config.city),

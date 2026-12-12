@@ -13,6 +13,7 @@ import type { DailyRewardKind, DayDistrictRecord, DayRecord, EffectLine, ExtraSe
 import { isRuleId } from './board.ts';
 import { businessDayLines, eventStarsProtected } from './business.ts';
 import { wholeMoney } from './money.ts';
+import { cityProgress } from './service.ts';
 import { routeReplayAvailable } from './route-replay.ts';
 import { peakClockRange } from './schedule.ts';
 
@@ -344,6 +345,7 @@ export interface DayEndView {
   readonly index: number;
   readonly title: string;
   readonly day: string;
+  readonly anniversary: string | null;
   readonly rows: readonly TicketRow[];
   /** 各片区的一行，升星的片区后面跟着新店的几行。 */
   readonly lines: readonly string[];
@@ -528,6 +530,7 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
   return {
     index,
     title: STR.dayEnd.title,
+    anniversary: cityProgress(index + 1).ticket,
     day: fmt(STR.dayEnd.day, { day: record.day + 1 }),
     rows: [
       row(STR.dayEnd.rows.ordered, record.ordered),

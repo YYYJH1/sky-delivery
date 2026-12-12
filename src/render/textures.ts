@@ -2,6 +2,8 @@
 // 排进一张图集（原大的两倍分辨率），运行时精灵只是取其中一块。昼夜状态一换，整张图集重画一遍（色板不同）。
 // 站点屋顶、店的门面、等降落的圈、起降口的环随场景里有什么按需画，缓存起来。
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
+import { isAnniversaryDecoration } from '../core/index.ts';
+import { ROOF_ART } from '../content/roof-art.ts';
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR } from '../content/strings.zh.ts';
 import { context2d, fillWith, makeCanvas, polyline, rect, strokeWith } from './draw/ctx.ts';
@@ -381,6 +383,13 @@ export class DynamicTextures {
         const { pal } = this.theme;
         const x = k.w - 30;
         const y = 5;
+        if (isAnniversaryDecoration(k.decoration)) {
+          for (const [left, top, w, h, color] of ROOF_ART[k.decoration]) {
+            ctx.fillStyle = BASE_COLORS[color];
+            ctx.fillRect(x + left, y - 2 + top, w, h);
+          }
+          return;
+        }
         if (k.decoration === 'flag') {
           drawFlagDecoration(ctx, this.theme, x, y);
           return;
