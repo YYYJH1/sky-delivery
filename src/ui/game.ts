@@ -7,7 +7,7 @@
 // 游戏状态只在这里被读写。部件通过 state.ts 里的 signals 和 actions 与这里通信。
 import {
   CHALLENGES, attachBrowser, audienceOf, browserEnv, createChallenge, createFirstShiftChallenge, createPacer, createPlay, createPlazaGroundChallenge, createSession, createTwinFerriesChallenge,
-  createValleyNightChallenge, encodeChallengeCode, isOrderNumber, nextOrderNumber, requestForecast, requestRoofForecast,
+  createValleyNightChallenge, shiftPractices, encodeChallengeCode, isOrderNumber, nextOrderNumber, requestForecast, requestRoofForecast,
 } from '../app/index.ts';
 import type { CityProgress } from './cities.ts';
 import { LUNCH_PRACTICE, canPracticeLunch, createLunchPractice } from './lunch-practice.ts';
@@ -415,6 +415,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const stage = challenge?.definition;
   const orderNumber = challenge?.orders ?? 0;
   const orderCode = stage === undefined ? '' : encodeChallengeCode(stage.id, orderNumber);
+  // 仅在当前标签页保留练习选择。重试和刷新仍练同一班，不写入经营档或挑战码。
+  if (challenge && 'setPractice' in challenge && orderNumber === 0) {
+    const previous = shiftPractices(challenge.definition.id).find(key => key === history.state?.shiftPractice);
+    if (previous) challenge.setPractice(previous);
+  }
   // 每次打开游戏先显示标题画面。网址带调试参数、一次性标记说这是游戏自己的跳转、以及进入挑战时不显示（title.ts）
   const titleWanted = challenge === null && showsTitle(search, skipTitle);
   // 老街首班、双渡口、广场地面配送和谷地夜市不在六关的顺序里，没有下一关。换过订单的一班不计入通关，也没有下一关
@@ -549,6 +554,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   async function recordChallenge(): Promise<boolean> {
     if (challenge === null || lunch) return false;
     const view = challenge.view();
+    if (view.practice) return false;
     // 换过订单的一班单独记成绩，不计入通关、进阶和首通奖励，也不动关卡的成绩记录
     if (orderNumber !== 0) {
       try {
@@ -1529,6 +1535,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     leaveChallenge('retry');
   }
   // 只有通关过的关卡能更换订单组
+  actions.selectShiftPractice = key => {
+    if (!challenge || !('setPractice' in challenge) || changingCityOrSave || !challenge.setPractice(key)) return;
+    history.replaceState({ ...history.state, shiftPractice: key }, '');
+    refreshUi();
+  };
   actions.switchChallengeOrders = () => {
     if (stage === undefined || challengeRecords.peek()[stage.id] === undefined) return;
     reloadWithOrders(nextOrderNumber(stage.id, orderNumber));
@@ -2339,7 +2350,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         // 广场地面配送和谷地夜市开班后、结算前，值班纸条上数各原因的单数
         plazaReasons: (view.id === PLAZA_GROUND_ID || view.id === VALLEY_NIGHT_ID) && view.phase === 'running' ? plazaGroundReasonCounts(game) : null,
         // 通关过的关卡，开班纸条上才有「更换订单组」，而且要有可换的编号
-        orders: { number: orderNumber, code: orderCode, canSwitch: challengeRecords.peek()[view.id] !== undefined && nextOrderNumber(view.id, orderNumber) !== null },
+        orders: view.practice ? null : { number: orderNumber, code: orderCode, canSwitch: challengeRecords.peek()[view.id] !== undefined && nextOrderNumber(view.id, orderNumber) !== null },
       };
     }
     lunchOpen.value = challenge === null && canPracticeLunch(game);

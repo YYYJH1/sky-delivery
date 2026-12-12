@@ -3,8 +3,8 @@ import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
 import { LUNCH_STOPS } from './lunch-practice.ts';
 import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { stretchEachText, stretchLineShared } from './challenge-mode.ts';
-import type { ChallengeOrdersView } from './challenge-mode.ts';
+import { shiftPractices, stretchEachText, stretchLineShared } from './challenge-mode.ts';
+import type { ChallengeOrdersView, ShiftPractice } from './challenge-mode.ts';
 import { EAST_TRAINS_FOCUS, eastTrainsChoices, eastTrainsPlanLines, listedLine } from './challenge-east-trains.ts';
 import type { EastTrainsChoice, EastTrainsPlan } from './challenge-east-trains.ts';
 import { PLAZA_GROUND_FOCUS, plazaGroundChoices, plazaGroundPlanLines, plazaGroundReasonLine } from './challenge-plaza-ground.ts';
@@ -119,6 +119,7 @@ export interface ChallengePanelView {
   readonly valleyNight: ValleyNightView | null;
   /** 这一班用的订单。没给按原来的订单处理，纸条上不写挑战码。 */
   readonly orders?: ChallengeOrdersView | null;
+  readonly practice?: ShiftPractice;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
 }
@@ -146,6 +147,7 @@ export interface ChallengePanelProps {
   readonly onOpenOfficeStation?: () => void;
   /** 换到编号表里的下一套订单。 */
   readonly onSwitchOrders?: () => void;
+  readonly onPractice?: (key: ShiftPractice | null) => void;
   /** 换回关卡原来的订单。 */
   readonly onOriginalOrders?: () => void;
   /** 复制挑战码。 */
@@ -480,14 +482,35 @@ function ChallengeMapFocus({ view, focusedDistrict, onFocusDistrict }: Pick<Chal
   );
 }
 
-function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace,
+function practiceTitle(view: ChallengePanelView): string {
+  return view.practice ? fmt(TEXT.practice.heading, { name: TEXT.practice[view.practice].name }) : TEXT.stages[view.id].title;
+}
+
+function ShiftPracticePicker({ view, onPractice }: Pick<ChallengePanelProps, 'view' | 'onPractice'>) {
+  const choices = shiftPractices(view.id);
+  if (!onPractice || !choices.length || view.orders?.number) return null;
+  return (
+    <div data-part="shift-practice">
+      <div class="challenge-actions">
+        <button type="button" class="business-action" data-part="practice-normal" aria-pressed={!view.practice}
+          onClick={() => onPractice(null)}>{TEXT.practice.normal}</button>
+        {choices.map(key => <button key={key} type="button" class="business-action" data-part={'practice-' + key}
+          aria-pressed={view.practice === key} onClick={() => onPractice(key)}>{TEXT.practice[key].name}</button>)}
+      </div>
+      {view.practice && <div class="challenge-help" data-part="practice-note">{TEXT.practice.notice}</div>}
+    </div>
+  );
+}
+
+function ChallengePrep({ view, onPractice, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgrades, onStart, onReturn, airspaceFocused, onFocusAirspace,
   onOpenOfficeStation, focusedDistrict, onFocusDistrict, onEastPlan, onBuildStation, onPlazaPlan, onValleyPlan, onSwitchOrders, onOriginalOrders, onCopyCode }: ChallengePanelProps) {
   const stage = TEXT.stages[view.id];
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper" part="challenge-prep" attrs={{ role: 'region', 'aria-labelledby': 'challenge-title' }}>
-        <h2 class="challenge-title" id="challenge-title">{stage.title}</h2>
+        <h2 class="challenge-title" id="challenge-title">{practiceTitle(view)}</h2>
         <p class="challenge-location" data-part="challenge-location">{stage.area}</p>
+        <ShiftPracticePicker view={view} onPractice={onPractice} />
         <TwinFerriesPickups view={view} />
         <div>{fmt(TEXT.fleet, { stations: view.stations, drones: view.drones })}</div>
         {view.budget === 0 ? null : (
@@ -496,7 +519,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
             {view.remainingBudget === view.budget ? null : <span>{fmt(TEXT.remaining, { amount: view.remainingBudget })}</span>}
           </div>
         )}
-        <p class="challenge-help challenge-instructions" data-part="challenge-instructions">{stage.help}</p>
+        <p class="challenge-help challenge-instructions" data-part="challenge-instructions">{view.practice ? TEXT.practice[view.practice].hint : stage.help}</p>
         <ChallengeMapFocus view={view} focusedDistrict={focusedDistrict} onFocusDistrict={onFocusDistrict} />
         <AirspaceNotice view={view} airspaceFocused={airspaceFocused} onFocusAirspace={onFocusAirspace} />
         {view.id === 'rain-shift' ? <div class="challenge-help" data-part="challenge-rain-notice">{RAIN_EFFECT}</div> : null}
@@ -504,7 +527,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
         <div class="challenge-goals">
           <ChallengeGoals view={view} />
         </div>
-        {view.stretchTarget === null ? null : stretchLineShared(view)
+        {view.practice || view.stretchTarget === null ? null : stretchLineShared(view)
           ? <div class="challenge-help">{fmt(TEXT.stretchGoal, { target: view.stretchTarget })}</div>
           : <div class="challenge-help" data-part="challenge-stretch-each">{stretchEachText(view)}</div>}
         <EastTrainsPlanChoices view={view} onChange={onEastPlan} />
@@ -545,7 +568,7 @@ function ChallengePrep({ view, onPlan, onBuildPad, onOpenDispatcher, onOpenUpgra
         ) : null}
         <OrderSetSetup view={view} onSwitchOrders={onSwitchOrders} onOriginalOrders={onOriginalOrders} onCopyCode={onCopyCode} />
         <div class="challenge-actions">
-          <button type="button" class="business-action challenge-primary" data-part="challenge-start" onClick={onStart}>{TEXT.start}</button>
+          <button type="button" class="business-action challenge-primary" data-part="challenge-start" onClick={onStart}>{view.practice ? TEXT.practice.start : TEXT.start}</button>
           <button type="button" class="business-action" data-part="challenge-return" onClick={onReturn}>{TEXT.return}</button>
         </div>
       </Sheet>
@@ -557,6 +580,7 @@ function ChallengeRunning({ view, onPrioritizeMealBatch, airspaceFocused, onFocu
   return (
     <div class="corner challenge-corner">
       <Sheet kind="strip" seed={71} class="block paper challenge-paper challenge-running" part="challenge-running">
+        {view.practice && <strong data-part="practice-running">{practiceTitle(view)}</strong>}
         <DispatchCard view={view} />
         <EastTrainsPlanLines view={view} />
         <PlazaGroundPlanLines view={view} />
@@ -610,7 +634,7 @@ function ChallengeRetryHint({ view, goal, index }: { readonly view: ChallengePan
 
 function ChallengeResult({ view, onNext, onRetry, onReturn, onCopyCode }: ChallengePanelProps) {
   // 换过订单的一班不计入通关，没有「下一关」，纸条上也不写首次通过和全部通过
-  const original = (view.orders?.number ?? 0) === 0;
+  const original = !view.practice && (view.orders?.number ?? 0) === 0;
   const canAdvance = original && view.passed === true && onNext !== undefined;
   const mealChoice = view.mealBatches?.find((batch) => batch.prioritized);
   const listed = listedLine(view.listed);
@@ -618,9 +642,11 @@ function ChallengeResult({ view, onNext, onRetry, onReturn, onCopyCode }: Challe
     <div class="corner mc challenge-result-corner">
       <Sheet kind="slip" seed={72} depth={5} class="block slip challenge-paper challenge-result" part="challenge-result"
         attrs={{ role: 'region', 'aria-labelledby': 'challenge-title' }}>
-        <h2 class="challenge-title" id="challenge-title">{TEXT.stages[view.id].title}</h2>
-        <div class="challenge-status" data-part="challenge-result-status">{view.passed === true ? TEXT.passed : TEXT.missed}</div>
-        {view.stretch === true ? <div class="challenge-status" data-part="challenge-advanced">{TEXT.advanced}</div> : null}
+        <h2 class="challenge-title" id="challenge-title">{practiceTitle(view)}</h2>
+        <div class="challenge-status" data-part="challenge-result-status">{view.passed === true ? (view.practice ? TEXT.practice.passed : TEXT.passed)
+          : (view.practice ? TEXT.practice.missed : TEXT.missed)}</div>
+        {view.practice && <div class="challenge-help" data-part="practice-note">{TEXT.practice.notice}</div>}
+        {!view.practice && view.stretch === true ? <div class="challenge-status" data-part="challenge-advanced">{TEXT.advanced}</div> : null}
         {original && view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
         {original && view.passed === true && onNext === undefined && !SIDE_STAGES.includes(view.id)
           ? <div class="challenge-status" data-part="challenge-cleared">{TEXT.allCleared}</div> : null}

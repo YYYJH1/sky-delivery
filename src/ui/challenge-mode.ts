@@ -12,6 +12,8 @@ import { isRuleId } from './board.ts';
 import type { BoardOffer } from './board.ts';
 import { originalCareerCompleted } from './boot.ts';
 import { LUNCH_PRACTICE } from './lunch-practice.ts';
+export { shiftPractices } from '../app/index.ts';
+export type { ShiftPractice } from '../app/index.ts';
 import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from './cities.ts';
 import { plazaGroundHotspots, plazaGroundMapGround } from './challenge-plaza-ground.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
@@ -397,7 +399,7 @@ export function stretchEachText(view: { readonly stretchTarget: number | null; r
  * passedOn 是今天的日期（玩家本机，2026-12-05 这样）：这一版第一次写成绩时记进去，成绩刷新时保留原来的日期，原来没有日期就仍然没有。
  */
 export async function saveChallengeRecord(store: KeyValueStore, view: ShiftView, namespace?: string, passedOn?: string): Promise<void> {
-  if (!view.passed) return;
+  if (view.practice || !view.passed) return;
   const first = view.goals[0]?.result;
   const second = view.goals[1]?.result;
   if (first == null || second == null) return;
@@ -548,7 +550,7 @@ export function orderSetScore(view: ShiftView): Pick<OrderSetRecord, 'onTime' | 
  * 订单编号 0 是关卡原来的订单，不在这里记。
  */
 export async function saveOrderSetRecord(store: KeyValueStore, view: ShiftView, orders: number, namespace?: string): Promise<readonly OrderSetRecord[]> {
-  if (!isOrderNumber(orders) || orders === 0) return [];
+  if (view.practice || !isOrderNumber(orders) || orders === 0) return [];
   const { version } = RECORDED.find(({ id }) => id === view.id)!;
   const key = orderSetKey(view.id, version, namespace);
   const list = await readOrderSetList(store, key);

@@ -1,7 +1,8 @@
 // 地图人物的状态一行、点人物打开的纸条，以及东站两班车结束后的反馈句。
 // 三个人物：林晓（值班站务员）、何晴（团餐打包员）、孟川（东站接驳员）。人物站在哪里由 render/scene.ts 定，这里只管他们说什么、点了开哪一张纸条。
 // 全是纯函数，只读游戏状态，不碰 DOM，不读系统时钟，输出只由状态和参数决定，测试可以直接调用。
-import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
+import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR,
   activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, districtActivityWaves, isLandingPad,
@@ -29,6 +30,7 @@ export function staffOverview(focusedDistrict: number | null, canFocusDistricts:
 /** 林晓今天的一件事：在哪座站留机，什么时候留，现在在岗几架，点他时开哪一张纸条。 */
 interface CrewEvent {
   readonly paper: StaffPaper;
+  readonly supportDistrict?: number;
   readonly station: number;
   /** 留机的时间段，绝对步，含两端。 */
   readonly windows: readonly { readonly start: number; readonly end: number }[];
@@ -91,7 +93,7 @@ function weekSupportEvent(state: SimState, day: number): CrewEvent | null {
   const plan = operatingWeekSupportPlan(state, day);
   if (plan === null || state.stations[plan.station]?.removed !== false) return null;
   const span = peakWindow(plan.day, plan.peak);
-  return { paper: { kind: 'week' }, station: plan.station, windows: [{ start: span.start, end: span.end - 1 }], onDuty: activeWeekSupport(state)?.drones.length ?? 0, settled: false };
+  return { paper: { kind: 'week' }, supportDistrict: plan.district, station: plan.station, windows: [{ start: span.start, end: span.end - 1 }], onDuty: activeWeekSupport(state)?.drones.length ?? 0, settled: false };
 }
 
 /** 站点现有的叫法：「二号站」，起降点是「二号起降点」。 */
@@ -133,9 +135,18 @@ export function stationAttendantLine(state: SimState): string | null {
   if (stationAttendantStation(state) === null) return null;
   const now = attendantNow(state);
   if (now === null) return null;
-  if (now.phase === 'working') return fmt(TEXT.attendantWorking, { station: stationName(state, now.event.station), count: now.event.onDuty });
-  if (now.phase === 'waiting') return fmt(TEXT.attendantWaiting, { time: clockText(now.start), station: stationName(state, now.event.station) });
-  return TEXT.attendantDone;
+  if (now.phase === 'done') return TEXT.attendantDone;
+  const station = stationName(state, now.event.station);
+  const support = now.event.supportDistrict;
+  if (support !== undefined) {
+    const district = districtName(support as DistrictIndex);
+    return now.phase === 'working'
+      ? fmt(TEXT.supportWorking, { station, district, count: now.event.onDuty })
+      : fmt(TEXT.supportWaiting, { time: clockText(now.start), station, district });
+  }
+  return now.phase === 'working'
+    ? fmt(TEXT.attendantWorking, { station, count: now.event.onDuty })
+    : fmt(TEXT.attendantWaiting, { time: clockText(now.start), station });
 }
 
 // ---- 何晴 ----
@@ -248,6 +259,15 @@ export function mealPackerLine(state: SimState): string | null {
   const [first, second] = plan.batches;
   if (first === undefined) return null;
   if (second === undefined) return fmt(TEXT.packerOne, { time: clockText(first.tick), count: first.count });
+  // 只看今天这家店实际发出的团餐，暂停在出餐时刻、还没发单时仍然显示计划。
+  if (plan.orderIds.length >= first.count && mealPackerPost(state)?.source === 'meal') {
+    const orders = plan.orderIds.map(id => orderById(state, id));
+    if (orders.every(order => order !== undefined)) {
+      const picked = orders.filter(order => order.tPick >= 0).length;
+      if (orders.length === first.count) return fmt(TEXT.packerFirst, { picked, count: first.count, time: clockText(second.tick) });
+      if (orders.length === plan.expected) return fmt(TEXT.packerBoth, { picked, count: plan.expected });
+    }
+  }
   return fmt(TEXT.packerSplit, { firstTime: clockText(first.tick), firstCount: first.count, secondTime: clockText(second.tick), secondCount: second.count });
 }
 
@@ -303,7 +323,7 @@ export function eastTrainFeedback(state: SimState): string | null {
 
 /**
  * 孟川的状态一行：列车日里，第一班车之前写两班车的时刻和每班的单数，两班之间写第二班车几点到站，
- * 两班都结算之后写反馈句。第二班车到站之后、结算之前没有话。今天没有列车接驳时为 null。
+ * 两班都结算之后写反馈句。第二班车发单后写这一班送达了几单。今天没有列车接驳时为 null。
  */
 export function eastContactLine(state: SimState): string | null {
   const today = eastTrainActivity(state);
@@ -314,7 +334,11 @@ export function eastContactLine(state: SimState): string | null {
   const tick = state.step % DAY_STEPS;
   if (tick < first.tick) return fmt(TEXT.contactTimetable, { firstTime: clockText(first.tick), secondTime: clockText(second.tick), count: first.count });
   if (tick < second.tick) return fmt(TEXT.contactNext, { time: clockText(second.tick) });
-  return null;
+  const ids = today.activity?.orderIds.slice(first.count, first.count + second.count);
+  if (ids?.length !== second.count) return null;
+  const orders = ids.map(id => orderById(state, id));
+  if (!orders.every(order => order !== undefined)) return null;
+  return fmt(TEXT.contactArrived, { delivered: orders.filter(order => order.tDeliver >= 0).length, count: second.count });
 }
 
 // ---- 点人物 ----

@@ -13,7 +13,9 @@ import type { ChallengeArrival } from './challenge-traffic.ts';
 import { ORIGINAL_ORDERS, challengeTraffic } from './challenge-orders.ts';
 import { EAST_TRAINS_LAYOUT, EAST_TRAINS_SHOP, EAST_TRAINS_STATIONS, createEastTrainsSupport, prepareEastTrainsState } from './east-trains.ts';
 import type { EastTrainsPlan, EastTrainsSupport } from './east-trains.ts';
-import { TWIN_FERRIES_LAYOUT, prepareTwinFerriesState, twinFerriesAllows, twinFerriesView } from './twin-ferries.ts';
+import { practiceTraffic, shiftPractices } from './shift-practice.ts';
+import type { ShiftPractice } from './shift-practice.ts';
+import { TWIN_FERRIES_LAYOUT, TWIN_FERRIES_SHOPS, prepareTwinFerriesState, twinFerriesAllows, twinFerriesView } from './twin-ferries.ts';
 import type { TwinFerriesView } from './twin-ferries.ts';
 import { PLAZA_GROUND_TRAFFIC, VALLEY_NIGHT_TRAFFIC } from './challenge-traffic.ts';
 import { PLAZA_GROUND_LAYOUT, createPlazaGroundSupport, plazaGroundGroup, preparePlazaGroundState } from './plaza-ground.ts';
@@ -332,6 +334,7 @@ export interface ChallengeView<Definition extends SessionDefinition = ChallengeD
   readonly spent: number;
   readonly earned: number;
   readonly goals: readonly ChallengeGoalView<Definition>[];
+  readonly practice?: ShiftPractice;
   readonly oldStreet: DoublePeakScore | null;
   readonly passed: boolean | null;
   readonly stretch: boolean | null;
@@ -349,6 +352,7 @@ export type DoublePeakView = ChallengeView<typeof DOUBLE_PEAK_CHALLENGE>;
 
 export interface Challenge<Definition extends SessionDefinition = ChallengeDefinition> {
   readonly definition: Definition;
+  setPractice(key: ShiftPractice | null): boolean;
   /** 订单编号。0 是关卡原来的固定订单，别的编号是换过的一套，见 challenge-orders.ts。 */
   readonly orders: number;
   readonly state: SimState;
@@ -659,7 +663,10 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
 } {
   const state = prepareState(definition);
   const campaign = state.campaign!;
-  const traffic = challengeTraffic(definition, TRAFFIC[definition.id], state, orders);
+  const original = challengeTraffic(definition, TRAFFIC[definition.id], state, orders);
+  let practice: ShiftPractice | null = null;
+  let traffic = original;
+  let goalsForShift: readonly Definition['goals'][number][] = definition.goals;
   const support: EastTrainsSupport | null = definition.id === 'east-trains' ? createEastTrainsSupport(state, EAST_TRAINS_SHOP) : null;
   const groundSupport: PlazaGroundSupport | null = definition.id === 'plaza-ground' ? createPlazaGroundSupport(state) : null;
   const valleySupport: ValleyNightSupport | null = definition.id === 'valley-night' ? createValleyNightSupport(state) : null;
@@ -749,7 +756,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
     if (definition.id === 'double-peak') arrive();
     for (const stage of DELIVERY_PHASES) stage.run(state);
     state.step += 1;
-    for (const goal of definition.goals) {
+    for (const goal of goalsForShift) {
       if (state.step !== goal.scoreStep) continue;
       const score = 'line' in goal
         ? scoreLine(state, goal.orderSpan, goal.cutoff, goal.line)
@@ -776,6 +783,22 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
   return {
     definition, orders, state,
     phase: () => phase,
+    setPractice(key) {
+      const choices = shiftPractices(definition.id);
+      if (phase !== 'setup' || orders !== ORIGINAL_ORDERS || choices.length === 0 || (key !== null && !choices.includes(key))) return false;
+      practice = key;
+      traffic = key === null ? original : practiceTraffic(state, key, original);
+      goalsForShift = definition.goals;
+      if (practice && definition.id === 'twin-ferries') {
+        // 两岸分开计时。后来的六单也在计分窗内，后续普通单不计分。
+        goalsForShift = definition.goals.map((goal, index) => {
+          const shop = index === 0 ? TWIN_FERRIES_SHOPS.west : TWIN_FERRIES_SHOPS.east;
+          const steps = traffic.slice(0, TWIN_FERRIES_BATCH_ORDERS).filter(t => t[1] === shop).map(t => definition.startStep + t[0]);
+          return { ...goal, orderSpan: { start: Math.min(...steps), end: Math.max(...steps) + 1 } };
+        });
+      }
+      return true;
+    },
     start() {
       if (phase !== 'setup') return;
       phase = 'running';
@@ -803,7 +826,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
       return true;
     },
     view() {
-      const goals = definition.goals.map((goal: Definition['goals'][number]) => {
+      const goals = goalsForShift.map((goal: Definition['goals'][number]) => {
         const scored = scores.get(goal.key);
         return { ...goal, result: scored?.result ?? null, missedCluster: scored?.missedCluster ?? null };
       });
@@ -831,6 +854,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
       const planned = phase !== 'setup' ? 0 : groundSupport !== null && groundSupport.plan().extraDrone ? groundSupport.extraDronePrice()
         : valleySupport !== null ? valleySupport.cost() : 0;
       return {
+        ...(practice ? { practice } : {}),
         id: definition.id, phase, budget: definition.budget, remainingBudget: definition.budget - campaign.spent - planned,
         stretchTarget, spent: campaign.spent + planned, earned: campaign.income[Math.floor(definition.startStep / DAY_STEPS)] ?? 0,
         goals, oldStreet, triggeredAt, mealBatches, airspace, listed,

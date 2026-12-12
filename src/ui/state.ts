@@ -174,7 +174,7 @@ export const challengePanel = signal<((ChallengeView | ChallengeView<FirstShiftD
   /** 广场地面配送和谷地夜市开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。 */
   readonly plazaReasons: PlazaGroundReasons | null;
   /** 这一班用的订单：编号、挑战码，以及开班纸条上能不能换一套。 */
-  readonly orders: ChallengeOrdersView;
+  readonly orders: ChallengeOrdersView | null;
 }) | null>(null);
 export const airspaceMap = signal<{
   readonly phase: 'upcoming' | 'active';
@@ -331,6 +331,7 @@ export interface Actions {
   openLunch(): void;
   openChallenge(id: ShiftId | typeof import('./lunch-practice.ts').LUNCH_PRACTICE, orders?: number): void;
   /** 开班纸条上换到编号表里的下一套订单，页面重新载入。 */
+  selectShiftPractice(key: import('./challenge-mode.ts').ShiftPractice | null): void;
   switchChallengeOrders(): void;
   /** 开班纸条上换回关卡原来的订单，页面重新载入。 */
   restoreChallengeOrders(): void;
@@ -483,6 +484,7 @@ export const actions: Actions = {
   closeStation: none,
   openLunch: none,
   openChallenge: none,
+  selectShiftPractice: none,
   switchChallengeOrders: none,
   restoreChallengeOrders: none,
   copyChallengeCode: none,

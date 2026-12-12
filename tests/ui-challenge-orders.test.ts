@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CHALLENGES, FIRST_SHIFT_CHALLENGE, WATER_MARKET_CHALLENGE, createChallenge, createFirstShiftChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
+import { CHALLENGES, FIRST_SHIFT_CHALLENGE, WATER_MARKET_CHALLENGE, createChallenge, createFirstShiftChallenge, createValleyNightChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
 import { CODE_ALPHABET, encodeChallengeCode, encodeChallengeFields } from '../src/app/challenge-code.ts';
 import { CHALLENGE_ORDER_NUMBERS } from '../src/app/challenge-order-numbers.ts';
 import { STR, fmt } from '../src/content/strings.zh.ts';
@@ -230,6 +230,20 @@ describe('换过订单的成绩单独记', () => {
     expect(list).toHaveLength(24);
     expect(list[0]!.orders).toBe(1030);
     expect(list.at(-1)!.orders).toBe(1007);
+  });
+
+  it('夜市收摊达标也不覆盖正式成绩和换单成绩', async () => {
+    const store = new MemoryStore();
+    const game = createValleyNightChallenge();
+    expect(game.valleyNight.setPlan({ extraVehicle: true, reach: 'transfer' })).toBe(true);
+    expect(game.setPractice('nightClose')).toBe(true);
+    game.start();
+    while (game.phase() === 'running') game.step();
+    const result = game.view();
+    expect(result.passed).toBe(true);
+    await saveChallengeRecord(store, result, namespace);
+    expect(await saveOrderSetRecord(store, result, 4821, namespace)).toEqual([]);
+    expect(store.snapshot()).toEqual({});
   });
 
   it('编号 0 是原来的订单，不在这里记', async () => {
@@ -513,8 +527,8 @@ describe('game.ts、地图册和样式的接法', () => {
     expect(game).toContain('await navigator.clipboard.writeText(text)');
   });
 
-  it('开班纸条的数据里带着编号、挑战码和能不能换', () => {
-    expect(game).toContain('orders: { number: orderNumber, code: orderCode, canSwitch: challengeRecords.peek()[view.id] !== undefined && nextOrderNumber(view.id, orderNumber) !== null }');
+  it('练习隐藏挑战码，正式班次带着编号、挑战码和能不能换', () => {
+    expect(game).toContain('orders: view.practice ? null : { number: orderNumber, code: orderCode, canSwitch: challengeRecords.peek()[view.id] !== undefined && nextOrderNumber(view.id, orderNumber) !== null }');
     expect(game).toContain('encodeChallengeCode(stage.id, orderNumber)');
     expect(components).toContain('onSwitchOrders={actions.switchChallengeOrders}');
     expect(components).toContain('onOriginalOrders={actions.restoreChallengeOrders}');

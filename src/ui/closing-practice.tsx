@@ -10,9 +10,10 @@ const FAIR = CLOSING.fair;
 
 function PlanMap({ map, roof }: { map: ReturnType<typeof practiceMap>; roof: ClosingRoof }) {
   return (
-    <svg role="img" aria-label={T.map} viewBox="100 1140 680 850" stroke="currentColor" stroke-width={7}>
+    <svg role="img" aria-label={T.map} viewBox="95 1140 745 870" stroke="currentColor" stroke-width={7}>
       {map.homes.map(home => (
         <g key={home.id}>
+          {home.market && <circle cx={home.x} cy={home.y} r={61} fill="none" />}
           <circle cx={home.x} cy={home.y} r={44} fill="none" />
           <text x={home.x} y={home.y + 24} text-anchor="middle" font-size={70} fill="currentColor" stroke="none">{home.label}</text>
         </g>
@@ -53,7 +54,7 @@ export function ClosingPractice({ onBack }: { onBack(): void }) {
       <div class="closing-choices">
         <PlanMap map={map} roof={roof} />
         <div>
-          <div class="business-actions">{(['near', 'far'] as const).map(g =>
+          <div class="business-actions">{(['near', 'far', 'east'] as const).map(g =>
             <button key={g} type="button" class="business-action" aria-pressed={group === g} data-part={'closing-' + g}
               onClick={() => { if (group !== g) { chooseGroup(g); setResults([]); } }}>{T[g]}</button>)}</div>
           <p>{fmt(T.period, { start: clockText(start), end: clockText(start + gap * (CLOSING.ordinaryTotal - 1)), tea: clockText(CLOSING.tea) })}</p>

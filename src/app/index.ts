@@ -3,6 +3,8 @@ export { AUTOSAVE_INTERVAL_STEPS, CHANGE_SAVE_DELAY_MS, autosaveReason, mileston
 export type { AutosaveInput, AutosaveReason, Milestones } from './autosave.ts';
 export { BACKGROUND_MAX_STEPS, BACKGROUND_TICK_MS, IDLE_POLL_MS, attachBrowser, browserEnv } from './browser.ts';
 export type { Attached, AttachOptions, BrowserEnv, DriverHooks } from './browser.ts';
+export { shiftPractices } from './shift-practice.ts';
+export type { ShiftPractice } from './shift-practice.ts';
 export { CHALLENGES, DOUBLE_PEAK_CHALLENGE, EAST_TRAINS_CHALLENGE, FIRST_SHIFT_CHALLENGE, MEAL_RUSH_CHALLENGE, MEAL_RUSH_SHOP_IDS, PLAZA_GROUND_CHALLENGE, PLAZA_RELAY_CHALLENGE, RAIN_SHIFT_CHALLENGE, TWIN_FERRIES_CHALLENGE, VALLEY_NIGHT_CHALLENGE, WATER_MARKET_CHALLENGE, challengeDeliveryHotspots, challengeStationRoofs, createChallenge, createDoublePeakChallenge, createEastTrainsChallenge, createFirstShiftChallenge, createPlazaGroundChallenge, createTwinFerriesChallenge, createValleyNightChallenge } from './challenge.ts';
 export type { Challenge, ChallengeAirspaceView, ChallengeDefinition, ChallengeOptions, ChallengeGoalKey, ChallengeGoalView, ChallengeId, ChallengeListedView, ChallengePhase, ChallengeSession, ChallengeView, DoublePeakView, EastTrainsChallenge, EastTrainsControls, EastTrainsDefinition, EastTrainsView, FirstShiftChallenge, FirstShiftDefinition, MealBatchNumber, MealBatchView, PlazaGroundChallenge, PlazaGroundControls, PlazaGroundDefinition, PlazaGroundView, TwinFerriesChallenge, TwinFerriesDefinition, ValleyNightChallenge, ValleyNightControls, ValleyNightDefinition, ValleyNightView } from './challenge.ts';
 export { CLOSING, closingMap, runClosing } from './south-closing.ts';

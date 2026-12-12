@@ -295,6 +295,8 @@ export interface PlayOptions {
   expanded?: boolean;
   /** 原城是否在开通前攒够起降点和机队的钱。两条路线开通后都先补本地机队。 */
   campusSetup?: boolean;
+  /** 复测用。够付开通费后保留这笔钱，等到指定的日内步再开大学城。 */
+  campusOpenTick?: number;
   /** 历史对照用。禁止所有业务订单，包括开局试单。 */
   business?: boolean;
   /** 开通日结二选一：每天日结出两张奖励卡，自动玩家不挑，午高峰开始时按第一张算。缺省不开通，与没有这项内容时逐步相同。 */
@@ -1067,10 +1069,18 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
 
   /** 清单上第一个可以买的东西：钱够就买，钱不够就等着攒。买了返回 true。 */
   let reserved = 0;
+  const openTick = options.campusOpenTick;
+  if (openTick !== undefined && (!Number.isInteger(openTick) || openTick < 0 || openTick >= DAY_STEPS ||
+      DAY_STEPS % decideEvery !== 0 || openTick % decideEvery !== 0)) throw new RangeError('campusOpenTick must be a daily decision step');
   const buyNext = (): boolean => {
     for (const command of shoppingList(state, spec, maintenance, managed, options.campusSetup, memory)) {
       const quote = quoteCommand(state, command);
       if (quote.ok) {
+        if (openTick !== undefined && command.type === 'openDistrict' && command.district === CAMPUS &&
+            isOriginalCity(state.config.city) && state.step % DAY_STEPS !== openTick) {
+          reserved = quote.price;
+          return false;
+        }
         const result = run(command);
         if (!result.ok) return false;
         recordPurchase(command, quote.price);

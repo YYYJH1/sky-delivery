@@ -9,6 +9,7 @@ import {
 } from '../core/index.ts';
 import type { Command, OperatingWeek, SimState } from '../core/index.ts';
 import { districtActivityName } from './district-activities.ts';
+import { wholeMoney } from './money.ts';
 import { clockText } from './schedule.ts';
 
 const TEXT = STR.operatingWeek;
@@ -70,6 +71,32 @@ function weekDayDetails(row: OperatingWeek['days'][number] | undefined, activity
   return lines;
 }
 
+// 周号只在上一周结算满七天后递增。玩家可以隔几天再开班，收入只对照日历上相隔七天的同一段。
+const WEEK_GOAL = 4;
+function weekReview(state: SimState, week: OperatingWeek) {
+  const count = week.days.length;
+  const finished = week.number - Number(count < OPERATING_WEEK_DAYS);
+  const milestone = fmt(finished >= WEEK_GOAL ? TEXT.milestoneMet : TEXT.milestone, { finished, goal: WEEK_GOAL });
+  const period = (start: number): string | null => {
+    if (count === 0 || start < 0) return null;
+    let income = 0;
+    let onTime = 0;
+    let resolved = 0;
+    for (let day = start; day < start + count; day++) {
+      const row = state.campaign?.days[day];
+      if (!row || row.day !== day) return null;
+      income += row.income;
+      onTime += row.onTime;
+      resolved += row.resolved;
+    }
+    const range = count === 1 ? fmt(TEXT.singleDay, { day: start + 1 }) : fmt(TEXT.dayRange, { first: start + 1, last: start + count });
+    return fmt(TEXT.period, { range, income: wholeMoney(income), score: resolved ? fmt(TEXT.score, { onTime, total: resolved }) : TEXT.empty });
+  };
+  const current = period(week.startDay);
+  const prior = period(week.startDay - OPERATING_WEEK_DAYS);
+  return { milestone, current, prior };
+}
+
 export function operatingWeekView(state: SimState) {
   if (!operatingWeekAvailable(state)) return null;
   const week = state.campaign?.operatingWeek;
@@ -120,6 +147,7 @@ export function operatingWeekView(state: SimState) {
   return {
     ...rules,
     week: {
+      review: weekReview(state, week),
       number: week.number, start: week.startDay, waiting: day < week.startDay, done, met, left, complete, roster,
       support: { editable, active, stationPlan, stationOptions, previousPlan },
       meal: { plan: mealPlan, signed: mealShop !== undefined, editable: mealDay !== null },

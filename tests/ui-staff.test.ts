@@ -154,9 +154,9 @@ describe('林晓的状态一行', () => {
     must(state, { type: 'setWeekSupport', ...focus, station: office, count: 1 });
     const span = peakWindow(day, focus.peak);
     at(state, day, 0);
-    expect(stationAttendantLine(state)).toBe(`${clockText(span.start)} 起在${stationLabel(office)}留机`);
+    expect(stationAttendantLine(state)).toBe(`${clockText(span.start)} ${stationLabel(office)}支援老街`);
     state.step = span.start;
-    expect(stationAttendantLine(state)).toBe(`${stationLabel(office)}专班${SPACE}1 架`);
+    expect(stationAttendantLine(state)).toBe(`${stationLabel(office)}支援老街${SPACE}1 架`);
     state.step = span.end;
     expect(stationAttendantLine(state)).toBe('已收班');
   });
@@ -181,10 +181,10 @@ describe('林晓的状态一行', () => {
     const campus = { kind: 'activity', district: DISTRICT_CAMPUS } as const;
 
     at(state, day, 0);
-    expect(stationAttendantLine(state)).toBe(`${clockText(span.start)} 起在${stationLabel(office)}留机`);
+    expect(stationAttendantLine(state)).toBe(`${clockText(span.start)} ${stationLabel(office)}支援老街`);
     expect(staffPaper('stationAttendant', state)).toEqual(week);
     state.step = span.start;
-    expect(stationAttendantLine(state)).toBe(`${stationLabel(office)}专班${SPACE}1 架`);
+    expect(stationAttendantLine(state)).toBe(`${stationLabel(office)}支援老街${SPACE}1 架`);
     expect(stationAttendantStation(state)).toBe(office);
     expect(staffPaper('stationAttendant', state)).toEqual(week);
     // 午高峰的支援结束，社团接力的专班还没开始：写下一段，点他开活动纸条
@@ -257,6 +257,9 @@ describe('何晴的状态一行', () => {
     const { state, day } = mealDay(true);
     at(state, day, 500);
     businessArrivals(state);
+    expect(mealPackerLine(state)).toBe(`首批已取 0/3 份${SPACE}二批 11:20`);
+    batchOrders(state)[0]!.tPick = state.step;
+    expect(mealPackerLine(state)).toBe(`首批已取 1/3 份${SPACE}二批 11:20`);
     at(state, day, OPERATING_WEEK_MEAL_SECOND_TICK);
     businessArrivals(state);
     const orders = batchOrders(state);
@@ -266,7 +269,7 @@ describe('何晴的状态一行', () => {
     expect([firstBatch.length, secondBatch.length]).toEqual([3, 3]);
     firstBatch.forEach(deliverOnTime);
     secondBatch.slice(0, 2).forEach(deliverOnTime);
-    expect(mealPackerLine(state)).toBe(`11:10 出 3 份${SPACE}11:20 出 3 份`);
+    expect(mealPackerLine(state)).toBe(`两批已出${SPACE}已取 1/6 份`);
     deliverLate(secondBatch[2]!);
     expect(mealPackerLine(state)).toBe(`首批准时 3/3${SPACE}二批准时 2/3`);
     expect(mealPackerScore(state)).toEqual({ batches: [{ onTime: 3, total: 3 }, { onTime: 2, total: 3 }], all: { onTime: 5, total: 6 } });
@@ -422,6 +425,16 @@ describe('孟川的状态一行和反馈句', () => {
     at(state, day, EAST_RULE.splitTick);
     expect(eastContactLine(state)).toBeNull();
     expect(staffLines(state).eastContact).toBeUndefined();
+  });
+
+  it('第二班实际下单才显示进度，只数第二班送达的单', () => {
+    const { state, day } = trainDay();
+    dispatchBoth(state, day);
+    const orders = trainOrders(state);
+    deliverOnTime(orders[0]!);
+    expect(eastContactLine(state)).toBe(`第二班已到${SPACE}送达 0/4 单`);
+    deliverOnTime(orders[4]!);
+    expect(eastContactLine(state)).toBe(`第二班已到${SPACE}送达 1/4 单`);
   });
 
   it('两班车都准时：写八单全部准时送达，纸条最上面是同一句，当天结束后收起', () => {

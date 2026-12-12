@@ -1197,7 +1197,7 @@ export function Hud() {
         focusedDistrict={mapFocus.value} onFocusDistrict={mapFailed.value ? undefined : actions.focusChallengeDistrict}
         airspaceFocused={mapFocus.value !== null} onFocusAirspace={mapFailed.value ? undefined : actions.focusAirspace}
         onOpenOfficeStation={challenge.id === 'plaza-relay' ? actions.clickOfficeStation : undefined}
-        onSwitchOrders={actions.switchChallengeOrders} onOriginalOrders={actions.restoreChallengeOrders} onCopyCode={actions.copyChallengeCode}
+        onPractice={actions.selectShiftPractice} onSwitchOrders={actions.switchChallengeOrders} onOriginalOrders={actions.restoreChallengeOrders} onCopyCode={actions.copyChallengeCode}
         onNext={challenge.id === 'first-shift' || challenge.id === 'twin-ferries' || challenge.id === 'plaza-ground' || challenge.id === 'valley-night' || challenge.id === challengeIds.at(-1) ? undefined : actions.nextChallenge} />}
       <OrderTooltip />
       <Toast />

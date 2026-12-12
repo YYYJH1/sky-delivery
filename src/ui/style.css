@@ -286,6 +286,12 @@ body {
   line-height: 1.45;
 }
 
+.challenge-paper [data-part="shift-practice"] .challenge-actions {
+  gap: 4px 6px;
+  margin: 5px 0;
+  font-size: 16px;
+}
+
 .challenge-title {
   margin: 0 0 4px;
   font-size: 24px;
@@ -1398,6 +1404,7 @@ button.link {
 
 .closing-choices svg { width: 100%; }
 .closing-choices .business-actions { margin: 5px 0; align-items: center; }
+.challenge-paper [data-part="shift-practice"] .business-action[aria-pressed="true"],
 .closing-choices .business-action[aria-pressed="true"] {
   background-color: var(--ink);
   color: var(--paper);

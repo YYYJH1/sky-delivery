@@ -164,7 +164,8 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
       <div class="week-scroll">
         {week === null ? <p>{TEXT.intro}</p> : (
           <p class="week-progress"><strong>{fmt(TEXT.range, { week: week.number, first: week.start + 1, last: week.start + view.days })}</strong>
-            <span>{week.waiting ? TEXT.waiting : fmt(TEXT.progress, { done: week.done, days: view.days, met: week.met })}</span></p>
+            <span>{week.waiting ? TEXT.waiting : fmt(TEXT.progress, { done: week.done, days: view.days, met: week.met })}</span>
+            <span data-part="week-milestone">{week.review.milestone}</span></p>
         )}
         <p>{view.goals} {view.samples}</p>
         {week?.complete ? <p class="week-result" data-part="week-result">{week.left === 0
@@ -174,6 +175,11 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
           onClick={() => actions.runOperatingWeek({ type: 'startOperatingWeek' })}>{view.startToday ? (week === null ? TEXT.startFirst : TEXT.start) : TEXT.queue}</button> : null}
         {week === null ? null : <>
           {week.complete ? null : <Crew week={week} />}
+          {week.done > 0 && <section class="week-section" data-part="week-review">
+            <h3>{TEXT.review}</h3>
+            <p data-part="week-current">{week.review.current ?? TEXT.noHistory}</p>
+            <p data-part="week-prior">{week.review.prior ?? TEXT.noPrior}</p>
+          </section>}
           <WeekActivities activities={week.activities} />
           <WeekRoster key={week.number} week={week} />
         </>}

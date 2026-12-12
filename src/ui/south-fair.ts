@@ -52,7 +52,7 @@ export function practiceMap(group: ClosingGroup) {
   const map = closingMap(group);
   return {
     stalls: map.stalls.map(({ x, y }) => ({ x, y })),
-    homes: map.homes.map(({ id, label, x, y }) => ({ id, label, x, y })),
+    homes: map.homes.map(({ id, label, x, y, market }) => ({ id, label, x, y, market })),
   };
 }
 
