@@ -69,9 +69,9 @@ interface RouteTable {
   lastDrop: number;
   /** 从最后一个送达点直接回站的距离，用到时才算，没算时为 NaN */
   back: number;
-  /** 从最后一个送达点回站的距离，有中转站时取直接回站和补完电能飞到站的最近的中转站里较近的，用到时才算，没算时为 NaN。只有路线可以借中转站时才用（far） */
+  /** 从最后一个送达点回站的距离，有充电站时取直接回站和补完电能飞到站的最近的充电站里较近的，用到时才算，没算时为 NaN。只有路线可以借充电站时才用（far） */
   backVia: number;
-  /** 原路线可以借中转站：飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单。没有中转站时为假 */
+  /** 原路线可以借充电站：飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单。没有充电站时为假 */
   far: boolean;
   tab: number[];
 }
@@ -90,7 +90,7 @@ export interface DraftDrone {
 
 /**
  * 给每架飞机做一份试算。飞机停在停机位上时，出发站就是它所在的站。
- * 回站路上接单的飞机（空中接单）这一趟从它预约的站算起。
+ * 回站路上接单的飞机（返程接单）这一趟从它预约的站算起。
  */
 export function makeDrafts(state: SimState): DraftDrone[] {
   return state.drones.map((d) => ({
@@ -145,7 +145,7 @@ function routeStart(state: SimState, d: Drone, route: readonly RouteStop[], now:
 }
 
 /**
- * 订单交给这架没有任务的飞机时的预计送达时刻：停在停机位上的要先起飞，回站路上接单的（空中接单）从现在的位置直接飞往店。
+ * 订单交给这架没有任务的飞机时的预计送达时刻：停在停机位上的要先起飞，回站路上接单的（返程接单）从现在的位置直接飞往店。
  * 飞行、取餐和送达都用实际飞行一样的每步距离和动作步数。
  */
 export function predictIdle(state: SimState, d: Drone, order: Order, now: number, timed?: TimedContext): number {
@@ -331,7 +331,7 @@ function scanRestrictedDraft(ctx: TimedContext, index: number, drone: Drone, tab
   const units = Math.min(order.portion, capacity);
   const reserve = droneReserve(ctx.state, drone);
   const battery = drone.battery;
-  // 有中转站时，加上这张订单的路线可以借中转站：原路线可以借，或者这张订单满电也直接回不了站
+  // 有充电站时，加上这张订单的路线可以借充电站：原路线可以借，或者这张订单满电也直接回不了站
   const far = ctx.transfers && (table.far || tripNeedsTransfer(ctx.state, drone, shop, home, order.dMB));
   const pick = walkPick;
   const middle = walkMiddle;
@@ -364,7 +364,7 @@ function scanRestrictedDraft(ctx: TimedContext, index: number, drone: Drone, tab
           const back = feasible ? returnLeg(ctx, drone, tail.at, tail.time, backLeg) : null;
           let enough = false;
           if (back !== null) {
-            // 回站的一段与 predictRestrictedRoute 相同：路线可以借中转站，并且送完剩下的电不够直接飞回站时，先飞到中转站补电再回站，需要的电量只算到中转站
+            // 回站的一段与 predictRestrictedRoute 相同：路线可以借充电站，并且送完剩下的电不够直接飞回站时，先飞到充电站充电再回站，需要的电量只算到充电站
             let toBack = backLeg.distance;
             if (far) {
               const option = returnOption(ctx.state, drone, tail.at, back, battery - tail.energy - HOVER_MARGIN, tail.time);
@@ -454,8 +454,8 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
   const iEnd = table.overloadAt < L ? table.overloadAt : L;
   let backNew = Number.NaN; // 新订单的送达点直接回站的距离，用到时才算
   const transfers = hasTransfers(state);
-  let newFar = -1; // 路线（加上新订单）可以借中转站吗：-1 还没算，0 不可以，1 可以
-  let viaNew = Number.NaN; // 新订单的送达点回站、取直接回站和经中转站里较近的，用到时才算
+  let newFar = -1; // 路线（加上新订单）可以借充电站吗：-1 还没算，0 不可以，1 可以
+  let viaNew = Number.NaN; // 新订单的送达点回站、取直接回站和经充电站里较近的，用到时才算
   for (let i = table.locked; i <= iEnd; i++) {
     // 取点之前的部分与原路线相同。机上份量再加上新订单的份量不能超过载量
     const loadBefore = tab[LOAD * S + i];
@@ -507,7 +507,7 @@ function scanDraft(state: SimState, index: number, d: Drone, table: RouteTable):
         }
         if (feasible) {
           // 电量：新路线的总距离，加上最后一个送达点回站的距离（回归属站，买了就近降落之后是最近的站）、悬停余量和保留电量。
-          // 直接回站不够电时，路线可以借中转站（原路线或新订单满电也直接回不了站）才再试经中转站：回站取补完电能飞到站的最近的中转站
+          // 直接回站不够电时，路线可以借充电站（原路线或新订单满电也直接回不了站）才再试经充电站：回站取补完电能飞到站的最近的充电站
           let back: number;
           if (table.lastDrop >= j) {
             if (Number.isNaN(table.back)) table.back = backDistance(state, d, tab[PX * S + table.lastDrop], tab[PY * S + table.lastDrop]);

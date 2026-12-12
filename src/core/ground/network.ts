@@ -41,7 +41,7 @@ export interface RoadNodeSpec {
 export interface RoadEdgeSpec {
   a: number;
   b: number;
-  /** 缺省为只有地面车能走。 */
+  /** 缺省为只有配送车能走。 */
   modes?: readonly RoadMode[];
 }
 
@@ -181,7 +181,7 @@ export interface RoadPath {
 }
 
 // 最短路的结果按路网对象缓存：路网创建之后不再改变，同一对节点同一种通行方式的最短路永远相同，
-// 地面车派单对每张订单、每辆车、每个插入位置都要问距离，不缓存时是派单耗时的大头。表按路网的内容算出，不进状态，读档和复制状态之后按新的路网对象重新建。
+// 配送车派单对每张订单、每辆车、每个插入位置都要问距离，不缓存时是派单耗时的大头。表按路网的内容算出，不进状态，读档和复制状态之后按新的路网对象重新建。
 const pathCaches = new WeakMap<RoadNetwork, Map<number, RoadPath | null>>();
 
 /** 最短路的算法本身（Dijkstra）。 */

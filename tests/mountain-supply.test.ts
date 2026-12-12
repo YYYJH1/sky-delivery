@@ -70,7 +70,7 @@ describe('山城的店：东坡和谷地补了自己的店', () => {
     expect(shopsOf('mountain')).toBe(MOUNTAIN_SHOPS);
   });
 
-  it('补的店不动原来的点位：前三个片区的楼、屋顶、中转站候选和环路节点的坐标没有变，原来的 28 家店的位置还在', () => {
+  it('补的店不动原来的点位：前三个片区的楼、屋顶、充电站候选和环路节点的坐标没有变，原来的 28 家店的位置还在', () => {
     // 补店之前的内容表里前三个片区的店坐标，补店之后这些点仍然在，只是编号和名次重排
     const kept: readonly (readonly [number, number])[] = [
       [310.15, 650.72], [491.81, 878.61], [359.97, 1026.84], [1348.66, 972.66], [999.43, 796.51], [1612.49, 1061.04], [2069.31, 1174.35], [2359.06, 666.27],
@@ -164,7 +164,7 @@ describe('山城的价格表', () => {
     expect(stationPrice(2, roof, 'mountain')).toBe(Math.round(MOUNTAIN_PRICES.stationBase[1]! * MOUNTAIN_MAP.roofs[roof]!.priceCoef));
   });
 
-  it('各项价格都是正整数，价格表的几项关系：中转站、地面站、车都比货运机便宜，货运机比同站的普通无人机贵', () => {
+  it('各项价格都是正整数，价格表的几项关系：充电站、车库、车都比货运无人机便宜，货运无人机比同站的普通无人机贵', () => {
     const integers = [
       MOUNTAIN_PRICES.droneBase, MOUNTAIN_PRICES.bayBase, ...MOUNTAIN_PRICES.stationBase, MOUNTAIN_PRICES.doubleBoxPrice, MOUNTAIN_PRICES.nearestLandingPrice,
       MOUNTAIN_PRICES.mechanicPrice, ...MOUNTAIN_PRICES.speedPrices, ...MOUNTAIN_PRICES.handlingPrices, MOUNTAIN_PRICES.batteryPrice,
@@ -183,7 +183,7 @@ describe('山城的价格表', () => {
     }
   });
 
-  it('山城的价格表真的用在命令上：建站、添飞机、加停机位、买货运机、就近降落、双层货箱、起降口的价格与价格表一致', () => {
+  it('山城的价格表真的用在命令上：建站、添飞机、加停机位、买货运无人机、就近降落、双层货箱、起降口的价格与价格表一致', () => {
     const state = createState({ mode: 'campaign', seed: 3, city: 'mountain' });
     const campaign = campaignOf(state);
     for (const key of ['priceTags', 'doubleBox'] as const) campaign.unlocks[key] = 0;

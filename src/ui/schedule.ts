@@ -123,9 +123,9 @@ export function centeredNameSpan(center: number, text: string): NameSpan {
 /**
  * 限飞段名的左端（从左往右写）。限飞时段常落在晚高峰里，正对着时段写会压住「晚高峰」，所以先取正对着时段的位置，
  * 离别的段名不到 BAND_NAME_GAP 时，试挪到它的右边或左边，几个位置里取中心离时段中心最近、不压任何一个段名、也不超出纸条的一个。
- * 都放不下时写在最右边。center 是时段的中心，taken 是已经占着的段名，width 是纸条的宽。
+ * 都放不下时为 null。center 是时段的中心，taken 是已经占着的段名，width 是纸条的宽。
  */
-export function airspaceNameLeft(center: number, text: string, taken: readonly NameSpan[], width: number): number {
+export function airspaceNameLeft(center: number, text: string, taken: readonly NameSpan[], width: number): number | null {
   const size = nameWidth(text);
   const last = Math.max(0, width - size);
   const clear = (left: number): boolean => taken.every((other) => left + size + BAND_NAME_GAP <= other.from || left >= other.to + BAND_NAME_GAP);
@@ -133,7 +133,30 @@ export function airspaceNameLeft(center: number, text: string, taken: readonly N
   const candidates = [wanted, ...taken.flatMap((other) => [other.to + BAND_NAME_GAP, other.from - BAND_NAME_GAP - size])]
     .filter((left) => left >= 0 && left <= last && clear(left))
     .sort((a, b) => Math.abs(a + size / 2 - center) - Math.abs(b + size / 2 - center) || a - b);
-  return candidates[0] ?? last;
+  return candidates[0] ?? null;
+}
+
+/** 限飞段名在顶行里要画的样子：写的字和左端的位置。 */
+export interface AirspaceNamePlace {
+  readonly text: string;
+  readonly left: number;
+}
+
+/**
+ * 限飞段名要画的字和位置。先放全名。顶行放不下全名时改放短名。短名也放不下时返回 null 表示不画段名。
+ * 限飞的色块照画。段名没画时，玩家仍能从纸条左侧时钟下面那一行读到限飞的时段。
+ */
+export function airspaceNamePlace(
+  center: number,
+  names: { readonly full: string; readonly short: string },
+  taken: readonly NameSpan[],
+  width: number,
+): AirspaceNamePlace | null {
+  for (const text of [names.full, names.short]) {
+    const left = airspaceNameLeft(center, text, taken, width);
+    if (left !== null) return { text, left };
+  }
+  return null;
 }
 
 // ---- 运力占用带：时间轴下面的一条细带，24 格，涂的深浅是前一天这一段里占用的无人机的比例 ----

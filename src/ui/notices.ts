@@ -1,6 +1,6 @@
 // 游戏里新出现的小结、日结和结局：界面记下已经见过的数量，每次推进之后比一下，多出来的就是新的。
 // 读档的时候把已有的算作见过，不会一打开页面就把旧的小结和日结再弹一遍。
-// 站长手册里新达成的目标和因此解锁的装饰同样处理，见文件末尾。
+// 成就里新达成的目标和因此解锁的装饰同样处理，见文件末尾。
 // 纯函数，不碰 DOM 和状态。
 import { HANDBOOK_GOAL_IDS, HANDBOOK_V1, handbookDecorationsUnlocked, handbookDoneDay } from '../core/index.ts';
 import type { HandbookDecoration, HandbookGoalId, SimState } from '../core/index.ts';
@@ -31,18 +31,18 @@ export function freshSince(seen: Seen, state: SimState): Fresh {
   return { peaks: Math.max(0, now.peaks - seen.peaks), days: Math.max(0, now.days - seen.days), ending: now.ending && !seen.ending };
 }
 
-// ---- 站长手册 ----
+// ---- 成就 ----
 
-/** 界面已经见过的手册目标：已经达成的目标编号，按手册里的次序。 */
+/** 界面已经见过的成就目标：已经达成的目标编号，按成就里的次序。 */
 export type HandbookSeen = readonly HandbookGoalId[];
 
-/** 手册里新出现的：新达成的目标，和因此解锁的屋顶装饰，各按手册里的次序。 */
+/** 成就里新出现的：新达成的目标，和因此解锁的屋顶装饰，各按成就里的次序。 */
 export interface HandbookFresh {
   readonly goals: readonly HandbookGoalId[];
   readonly decorations: readonly HandbookDecoration[];
 }
 
-/** 现在手册里已经达成的目标，当作都见过。没有手册的状态是空的。 */
+/** 现在成就里已经达成的目标，当作都见过。没有成就的状态是空的。 */
 export function handbookSeenOf(state: SimState): HandbookSeen {
   return HANDBOOK_GOAL_IDS.filter((id) => handbookDoneDay(state, id) !== null);
 }

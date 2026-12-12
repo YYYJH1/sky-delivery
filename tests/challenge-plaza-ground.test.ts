@@ -161,10 +161,10 @@ describe('地面路网', () => {
     expect([...visited].sort((a, b) => a - b)).toEqual(nodes.map((_, i) => i));
   });
 
-  it('地面站在东北角，广场南侧的街边；广场内收货点在限飞区里的楼下，节点在限飞区外 0.7', () => {
+  it('车库在东北角，广场南侧的街边；广场内收货点在限飞区里的楼下，节点在限飞区外 0.7', () => {
     const station = nodes[PLAZA_GROUND_STATION_NODE]!;
     expect([station.x, station.y]).toEqual([2183.3, 537.2]);
-    // 地面站在广场的南侧：广场（限飞区里的写字楼广场）的下沿是这条北边横街
+    // 车库在广场的南侧：广场（限飞区里的写字楼广场）的下沿是这条北边横街
     expect(station.y).toBeGreaterThan(484);
     const drop = nodes[PLAZA_GROUND_DROP_NODE]!;
     expect([drop.x, drop.y]).toEqual([2160.7, 537.2]);
@@ -348,7 +348,7 @@ describe('两种派单方式在这一关的派单结果', () => {
     expect(diverged).toBe(true);
   });
 
-  it('限飞期间，选「限飞时车留给广场内订单」时车一张普通单也不接，车接的全是广场内的单；选「按预计送达派单」时车也接普通单', () => {
+  it('限飞期间，选「限飞时只接广场内订单」时车一张普通单也不接，车接的全是广场内的单；选「按预计送达派单」时车也接普通单', () => {
     const reserve = play({ mode: 'reserveDuringRestriction' });
     const eta = play({ mode: 'eta' });
     expect(carried(reserve, airspace.start, airspace.end)).toEqual([]);
@@ -409,7 +409,7 @@ const MATRIX: readonly (readonly [...Approach, string])[] = [
   [false, 'eta', true, '2/8/0/0|15/9/0/6|--'],
 ];
 
-const MODE_NAMES = { eta: '按预计送达派单', reserveDuringRestriction: '限飞时车留给广场内订单' } as const;
+const MODE_NAMES = { eta: '按预计送达派单', reserveDuringRestriction: '限飞时只接广场内订单' } as const;
 
 function name([vehicle, mode, extra]: Approach): string {
   return [vehicle ? MODE_NAMES[mode] : '不用车', extra ? '补一架' : '不补'].join('，');
@@ -474,7 +474,7 @@ describe('逐种做法的结果', () => {
     }
   });
 
-  it('两种派单方式都能通关，但长处不同：按预计送达派单时其余订单更好，限飞时车留给广场内订单时广场内订单更好', () => {
+  it('两种派单方式都能通关，但长处不同：按预计送达派单时其余订单更好，限飞时只接广场内订单时广场内订单更好', () => {
     const eta = played(ETA).view();
     const reserve = played(RESERVE).view();
     expect(eta.passed).toBe(true);
@@ -483,7 +483,7 @@ describe('逐种做法的结果', () => {
     expect(reserve.goals[0]!.result!.onTime).toBeGreaterThan(eta.goals[0]!.result!.onTime);
   });
 
-  it('补一架无人机加限飞时车留给广场内订单能拿到进阶，别的做法都不进阶', () => {
+  it('补一架无人机加限飞时只接广场内订单能拿到进阶，别的做法都不进阶', () => {
     const stretched = MATRIX.filter(([vehicle, mode, extra]) => played([vehicle, mode, extra]).view().stretch === true).map(([vehicle, mode, extra]) => name([vehicle, mode, extra]));
     expect(stretched).toEqual([name([true, 'reserveDuringRestriction', true])]);
   });

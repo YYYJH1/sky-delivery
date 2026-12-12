@@ -6,11 +6,12 @@ import type { ChallengeId, ChallengeView, FirstShiftDefinition, PlazaGroundDefin
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, ruleName } from '../content/strings.zh.ts';
 import type { SimState } from '../core/index.ts';
-import { CAREER_SLOTS, DEFAULT_NAMESPACE, readCareerProgress } from '../save/index.ts';
+import { CAREER_SLOTS, DEFAULT_NAMESPACE, readCareerEvidence } from '../save/index.ts';
 import type { CareerSlot, KeyValueStore } from '../save/index.ts';
 import { isRuleId } from './board.ts';
 import type { BoardOffer } from './board.ts';
 import { originalCareerCompleted } from './boot.ts';
+import { LUNCH_PRACTICE } from './lunch-practice.ts';
 import { careerFromSearch, careerUrl, cityFromSearch, cityUrl } from './cities.ts';
 import { plazaGroundHotspots, plazaGroundMapGround } from './challenge-plaza-ground.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
@@ -125,12 +126,14 @@ export function firstShiftCardLine(state: SimState): string | null {
  */
 export function challengeUrl(
   href: string,
-  id: ShiftId | null,
+  id: ShiftId | typeof LUNCH_PRACTICE | null,
   origin: CityId = cityFromSearch(new URL(href).search),
   slot: CareerSlot | undefined = careerFromSearch(new URL(href).search),
   orders = 0,
 ): URL {
   const url = slot === undefined ? cityUrl(href, origin) : careerUrl(href, origin, slot);
+  // 练习期间不累计离线收益。与手动读档共用一次性标记，进入经营后清除。
+  if (id === null && url.searchParams.get('challenge') === LUNCH_PRACTICE) url.searchParams.set('fromCheckpoint', '1');
   if (id !== null) url.searchParams.set('challenge', id);
   else url.searchParams.delete('challenge');
   if (id !== null && orders > 0) url.searchParams.set('orders', String(orders));
@@ -193,10 +196,10 @@ export function hasDayEnd(state: SimState): boolean {
   return (state.config.city ?? 'original') === 'original' && (state.campaign?.days.length ?? 0) > 0;
 }
 
-/** 原城的两个经营档里有没有已经日结过的。读存档预览，不改存档。 */
+/** 原城的两个经营档里有没有已经日结过的。读法见 readCareerEvidence。不改存档。 */
 async function anyOriginalDayEnd(store: KeyValueStore, namespace?: string): Promise<boolean> {
   for (const slot of CAREER_SLOTS) {
-    const archive = await readCareerProgress(store, 'original', slot, namespace).catch(() => null);
+    const archive = await readCareerEvidence(store, 'original', slot, namespace).catch(() => null);
     if (archive !== null && hasDayEnd(archive.state)) return true;
   }
   return false;
@@ -430,7 +433,7 @@ export function isFirstClear(records: ChallengeRecords, passed: boolean | null):
   return passed === true && !flagUnlocked(records);
 }
 
-// ---- 换一套订单 ----
+// ---- 更换订单组 ----
 
 /** 这一班用的订单：编号、挑战码，以及开班纸条上能不能换一套。 */
 export interface ChallengeOrdersView {
@@ -438,7 +441,7 @@ export interface ChallengeOrdersView {
   readonly number: number;
   /** 挑战码，写成 XXXX-XXXX。 */
   readonly code: string;
-  /** 这一关通关过，而且有可换的编号：开班纸条上才有「换一套订单」。 */
+  /** 这一关通关过，而且有可换的编号：开班纸条上才有「更换订单组」。 */
   readonly canSwitch: boolean;
 }
 

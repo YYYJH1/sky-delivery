@@ -2,7 +2,7 @@
 import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
 import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
 import type { CityId } from '../../content/cities_v1.ts';
-import { DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
+import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
 import { MOUNTAIN_DISTRICT_RATES, MOUNTAIN_OPENING_ORDERS } from '../../content/mountain_rules_v1.ts';
 import { OPENING_ORDERS_V1 } from '../../content/opening_v1.ts';
 import { activeBusinessEvent } from '../business-conditions.ts';
@@ -25,7 +25,7 @@ import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_OFFICE } from '../world.ts';
 import { weekendMultiplier } from './city-rules.ts';
 import { EAST_STATION_RATE } from './east-station.ts';
-import { currentOpeningMultiplier } from './opening.ts';
+import { campusLaunchDay, currentOpeningMultiplier } from './opening.ts';
 import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
 
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
@@ -57,6 +57,28 @@ export function districtLambda(district: number, tickOfDay: number, star: number
   return ((rate / 60) * curve * multiplier * opening) * DT;
 }
 
+/**
+ * 把写字楼的普通订单分成早、中、晚三批。曲线按一天循环平移，
+ * 星级相同时全天的期望订单量不变。第六、七天逐步把早晚两批移回原时段。
+ */
+export function staggerOfficeOrders(tick: number, star: number, opening: number, day: number): number {
+  const offset = CAMPUS_LAUNCH.officeShiftSeconds * STEPS_PER_SECOND;
+  const side = Math.min(1, (CAMPUS_LAUNCH.days - day + 1) / CAMPUS_LAUNCH.taperDays) / 3;
+  const rate = (t: number) => districtLambda(DISTRICT_OFFICE, t, star, opening);
+  return (1 - 2 * side) * rate(tick) + side *
+    (rate((tick + offset) % DAY_STEPS) + rate((tick + DAY_STEPS - offset) % DAY_STEPS));
+}
+
+/** 试营业期间写字楼多向附近的店订餐。只调整这次抽取，不改存档里的店铺权重，也不多抽随机数。 */
+function officeWeights(state: SimState, cumulative: readonly number[]): number[] {
+  let total = 0;
+  return cumulative.map((sum, i) => {
+    const weight = sum - (cumulative[i - 1] ?? 0);
+    total += weight * (state.world.merchants[i]!.district === DISTRICT_OFFICE ? CAMPUS_LAUNCH.officeLocalWeight : 1);
+    return total;
+  });
+}
+
 /** 五张开局订单都已出现，并且都有了结果（送达或退单）。 */
 function openingResolved(state: SimState, campaign: CampaignState): boolean {
   const { orders } = campaign.opening;
@@ -69,14 +91,15 @@ function openingResolved(state: SimState, campaign: CampaignState): boolean {
 }
 
 /** 在开通的片区里抽一张随机订单：楼在片区里等概率，店在全部已开张的店里按权重抽。 */
-function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null, rng: RngState): void {
+function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null, rng: RngState, localOffice: boolean): void {
   const uBuilding = nextFloat(rng);
   const uMerchant = nextFloat(rng);
   const prepSeconds = nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS);
   const uPortion = nextFloat(rng);
   const candidates = state.world.buildingsByDistrict[district] as number[];
   const building = candidates[Math.min(Math.floor(uBuilding * candidates.length), candidates.length - 1)] as number;
-  const cum = campaign.cumWeights[building] as number[];
+  const weights = campaign.cumWeights[building]!;
+  const cum = localOffice ? officeWeights(state, weights) : weights;
   const merchant = searchCumulative(cum, uMerchant * (cum[cum.length - 1] as number));
   const spec = {
     merchant,
@@ -123,13 +146,17 @@ export function campaignArrivals(state: SimState): void {
   const tickOfDay = step % DAY_STEPS;
   const event = activeBusinessEvent(state);
   const weather = event?.kind === 'rain' ? BUSINESS_EXPANSION_V1.rainOrders : 1;
+  const launch = campusLaunchDay(state);
   const focus = operatingWeekFocus(state, day);
   const boostedDistrict = focus !== null && peakAt(step) === peakId(focus.peak) ? focus.district : -1;
   campaign.districts.forEach((district, k) => {
     if (!district.open) return;
-    const demand = districtLambda(k, tickOfDay, district.star, currentOpeningMultiplier(state, k), config.city, day);
+    const scale = currentOpeningMultiplier(state, k);
+    const localOffice = launch !== null && k === DISTRICT_OFFICE;
+    const demand = localOffice ? staggerOfficeOrders(tickOfDay, district.star, scale, launch)
+      : districtLambda(k, tickOfDay, district.star, scale, config.city, day);
     const rng = k === DISTRICT_EAST_STATION ? (state.rng.eastStation ??= createEastStationRng(config.seed)) : state.rng.orders;
     const n = poisson(rng, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
-    for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event, rng);
+    for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event, rng, localOffice);
   });
 }

@@ -1,4 +1,4 @@
-// 自动玩家在山城：谷地建站、地面站和车、东坡退单多时补的办法、西坡的第二座站、货运机的停机位、站位按片区留。
+// 自动玩家在山城：谷地建站、车库和车、东坡退单多时补的办法、西坡的第二座站、货运无人机的停机位、站位按片区留。
 // 前半部分用手摆的局面逐条核对规则，后半部分是整局的冒烟测试。
 import { describe, expect, it } from 'vitest';
 import { MOUNTAIN_MAP, MOUNTAIN_VALLEY_ROADS } from '../src/content/mountain_v1.ts';
@@ -59,8 +59,8 @@ function decisionHead(state: SimState, memory = newMountainMemory()): Command | 
 }
 const roofOf = (district: number, k = 0): number => MOUNTAIN_MAP.roofs.flatMap((r, i) => (r.district === district ? [i] : []))[k]!;
 
-describe('自动玩家在山城：谷地建站是地面车的底座', () => {
-  it('谷地没有站时不建地面站。谷地有了第一座站之后先建地面站，路口取挂着的店和楼最多的那个', () => {
+describe('自动玩家在山城：谷地建站是配送车的底座', () => {
+  it('谷地没有站时不建车库。谷地有了第一座站之后先建车库，路口取挂着的店和楼最多的那个', () => {
     const state = mountainAt([5, 3, null, null]);
     expect(types(shoppingList(state, POLICIES.balanced))).not.toContain('buildGroundStation');
     build(state, roofOf(VALLEY));
@@ -73,7 +73,7 @@ describe('自动玩家在山城：谷地建站是地面车的底座', () => {
     expect((command as Extract<Command, { type: 'buildGroundStation' }>).node).toBe(best);
   });
 
-  it('地面站建成后买满两辆车，谷地的准时率不到 90% 才再建第二座地面站', () => {
+  it('车库建成后买满两辆车，谷地的准时率不到 90% 才再建第二座车库', () => {
     const state = mountainAt([5, 3, null, null]);
     build(state, roofOf(VALLEY));
     const first = shoppingList(state, POLICIES.balanced).find((c) => c.type === 'buildGroundStation') as Extract<Command, { type: 'buildGroundStation' }>;
@@ -97,7 +97,7 @@ describe('自动玩家在山城：谷地建站是地面车的底座', () => {
     expect(second.node).not.toBe(first.node);
   });
 
-  it('只扩建一座站和只买飞机的玩法不建谷地的站，也就没有地面站和车', () => {
+  it('只扩建一座站和只买飞机的玩法不建谷地的站，也就没有车库和车', () => {
     const state = mountainAt([5, 3, null, null]);
     for (const id of ['singleStation', 'dronesOnly'] as const) {
       const list = types(shoppingList(state, POLICIES[id]));
@@ -135,14 +135,14 @@ describe('自动玩家在山城：东坡退单多时补的办法', () => {
       if (fleetOf(state, station) >= state.stations[station]!.bays) expect(applyCommand(state, { type: 'buyBay', station }).ok).toBe(true);
       expect(applyCommand(state, { type: 'buyDrone', station }).ok).toBe(true);
     }
-    // 谷地的地面站和车也买了，免得挡在前面
+    // 谷地的车库和车也买了，免得挡在前面
     const ground = shoppingList(state, POLICIES.balanced).find((c) => c.type === 'buildGroundStation');
     if (ground !== undefined) applyCommand(state, ground);
     for (let i = 0; i < 2; i++) applyCommand(state, { type: 'buyVehicle', station: 0 });
     return { state, east };
   }
 
-  it('东坡的退单率低于 4% 不补。不低于 4% 才补，先是离东坡站最近的那处中转站', () => {
+  it('东坡的退单率低于 4% 不补。不低于 4% 才补，先是离东坡站最近的那处充电站', () => {
     const { state } = eastOpen();
     eastLine(state, 2);
     expect(types(shoppingList(state, POLICIES.balanced))).not.toContain('buildTransferStation');
@@ -157,13 +157,13 @@ describe('自动玩家在山城：东坡退单多时补的办法', () => {
     expect(transfer.spot).toBe(nearest);
   });
 
-  it('样本不到 10 张时不补，补过一样之后隔两个游戏日才补下一样，补的顺序是中转站、第二座中转站、就近降落、长续航电池', () => {
+  it('样本不到 10 张时不补，补过一样之后隔两个游戏日才补下一样，补的顺序是充电站、第二座充电站、就近降落、长续航电池', () => {
     const { state } = eastOpen();
     state.equipment.mechanicHired = true;
     eastLine(state, 20, 5);
     expect(types(shoppingList(state, POLICIES.balanced))).not.toContain('buildTransferStation');
     campaignOf(state).days.pop();
-    // 货运机另有一条按钱买的规则，不受间隔限制，这里先不让它出场，货运机的顺序见下一条
+    // 货运无人机另有一条按钱买的规则，不受间隔限制，这里先不让它出场，货运无人机的顺序见下一条
     const memory = newMountainMemory(['cargo']);
     const remedies = ['buildTransferStation', 'buyNearestLanding', 'buyCargoDrone', 'upgradeBattery'];
     const order: string[] = [];
@@ -192,7 +192,7 @@ describe('自动玩家在山城：东坡退单多时补的办法', () => {
     expect(order).toEqual(['buildTransferStation', 'buildTransferStation', 'buyNearestLanding', 'upgradeBattery']);
   });
 
-  it('钱够了就买货运机，不看东坡的退单率，也不受补救办法的间隔限制。货运机放进西坡最后建的那座站（东坡开通后西坡建第二座站）', () => {
+  it('钱够了就买货运无人机，不看东坡的退单率，也不受补救办法的间隔限制。货运无人机放进西坡最后建的那座站（东坡开通后西坡建第二座站）', () => {
     const { state } = eastOpen();
     eastLine(state, 0, 60);
     const memory = newMountainMemory();
@@ -204,7 +204,7 @@ describe('自动玩家在山城：东坡退单多时补的办法', () => {
       expect(applyCommand(state, next).ok).toBe(true);
       if (next.type === 'buyCargoDrone') bought.push(next.type);
     }
-    // 货运机按钱买：第一架买得成（放它的站留着两个空位）。第二架要先加停机位，那是补救办法的事，按钱买的规则不管
+    // 货运无人机按钱买：第一架买得成（放它的站留着两个空位）。第二架要先加停机位，那是补救办法的事，按钱买的规则不管
     expect(bought).toEqual(['buyCargoDrone']);
     const cargo = state.drones.filter((d) => !d.removed && d.kind === 'cargo');
     expect(cargo.length).toBe(1);
@@ -213,13 +213,13 @@ describe('自动玩家在山城：东坡退单多时补的办法', () => {
     expect(cargo[0]!.station).toBe(westStations[1]);
   });
 
-  it('东坡有了站、货运机还没买过时，放货运机的那座站留着两个停机位不放普通无人机', () => {
+  it('东坡有了站、货运无人机还没买过时，放货运无人机的那座站留着两个停机位不放普通无人机', () => {
     const { state } = eastOpen();
     expect(cargoAvailable(state)).toBe(true);
     const memory = newMountainMemory();
     const host = state.stations.filter((st) => !st.removed && st.x < 800).at(-1)!;
     const growth = (): Command | undefined => shoppingList(state, POLICIES.balanced, undefined, false, false, memory).find((c) => (c.type === 'buyDrone' || c.type === 'buyBay') && c.station === host.id);
-    // 放货运机的站：普通无人机放到只剩两个空位为止，再往下先加停机位。加了几次之后，总是留着两个空位
+    // 放货运无人机的站：普通无人机放到只剩两个空位为止，再往下先加停机位。加了几次之后，总是留着两个空位
     let added = 0;
     for (let i = 0; i < 8 && growth() !== undefined; i++) {
       const command = growth()!;
@@ -244,7 +244,7 @@ describe('自动玩家在山城：站位按片区留', () => {
 });
 
 describe('自动玩家在山城：整局的冒烟', () => {
-  it('均衡玩法打 14 天：谷地建站、地面站和车都买到了，结果可复现，使用量有记录', () => {
+  it('均衡玩法打 14 天：谷地建站、车库和车都买到了，结果可复现，使用量有记录', () => {
     const options = { city: 'mountain', days: 14, newCareer: true, expanded: true, maintenance: 'early', dailyRewards: true } as const;
     const a = playGame('balanced', 42, options);
     const b = playGame('balanced', 42, options);
@@ -255,7 +255,7 @@ describe('自动玩家在山城：整局的冒烟', () => {
     expect(a.record.purchases.some((p) => p.type === 'buildStation' && MOUNTAIN_MAP.roofs[p.target!]!.district === VALLEY)).toBe(true);
     expect(bought('buildGroundStation')).toBeGreaterThanOrEqual(1);
     expect(bought('buyVehicle')).toBeGreaterThanOrEqual(2);
-    // 谷地的站在地面站之前
+    // 谷地的站在车库之前
     const stationAt = a.record.purchases.findIndex((p) => p.type === 'buildStation');
     expect(stationAt).toBeGreaterThanOrEqual(0);
     expect(stationAt).toBeLessThan(a.record.purchases.findIndex((p) => p.type === 'buildGroundStation'));
@@ -265,7 +265,7 @@ describe('自动玩家在山城：整局的冒烟', () => {
     expect(isUnlocked(a.state, 'priceTags')).toBe(true);
   }, 240_000);
 
-  it('玩 32 天，东坡、山顶景区都开通，东坡有补的办法，货运机和中转站有人用', () => {
+  it('玩 32 天，东坡、山顶景区都开通，东坡有补的办法，货运无人机和充电站有人用', () => {
     const { record } = playGame('balanced', 43, { city: 'mountain', days: 32, newCareer: true, expanded: true, maintenance: 'early', dailyRewards: true });
     expect(record.final.open).toEqual([true, true, true, true]);
     const bought = (type: string): number => record.purchases.filter((p) => p.type === type).length;
@@ -281,7 +281,7 @@ describe('自动玩家在山城：整局的冒烟', () => {
     expect(districts.filter((d) => d === WEST).length).toBeGreaterThanOrEqual(1);
   }, 400_000);
 
-  it('原城的自动玩家不受影响：不买地面站、车、中转站和货运机，记录里没有山城的使用量', () => {
+  it('原城的自动玩家不受影响：不买车库、车、充电站和货运无人机，记录里没有山城的使用量', () => {
     const { record } = playGame('balanced', 42, { days: 8 });
     expect(record.mountain).toBeUndefined();
     for (const type of ['buildGroundStation', 'buyVehicle', 'buildTransferStation', 'buyCargoDrone', 'buyNearestLanding', 'upgradeBattery']) {

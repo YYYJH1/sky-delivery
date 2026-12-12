@@ -233,7 +233,7 @@ describe('高峰小结：与开局策略的对照', () => {
   });
 
   it('准时单数相同：订单不多于运力时写那一句说明，否则写相同', () => {
-    expect(compareBlock(peak({ onTime: 115, baseline: baseline({ lowLoad: true }) }), null)?.gain).toBe('本场订单未超出运力，两套策略结果接近');
+    expect(compareBlock(peak({ onTime: 115, baseline: baseline({ lowLoad: true }) }), null)?.gain).toBe('本场订单未超出运力，两种策略结果接近');
     expect(compareBlock(peak({ onTime: 115, baseline: baseline({ lowLoad: false }) }), null)?.gain).toBe('准时订单与开局策略相同');
   });
 
@@ -374,7 +374,7 @@ describe('高峰小结：对照写「差别不明显」的门槛', () => {
   it('来单数很小：0 单时门槛是 0，1 单时门槛是 1，差为 1 照写，不加「差别不明显」。2 单时差 1 加，差 2 不加', () => {
     expect(compareThreshold(0)).toBe(0);
     expect(compareThreshold(1)).toBe(1);
-    // 没有订单时两套策略的准时单数必然相同，下面两行是假设有差时的写法
+    // 没有订单时两种策略的准时单数必然相同，下面两行是假设有差时的写法
     expect(gainText(0, 1, 0)).toBe(`${MORE} 1 单`);
     expect(gainText(0, 0, 1)).toBe(`${LESS} 1 单`);
     expect(gainText(1, 1, 0)).toBe(`${MORE} 1 单`);
@@ -388,7 +388,7 @@ describe('高峰小结：对照写「差别不明显」的门槛', () => {
   it('差为 0：写相同，订单不多于运力时写那一句说明，都不加「差别不明显」，与来单数无关', () => {
     for (const orders of [0, 1, 2, 10, 148, 500]) {
       expect(gainText(orders, 5, 5), `来单 ${orders}`).toBe('准时订单与开局策略相同');
-      expect(gainText(orders, 5, 5, true), `来单 ${orders}`).toBe('本场订单未超出运力，两套策略结果接近');
+      expect(gainText(orders, 5, 5, true), `来单 ${orders}`).toBe('本场订单未超出运力，两种策略结果接近');
     }
   });
 

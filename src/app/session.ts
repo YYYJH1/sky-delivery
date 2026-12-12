@@ -49,8 +49,8 @@ export interface SessionOptions {
 
 export interface Session {
   readonly loop: Loop;
-  /** 渲染帧调用：按循环算出步数，交给 host.advance，再判断要不要自动保存。 */
-  frame(nowMs: number, wallMs: number): FrameResult;
+  /** 渲染帧调用：按循环算出步数，交给 host.advance，再判断要不要自动保存。maxSteps 见 Loop.frame。 */
+  frame(nowMs: number, wallMs: number, maxSteps?: number): FrameResult;
   /** 窗口变为不可见：记下时刻，并保存。 */
   hide(wallMs: number): void;
   /** 窗口恢复可见。超过时限时调用 host.away，其余情况欠下的步数在之后的帧里补。 */
@@ -146,8 +146,8 @@ export function createSession(options: SessionOptions): Session {
   return {
     loop,
 
-    frame(nowMs: number, wallMs: number): FrameResult {
-      const result = loop.frame(nowMs);
+    frame(nowMs: number, wallMs: number, maxSteps?: number): FrameResult {
+      const result = loop.frame(nowMs, maxSteps);
       if (result.steps > 0) host.advance(result.steps);
       check(wallMs, {});
       return result;

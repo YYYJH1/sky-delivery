@@ -13,7 +13,11 @@ export const CHECKPOINT_NAME_LIMIT = 24;
 export type CheckpointSlot = (typeof CHECKPOINT_SLOTS)[number];
 export type CheckpointKey = CheckpointSlot | 'undo';
 
-type UnavailableCheckpoint = { key: CheckpointKey; token: null; status: 'empty' } | { key: CheckpointKey; token: string; status: 'corrupt' };
+/**
+ * 没有可读内容的几种情况。empty 是空档。corrupt 是有存档但校验不通过。
+ * newer 是存档由更新的版本写成。它不算损坏。这个版本读不了也不能往里写。
+ */
+type UnavailableCheckpoint = { key: CheckpointKey; token: null; status: 'empty' } | { key: CheckpointKey; token: string; status: 'corrupt' | 'newer' };
 export interface ReadyCheckpoint {
   key: CheckpointKey;
   /** 界面操作依据的原记录，用于核对期间是否有其他写入。 */
@@ -35,7 +39,7 @@ export interface WriteCheckpointOptions {
 }
 
 export class CheckpointError extends Error {
-  readonly kind: 'conflict' | 'invalid-state' | 'corrupt';
+  readonly kind: 'conflict' | 'invalid-state' | 'corrupt' | 'newer';
 
   constructor(kind: CheckpointError['kind'], message: string) {
     super(message);
@@ -97,6 +101,7 @@ async function readEntry(key: CheckpointKey, token: string | null, options: Slot
     if (parsed.ok && matchesCity(parsed.state, options) && validTime(parsed.savedAt)) {
       return { ...ready(key, token, record.name, parsed.state.step, parsed.savedAt), state: parsed.state };
     }
+    if (!parsed.ok && parsed.reason.code === 'newer-version') return { key, token, status: 'newer' };
   }
   return { key, token, status: 'corrupt' };
 }
@@ -178,6 +183,7 @@ export function renameCheckpoint(store: KeyValueStore, key: CheckpointSlot, name
   return update(store, async () => {
     const previous = await readSummary(store, key, options);
     if (previous.token !== expectedToken) throw new CheckpointError('conflict', 'the checkpoint changed before renaming');
+    if (previous.status === 'newer') throw new CheckpointError('newer', 'the checkpoint was written by a newer version');
     const record = readRecord(expectedToken);
     if (record === null || previous.status !== 'ready') throw new CheckpointError('corrupt', 'the checkpoint could not be read');
     const storedName = boundedName(name);

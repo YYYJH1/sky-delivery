@@ -1,6 +1,6 @@
 // 地图上的点击和悬停：鼠标在哪个东西上。纯函数，只看窗口坐标、镜头、世界里的屋顶矩形，画板上的小票和人物位置。
-// 选屋顶的状态下只认候选屋顶，其余时候先认人物（林晓、何晴、孟川站在屋顶或店门口，点人物不等于点屋顶），再认地面站和中转站，再认站点，最后认票杆上的小票。
-// 选中转站的位置时认候选位置上的虚影，选地面站的路口时认路口。
+// 选屋顶的状态下只认候选屋顶，其余时候先认人物（林晓、何晴、孟川站在屋顶或店门口，点人物不等于点屋顶），再认车库和充电站，再认站点，最后认票杆上的小票。
+// 选充电站的位置时认候选位置上的虚影，选车库的路口时认路口。
 // 屋顶在世界里是正的矩形，窗口里转了 7°，所以先把鼠标位置换成世界坐标再判断，边缘和转了角的屋顶一致。
 import { boardToScreen, markerUnits, screenPointInWorldRect, screenToWorld, worldToScreen } from '../render/camera.ts';
 import type { Camera } from '../render/camera.ts';
@@ -95,17 +95,17 @@ export function pickTicket(surface: Surface, tickets: readonly TicketPoint[], sx
   return best;
 }
 
-/** 地图上一个点：地面站的小标记，或者选址时环路上的一个路口。世界坐标。key 是地面站的编号或路口的编号。 */
+/** 地图上一个点：车库的小标记，或者选址时环路上的一个路口。世界坐标。key 是车库的编号或路口的编号。 */
 export interface GroundPoint {
   readonly key: number;
   readonly x: number;
   readonly y: number;
 }
 
-/** 点中地面站的小标记或路口的距离：离它的中心不超过这么多窗口像素。小标记在窗口里大约 14 像素见方。 */
+/** 点中车库的小标记或路口的距离：离它的中心不超过这么多窗口像素。小标记在窗口里大约 14 像素见方。 */
 export const GROUND_REACH = 11;
 
-/** 点中地面站的距离：不小于 GROUND_REACH，镜头缩小、小标记放大画出来时跟着放大。 */
+/** 点中车库的距离：不小于 GROUND_REACH，镜头缩小、小标记放大画出来时跟着放大。 */
 export function groundReach(camera: Camera): number {
   return Math.max(GROUND_REACH, 9 * camera.scale * markerUnits(camera.scale).mark + 4);
 }
@@ -125,10 +125,10 @@ export function pickGround(surface: Surface, points: readonly GroundPoint[], sx:
   return best;
 }
 
-/** 点中中转站的平台，或者选址时候选位置上的虚影：在世界里的矩形，外面多算 TRANSFER_PAD 个窗口像素。 */
+/** 点中充电站的平台，或者选址时候选位置上的虚影：在世界里的矩形，外面多算 TRANSFER_PAD 个窗口像素。 */
 export const TRANSFER_PAD = 4;
 
-/** 地图上一块中转站的平台或者候选位置的虚影：key 是中转站的编号或候选位置的下标，矩形是世界坐标。 */
+/** 地图上一块充电站的平台或者候选位置的虚影：key 是充电站的编号或候选位置的下标，矩形是世界坐标。 */
 export interface TransferBox {
   readonly key: number;
   readonly rect: Rect;
@@ -151,17 +151,17 @@ export interface MapTargets {
   readonly tickets: readonly TicketPoint[];
   /** 画出来的可点选人物，不给就没有。 */
   readonly staff?: readonly StaffPoint[];
-  /** 地面站的小标记，key 是地面站的编号，不给就没有。 */
+  /** 车库的小标记，key 是车库的编号，不给就没有。 */
   readonly ground?: readonly GroundPoint[];
-  /** 选地面站的路口时，每个空路口，key 是路口的编号，不在这个状态时不给。 */
+  /** 选车库的路口时，每个空路口，key 是路口的编号，不在这个状态时不给。 */
   readonly groundNodes?: readonly GroundPoint[];
-  /** 中转站的平台，key 是中转站的编号，不给就没有。 */
+  /** 充电站的平台，key 是充电站的编号，不给就没有。 */
   readonly transfers?: readonly TransferBox[];
-  /** 选中转站的位置时，每个空着的候选位置，key 是候选位置的下标，不在这个状态时不给。 */
+  /** 选充电站的位置时，每个空着的候选位置，key 是候选位置的下标，不在这个状态时不给。 */
   readonly transferSpots?: readonly TransferBox[];
 }
 
-/** 鼠标所在位置的东西。groundHitReach 是点中地面站的小标记或路口的距离，缺省 GROUND_REACH。 */
+/** 鼠标所在位置的东西。groundHitReach 是点中车库的小标记或路口的距离，缺省 GROUND_REACH。 */
 export function hitTest(surface: Surface, targets: MapTargets, sx: number, sy: number, buildMode: boolean, reach = TICKET_REACH, groundHitReach = GROUND_REACH): Hit | null {
   if (buildMode) {
     const node = pickGround(surface, targets.groundNodes ?? [], sx, sy, groundHitReach);

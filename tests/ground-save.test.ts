@@ -202,7 +202,7 @@ describe('存档校验：坏的地面配送数据被拒绝，不等车动起来�
     ['路径上的两个节点之间没有路', (state) => (state.ground.vehicles[0].path = [2])],
     ['路径上的节点不存在', (state) => (state.ground.vehicles[0].path = [99])],
     ['车所在的节点不存在', (state) => (state.ground.vehicles[0].at = 99)],
-    ['车归属的地面站不存在', (state) => (state.ground.vehicles[0].home = 5)],
+    ['车归属的车库不存在', (state) => (state.ground.vehicles[0].home = 5)],
     ['车的编号与位置不符', (state) => (state.ground.vehicles[0].id = 3)],
     ['车的状态不认识', (state) => (state.ground.vehicles[0].state = 42)],
     ['车的载量不是正数', (state) => (state.ground.vehicles[0].capacity = 0)],
@@ -220,7 +220,7 @@ describe('存档校验：坏的地面配送数据被拒绝，不等车动起来�
     ['同一家店挨着两个节点', (state) => {
       state.ground.network.nodes[0].shops = [0];
     }],
-    ['地面站不在路网上', (state) => (state.ground.stations[0].node = 9)],
+    ['车库不在路网上', (state) => (state.ground.stations[0].node = 9)],
     ['没有路网', (state) => delete state.ground.network],
     ['订单的承运车编号是负数', (state) => (state.orders[0].vehicle = -1)],
     ['订单的承运车编号不是数', (state) => (state.orders[0].vehicle = 'a')],

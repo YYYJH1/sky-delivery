@@ -1,4 +1,4 @@
-// 山城谷地环路上的地面站的部件：选址时的提示条，每个空路口上的价签，选中一座地面站时旁边的小卡（买车、退车、退站、派单方式）。
+// 山城谷地环路上的车库的部件：选址时的提示条，每个空路口上的价签，选中一座车库时旁边的小卡（买车、退车、退站、派单方式）。
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
 import { STR, fmt } from '../content/strings.zh.ts';
 import { cardPlacement } from './map-layout.ts';
@@ -46,8 +46,8 @@ function trackHeight(size: { readonly h: number }): void {
 }
 
 /**
- * 选中的地面站的小卡：站号，车位，当日买的车和站可以退，派单方式两选一，买车。
- * 派单方式是全城的，每座地面站的小卡里都能改。摆在小标记旁边，和站点小卡同一种摆法。
+ * 选中的车库的小卡：站号，车位，当日买的车和站可以退，派单方式两选一，买车。
+ * 派单方式是全城的，每座车库的小卡里都能改。摆在小标记旁边，和站点小卡同一种摆法。
  */
 export function GroundCardView({ d }: { d: UiData }) {
   const id = selectedGround.value;

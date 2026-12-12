@@ -1,4 +1,4 @@
-// 换一套订单和挑战码的界面：网址里的编号，输入挑战码（输错、版本不符、关卡没开放时的提示，不能绕过解锁），
+// 更换订单组和挑战码的界面：网址里的编号，输入挑战码（输错、版本不符、关卡没开放时的提示，不能绕过解锁），
 // 换过订单的成绩单独记（不计入通关、进阶和首通奖励），开班纸条和结算纸条上的挑战码和按钮，地图册和班次记录里的成绩，以及 game.ts 的接法。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -162,8 +162,8 @@ describe('输入挑战码', () => {
     // 提示里写的字符和字符表一致：不含的就是字符表里没有的
     for (const symbol of ['0', '1', 'A', 'E', 'I', 'L', 'O', 'U']) expect(CODE_ALPHABET).not.toContain(symbol);
     expect(CODE_ALPHABET).toHaveLength(28);
-    expect(STR.challenge.code.invalid).toBe('挑战码有误。请核对后再输入。');
-    expect(STR.challenge.code.version).toBe('这个挑战码来自另一个版本，无法使用。');
+    expect(STR.challenge.code.invalid).toBe('挑战码无效。请核对后重新输入。');
+    expect(STR.challenge.code.version).toBe('挑战码来自其他游戏版本，无法使用。');
     expect(fmt(STR.challenge.code.locked, { stage: '雨中晚班', condition: '上一关通过后开放' })).toBe('「雨中晚班」在上一关通过后开放。');
     for (const text of [...Object.values(STR.challenge.code), ...Object.values(STR.challenge.orders)]) expect(text).not.toMatch(/[；—]|;/);
   });
@@ -275,7 +275,7 @@ describe('地图册和班次记录里的成绩', () => {
   });
 
   it('单独记录的说明：不计入通关、进阶成绩和首次通过的奖励', () => {
-    expect(STR.challenge.orders.help).toBe('这套订单的成绩单独记录，不计入通关、进阶成绩和首次通过的奖励。');
+    expect(STR.challenge.orders.help).toBe('本组订单的成绩单独记录，不计入通关、进阶成绩和首次通过奖励。');
   });
 
   it('地图册的题面卡带这一关换过订单的成绩，没有换过的卡是空的', () => {
@@ -365,7 +365,7 @@ describe('开班纸条', () => {
     expect(view.parts).not.toContain('challenge-orders-original');
   });
 
-  it('通关过的关卡多一个「换一套订单」，点它交给 onSwitchOrders', () => {
+  it('通关过的关卡多一个「更换订单组」，点它交给 onSwitchOrders', () => {
     let switched = 0;
     const view = render(setupView({ ...original, canSwitch: true }), { onSwitchOrders: () => (switched += 1), onCopyCode: () => undefined });
     expect(view.parts).toContain('challenge-orders-switch');
@@ -375,13 +375,13 @@ describe('开班纸条', () => {
     expect(view.parts).not.toContain('challenge-orders-original');
   });
 
-  it('没有通关过的关卡没有「换一套订单」', () => {
+  it('没有通关过的关卡没有「更换订单组」', () => {
     const view = render(setupView({ ...original, canSwitch: false }), { onSwitchOrders: () => undefined });
     expect(view.parts).not.toContain('challenge-orders-switch');
     expect(view.texts).not.toContain(STR.challenge.orders.switch);
   });
 
-  it('换过订单的开班纸条写订单组和成绩单独记录的说明，有「换回原来的订单」，点它交给 onOriginalOrders', () => {
+  it('换过订单的开班纸条写订单组和成绩单独记录的说明，有「恢复原订单组」，点它交给 onOriginalOrders', () => {
     let restored = 0;
     const orders: ChallengeOrdersView = { number: 4821, code: encodeChallengeCode('double-peak', 4821), canSwitch: true };
     const view = render(setupView(orders), { onSwitchOrders: () => undefined, onOriginalOrders: () => (restored += 1), onCopyCode: () => undefined });
@@ -393,7 +393,7 @@ describe('开班纸条', () => {
     expect(restored).toBe(1);
   });
 
-  it('没有通关过但用挑战码进来的换过订单的班，只有「换回原来的订单」', () => {
+  it('没有通关过但用挑战码进来的换过订单的班，只有「恢复原订单组」', () => {
     const orders: ChallengeOrdersView = { number: 4821, code: encodeChallengeCode('double-peak', 4821), canSwitch: false };
     const view = render(setupView(orders), { onSwitchOrders: () => undefined, onOriginalOrders: () => undefined });
     expect(view.parts).not.toContain('challenge-orders-switch');
@@ -478,7 +478,7 @@ describe('game.ts、地图册和样式的接法', () => {
     expect(game).toContain('challengeId === VALLEY_NIGHT_ID && valleyNightUnlocked(mountainOpen) ? createValleyNightChallenge({ orders: requestedOrders }) : null');
     expect(game).toContain('createFirstShiftChallenge({ orders: requestedOrders })');
     expect(game).toContain('const orderNumber = challenge?.orders ?? 0;');
-    expect(game).toContain('challengeUrl(window.location.href, stage?.id ?? null, challenge === null ? city : requested, activeCareer, orderNumber)');
+    expect(game).toContain('challengeUrl(window.location.href, lunch ? LUNCH_PRACTICE : stage?.id ?? null, challenge === null ? city : requested, activeCareer, lunch ? 0 : orderNumber)');
     expect(game).toContain('const nextStage = stage === undefined || orderNumber !== 0 ||');
   });
 
@@ -542,8 +542,8 @@ describe('game.ts、地图册和样式的接法', () => {
 
 describe('词表', () => {
   it('每个按钮和说明的文字', () => {
-    expect(STR.challenge.orders.switch).toBe('换一套订单');
-    expect(STR.challenge.orders.original).toBe('换回原来的订单');
+    expect(STR.challenge.orders.switch).toBe('更换订单组');
+    expect(STR.challenge.orders.original).toBe('恢复原订单组');
     expect(STR.challenge.code.label).toBe('挑战码');
     expect(STR.challenge.code.copy).toBe('复制');
     expect(STR.challenge.code.open).toBe('打开');

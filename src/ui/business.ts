@@ -1,4 +1,4 @@
-import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, isOriginalCity, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
+import { AFTERNOON_TEA_LINE, AMOUNT_BASE, AMOUNT_PER_DISTANCE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, STEPS_PER_SECOND, allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, dayOf, eventSchedule, isOriginalCity, largeOrderDispatchDay, largeOrderExpiresDay, quoteCommand } from '../core/index.ts';
 import type { BusinessEvent, Command, DayRecord, SimState } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, shopsOf } from '../content/strings.zh.ts';
@@ -48,6 +48,12 @@ export interface BusinessExpansionView {
   readonly eventMark: { at: number; endAt: number } | null;
 }
 
+/** 日程纸条上的事件：今天的事件和明天的预报各一行，今天的事件在时间轴上标出时段。 */
+export interface EventView {
+  readonly notices: readonly string[];
+  readonly mark: { at: number; endAt: number } | null;
+}
+
 export function businessPanelView(state: SimState): BusinessPanelView | null {
   const lines = state.campaign?.business.lines.map((_, index) => businessView(state, index)) ?? [];
   const firstOpen = lines.findIndex((line) => line !== null);
@@ -92,6 +98,41 @@ function eventText(event: BusinessEvent, when: string, city?: CityId): string {
   return fmt(TEXT.surgeNotice, { when, time: start, line: businessLineName(event.line) });
 }
 
+/**
+ * 事件所在的高峰（业务突增是那一批订单的时段）只计入升星、不计入降星的规则现在是否生效。条件同核心 rating.ts 的 protectedRanges：
+ * 内容表 BUSINESS_EVENTS_V1.protectStars 为真，还没有业务扩展（结局之前）。
+ */
+export function eventStarsProtected(state: SimState): boolean {
+  const campaign = state.campaign;
+  return BUSINESS_EVENTS_V1.protectStars && campaign !== null && campaign.business.expansion === undefined;
+}
+
+/** 事件下面写的「不计入降星」。下雨和店庆写所在的那场高峰。业务突增写那一批订单。 */
+function starNoteText(event: BusinessEvent): string {
+  return event.kind === 'businessSurge' ? TEXT.surgeStarNote : TEXT.eventStarNote;
+}
+
+/** 现在的事件日程。还没有排过事件时为 null。starNotes 为真时，每条事件后面另起一条「不计入降星」的说明。 */
+function eventView(state: SimState, starNotes: boolean): EventView | null {
+  const schedule = eventSchedule(state);
+  if (schedule === undefined) return null;
+  const day = dayOf(state.step);
+  const { today, tomorrow } = schedule;
+  const notices: string[] = [];
+  const add = (event: BusinessEvent, when: string): void => {
+    notices.push(eventText(event, when, state.config.city));
+    if (starNotes) notices.push(starNoteText(event));
+  };
+  if (today?.day === day) add(today, TEXT.today);
+  if (tomorrow?.day === day + 1) add(tomorrow, TEXT.tomorrow);
+  return { notices, mark: today?.day === day ? { at: today.start / DAY_STEPS, endAt: today.end / DAY_STEPS } : null };
+}
+
+/** 结局之前的事件。结局之后的事件在业务面板的 expansion 里，这里为 null。 */
+export function earlyEventView(state: SimState): EventView | null {
+  return state.campaign?.business.expansion === undefined ? eventView(state, eventStarsProtected(state)) : null;
+}
+
 function expansionView(state: SimState, lines: readonly (BusinessView | null)[]): BusinessExpansionView | null {
   const business = state.campaign?.business;
   const expansion = business?.expansion;
@@ -111,7 +152,7 @@ function expansionView(state: SimState, lines: readonly (BusinessView | null)[])
     reserve: canReserve ? reserveEnabled : null,
     reserveHelp: canReserve && reserveEnabled ? fmt(STR.procurement.specialistReserveHelp, { price: quote.price }) : null,
   };
-  const { offer, today, tomorrow } = expansion;
+  const { offer } = expansion;
   let offerView: BusinessExpansionView['offer'] = null;
   if (offer !== null) {
     const merchant = state.world.merchants[offer.shop]!;
@@ -137,16 +178,15 @@ function expansionView(state: SimState, lines: readonly (BusinessView | null)[])
       marker: dispatch === day ? rule.tick / DAY_STEPS : null,
     };
   }
-  const notices: string[] = [];
-  if (today?.day === day) notices.push(eventText(today, TEXT.today, state.config.city));
-  if (tomorrow?.day === day + 1) notices.push(eventText(tomorrow, TEXT.tomorrow, state.config.city));
+  const events = eventView(state, false);
+  const notices = [...(events?.notices ?? [])];
   const changes = business.lines.flatMap((info, line) => {
     if (info.pending?.day === day + 1) return (lines[line]?.effective ?? []).map((text) => `${businessLineName(line)}${text}`);
     if (info.phase === 'active' && info.startDay === day + 1) return [`${businessLineName(line)}${TEXT.tomorrowSign}`];
     return [];
   });
   if (changes.length > 0) notices.push(fmt(TEXT.tomorrowChanges, { changes: changes.join(TEXT.changeSeparator) }));
-  return { staff, offer: offerView, notices, eventMark: today?.day === day ? { at: today.start / DAY_STEPS, endAt: today.end / DAY_STEPS } : null };
+  return { staff, offer: offerView, notices, eventMark: events?.mark ?? null };
 }
 
 function shopName(shop: number, city?: CityId): string {
@@ -301,7 +341,8 @@ export function businessShopCommand(view: BusinessView, shop: number): BusinessC
   return { type: view.signed ? 'setBusinessShop' : 'signBusiness', line: view.line, shop };
 }
 
-export function businessDayLines(record: DayRecord, city?: CityId): string[] {
+/** 日结小票上业务的几行。starNote 为真时，明日事件预报的下面另起一行「不计入降星」的说明。starNote 由调用方按 eventStarsProtected 算出。 */
+export function businessDayLines(record: DayRecord, city?: CityId, starNote = false): string[] {
   const result = (record.business ?? []).flatMap(({ line, tier, total, onTime, event, eventTier, pending }) => {
     if (line === LARGE_ORDER_LINE) return [fmt(TEXT.largeResult, { onTime, total })];
     const name = businessLineName(line);
@@ -319,6 +360,9 @@ export function businessDayLines(record: DayRecord, city?: CityId): string[] {
     if (event === 'paused') lines.push(group ? TEXT.dayPaused : fmt(TEXT.dayLinePaused, { line: name }));
     return lines;
   });
-  if (record.businessNotice !== undefined) result.push(eventText(record.businessNotice, TEXT.tomorrow, city));
+  if (record.businessNotice !== undefined) {
+    result.push(eventText(record.businessNotice, TEXT.tomorrow, city));
+    if (starNote) result.push(starNoteText(record.businessNotice));
+  }
   return result;
 }

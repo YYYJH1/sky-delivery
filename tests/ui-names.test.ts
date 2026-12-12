@@ -72,7 +72,7 @@ describe('一批楼的楼名', () => {
     expect(names).toEqual(['1 号院', '医院', '2 号院', '1 号民宿', '3 号院', '2 号民宿']);
   });
 
-  it('山城东坡住宅的住宅从 1 号院排到最后一栋，没有缺号，医院只有一栋叫「医院」，别的片区的楼名不变', () => {
+  it('山城东坡小区的住宅从 1 号院排到最后一栋，没有缺号，医院只有一栋叫「医院」，别的片区的楼名不变', () => {
     const buildings = mapForCity('mountain').buildings;
     const names = buildingNames(buildings);
     const inDistrict = (district: number): string[] => names.filter((_, i) => buildings[i]!.district === district);

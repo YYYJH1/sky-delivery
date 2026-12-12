@@ -1,10 +1,10 @@
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { SimState } from '../core/index.ts';
-import { CareerError, CheckpointError, careerSlotOptions, encodeSaveCode, listCheckpoints, readCareerCatalog, readCareerProgress, readCheckpoint, renameCareer, renameCheckpoint, rollbackCheckpoint, saveGame, startCareer, writeCheckpoint } from '../save/index.ts';
+import { CareerError, CheckpointError, careerSlotOptions, encodeSaveCode, inspectCareer, listCheckpoints, readCareerCatalog, readCareerProgress, readCheckpoint, renameCareer, renameCheckpoint, rollbackCheckpoint, saveGame, startCareer, writeCheckpoint } from '../save/index.ts';
 import type { CareerSlot, CheckpointSummary, KeyValueStore } from '../save/index.ts';
 import { readImport, rememberCityEnding } from './boot.ts';
-import type { SavePanelCommand, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
+import type { ManualSaveSlot, SavePanelCommand, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { savePanel } from './state.ts';
 
 interface SavePanelHost {
@@ -34,6 +34,7 @@ function manualSlots(entries: readonly CheckpointSummary[]): SavePanelSlot[] {
     token: entry.token,
     details: entry.status === 'ready' ? { name: entry.name, step: entry.step, savedAt: entry.savedAt } : null,
     damaged: entry.status === 'corrupt',
+    newer: entry.status === 'newer',
   }]);
 }
 
@@ -44,6 +45,18 @@ export function createSavePanelFlow(host: SavePanelHost) {
     target === 'waterTown' ? host.waterTownUnlocked() : target === 'mountain' ? host.mountainUnlocked?.() ?? false : true;
   const slotsFor = (selected: CityId, slot: CareerSlot) => careerSlotOptions(store, selected, slot, namespace);
   const isCurrent = (selected: CityId, slot: CareerSlot) => selected === city && slot === career;
+  /**
+   * 存档由更新的版本写成的经营档，读档会得到 newer-version。这个版本不能读也不能往里写。
+   * 要读或写这一档的操作先过这一关。
+   */
+  async function refuseNewerCareer(selected: CityId, slot: CareerSlot): Promise<void> {
+    if ((await inspectCareer(store, selected, slot, namespace)).newer) throw new CareerError('newer', 'the career was written by a newer version');
+  }
+  /** 手动档里放的是更新的版本写成的存档时也一样。空档和校验不通过的存档不受这条限制。 */
+  async function refuseNewerCheckpoint(selected: CityId, slot: CareerSlot, key: ManualSaveSlot): Promise<void> {
+    const entries = await listCheckpoints(store, await slotsFor(selected, slot));
+    if (entries.some((entry) => entry.key === key && entry.status === 'newer')) throw new CheckpointError('newer', 'the checkpoint was written by a newer version');
+  }
   let request = 0;
   let importState: SimState | null = null;
 
@@ -88,7 +101,10 @@ export function createSavePanelFlow(host: SavePanelHost) {
     const options = await slotsFor(selected, slot);
     const checkpoint = await readCheckpoint(store, key, options);
     if (checkpoint.token !== expectedToken) throw new CheckpointError('conflict', 'checkpoint changed');
+    if (checkpoint.status === 'newer') throw new CheckpointError('newer', 'the checkpoint was written by a newer version');
     if (checkpoint.status !== 'ready') throw new CheckpointError('corrupt', 'checkpoint unavailable');
+    // 读档会写这一档的主存档。主存档由更新的版本写成时不能顶掉它
+    await refuseNewerCareer(selected, slot);
     if (!await host.prepareReplacement(!isCurrent(selected, slot) || key === 'undo')) throw new Error('working save unavailable');
 
     let undoWritten: { readonly token: string; readonly previous: string | null } | null = null;
@@ -125,6 +141,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
     if (target === undefined || target.occupied !== command.replace || (command.replace && view.selectedCareer !== command.slot)) {
       throw new CareerError('conflict', 'career selection changed');
     }
+    if (command.replace) await refuseNewerCareer(selected, command.slot);
     if (!await host.prepareReplacement(true)) throw new Error('working save unavailable');
     try {
       if ((selected === 'original' || selected === 'waterTown') && command.replace) {
@@ -167,6 +184,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
         await create(view, command);
         return;
       case 'renameCareer':
+        await refuseNewerCareer(selected, command.slot);
         if (isCurrent(selected, command.slot) && host.currentAuto().auto === null) {
           await host.saveNow();
           if (host.currentAuto().auto === null) throw new Error('working save unavailable');
@@ -174,9 +192,12 @@ export function createSavePanelFlow(host: SavePanelHost) {
         await renameCareer(store, selected, command.slot, command.name, command.token, namespace);
         await showCity(selected, command.slot, COPY.careerRenamed);
         return;
-      case 'continueCity':
-        host.continueCity(command.city, command.career ?? selectedCareer);
+      case 'continueCity': {
+        const target = command.career ?? selectedCareer;
+        await refuseNewerCareer(command.city, target);
+        host.continueCity(command.city, target);
         return;
+      }
       case 'saveNow':
         if (!active) return;
         update({ status: 'saving' });
@@ -185,11 +206,13 @@ export function createSavePanelFlow(host: SavePanelHost) {
         return;
       case 'write':
         if (!active) return;
+        if (command.token !== null) await refuseNewerCheckpoint(selected, selectedCareer, command.slot);
         await writeCheckpoint(store, command.slot, game, { name: command.name, savedAt: host.now(), expectedToken: command.token }, await slotsFor(selected, selectedCareer));
         await showCity(selected, selectedCareer, COPY.checkpointSaved);
         return;
       case 'rename':
         if (command.token === null) return;
+        await refuseNewerCheckpoint(selected, selectedCareer, command.slot);
         await renameCheckpoint(store, command.slot, command.name, command.token, await slotsFor(selected, selectedCareer));
         await showCity(selected, selectedCareer, COPY.renamed);
         return;
@@ -204,7 +227,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
         update({ preview: null });
         const parsed = await readImport(command.code);
         if (!parsed.ok) {
-          update({ message: COPY.importBad });
+          update({ message: parsed.reason === 'newer' ? COPY.importNewer : COPY.importBad });
           return;
         }
         await showImport(parsed.state, parsed.savedAt, view);
@@ -220,6 +243,7 @@ export function createSavePanelFlow(host: SavePanelHost) {
       case 'import': {
         if (importState === null || view.preview === null) return;
         const { city: target, career: targetCareer } = view.preview;
+        if (command.token !== null) await refuseNewerCheckpoint(target, targetCareer, command.slot);
         await writeCheckpoint(store, command.slot, importState, { savedAt: host.now(), expectedToken: command.token }, await slotsFor(target, targetCareer));
         await showCity(target, targetCareer, COPY.imported);
         return;
@@ -233,10 +257,11 @@ export function createSavePanelFlow(host: SavePanelHost) {
           state = checkpoint.state;
           savedAt = checkpoint.savedAt;
         } else if (!active) {
-          const archive = await readCareerProgress(store, selected, selectedCareer, namespace);
-          if (archive === null) throw new Error('no save to export');
-          state = archive.state;
-          savedAt = archive.savedAt;
+          const inspected = await inspectCareer(store, selected, selectedCareer, namespace);
+          if (inspected.newer) throw new CareerError('newer', 'the career was written by a newer version');
+          if (inspected.progress === null) throw new Error('no save to export');
+          state = inspected.progress.state;
+          savedAt = inspected.progress.savedAt;
         }
         const encoded = await encodeSaveCode(state, savedAt);
         if (!encoded.ok) throw new Error(encoded.reason.message);
@@ -250,13 +275,13 @@ export function createSavePanelFlow(host: SavePanelHost) {
   }
 
   return {
-    open(mode: SavePanelView['mode'] = 'saves'): void {
+    open(mode: SavePanelView['mode'] = 'saves', target = city): void {
       if (savePanel.peek() !== null) return;
       savePanel.value = { mode, current: city, selected: city, currentCareer: career, selectedCareer: career,
         currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), mountainUnlocked: cityUnlocked('mountain'), careers: [], careerToken: null,
         liveStep: game.step, ...host.currentAuto(),
         slots: [], undo: null, preview: null, code: null, message: null, loading: true, busy: false };
-      void showCity(city);
+      void showCity(target);
     },
     close(): void {
       if (savePanel.peek()?.busy) return;
@@ -274,8 +299,8 @@ export function createSavePanelFlow(host: SavePanelHost) {
       }
       update({ busy: true, message: null });
       void run(view, command).catch(async (error: unknown) => {
-        if ((error instanceof CareerError || error instanceof CheckpointError) && error.kind === 'conflict') {
-          await showCity(view.selected, view.selectedCareer, COPY.conflict);
+        if ((error instanceof CareerError || error instanceof CheckpointError) && (error.kind === 'conflict' || error.kind === 'newer')) {
+          await showCity(view.selected, view.selectedCareer, error.kind === 'newer' ? COPY.newer : COPY.conflict);
         } else {
           const damaged = error instanceof CheckpointError && error.kind === 'corrupt';
           const occupied = error instanceof CareerError && error.kind === 'occupied';

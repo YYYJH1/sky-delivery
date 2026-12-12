@@ -12,8 +12,8 @@ import { computeBoard } from './board.ts';
 import { districtActivitiesView } from './district-activities.ts';
 import type { DistrictActivitiesView } from './district-activities.ts';
 import type { BoardOffer, BoardView } from './board.ts';
-import { businessPanelView, endingBreakfastTrial } from './business.ts';
-import type { BusinessPanelView, BusinessView } from './business.ts';
+import { businessPanelView, earlyEventView, endingBreakfastTrial } from './business.ts';
+import type { BusinessPanelView, BusinessView, EventView } from './business.ts';
 import { buyLines, stationRecent } from './card.ts';
 import { dailyAirspace } from './daily-airspace.ts';
 import type { DailyAirspaceView } from './daily-airspace.ts';
@@ -62,7 +62,7 @@ export { wholeMoney };
 
 /**
  * 选中一座站时，小卡里「退回」按钮要做的事。what 是退的东西，小卡里那一行字按它分别写：
- * 无人机、货运机、停机位，退整座站时是站点或起降点。
+ * 无人机、货运无人机、停机位，退整座站时是站点或起降点。
  */
 export interface RefundOption {
   readonly what: 'drone' | 'cargo' | 'bay' | 'station' | 'pad';
@@ -81,7 +81,7 @@ export interface StationCard {
   readonly bays: number;
   readonly bayLimit: number;
   readonly drones: number;
-  /** 其中货运机的架数。 */
+  /** 其中货运无人机的架数。 */
   readonly cargo: number;
   readonly gateLevel: number;
   readonly extensionSize?: RoofSize;
@@ -97,7 +97,7 @@ export interface StationCard {
   readonly gates: readonly [UpgradeItem, UpgradeItem];
   /** 最近一场高峰里这座站的一行，没有记录时只有一句话。 */
   readonly recent: StationRecent;
-  /** 本站可购买的几项：新增停机位、购买无人机、购买货运机（山城才有）、起降口的下一级。 */
+  /** 本站可购买的几项：新增停机位、购买无人机、购买货运无人机（山城才有）、起降口的下一级。 */
   readonly buy: readonly BuyLine[];
   readonly fleetExpansion?: { readonly price: number; readonly shortfall: number };
   readonly refund: RefundOption | null;
@@ -126,9 +126,9 @@ export interface UiData {
   readonly marketBand: MarketBand | null;
   /** 每天定时的限飞（山城的夜市限飞）今天的样子，日程纸条上标出时段，地图上提前画出限飞区。没有时为 null。 */
   readonly dailyAirspace: DailyAirspaceView | null;
-  /** 山城谷地环路上的地面站：新建的价签和选址、每座地面站的小卡、派单方式。没有或者谷地还没开通时为 null。 */
+  /** 山城谷地环路上的车库：新建的价签和选址、每座车库的小卡、派单方式。没有或者谷地还没开通时为 null。 */
   readonly ground: GroundView | null;
-  /** 山城谷地四角的中转站：新建的价签和选址、每座中转站的小卡。没有或者谷地还没开通时为 null。 */
+  /** 山城谷地四角的充电站：新建的价签和选址、每座充电站的小卡。没有或者谷地还没开通时为 null。 */
   readonly transfer: TransferView | null;
   /** 高峰进行中各片区已有的结果和这一场的目标，不在高峰里为 null。 */
   readonly live: LiveView | null;
@@ -160,7 +160,7 @@ export interface UiData {
   readonly gatesWithoutStation: readonly [UpgradeItem, UpgradeItem];
   readonly doubleBox: UpgradeItem;
   readonly tripleBox?: UpgradeItem;
-  /** 空中接单：结局之后才有，能买，或者买下之后的开关。 */
+  /** 返程接单：结局之后才有，能买，或者买下之后的开关。 */
   readonly airPickup?: UpgradeItem;
   /** 就近降落：没开放，能买，或者买下之后的开关。 */
   readonly nearbyLanding: UpgradeItem;
@@ -172,6 +172,8 @@ export interface UiData {
   readonly tagsShown: boolean;
   readonly business: BusinessView | null;
   readonly businessPanel: BusinessPanelView | null;
+  /** 结局之前的事件（下雨、店庆、业务突增）：日程纸条上的预报和时段标记。结局之后的事件在 businessPanel 里，这里为 null。 */
+  readonly events: EventView | null;
   readonly businessActionCount: number;
   /**
    * 核心里双层货箱的开放项是否已经打开。它随价签一起开放，价签出现之后改装单总是列出双层货箱，不再看这一项，
@@ -197,9 +199,9 @@ export interface UiData {
   readonly hasDayEnd: boolean;
   /** 配送数据里列出的最近几场高峰：订单还在状态里、能回看航线的，新的在前。 */
   readonly routePeaks: readonly RoutePeakEntry[];
-  /** 菜单里有「站长手册」：原城的经营档，第一次日结之后。 */
+  /** 菜单里有「成就」：原城的经营档，第一次日结之后。 */
   readonly handbookShown: boolean;
-  /** 站长手册的内容，只在手册开着时才算，别的时候为 null。 */
+  /** 成就的内容，只在成就开着时才算，别的时候为 null。 */
   readonly handbook: HandbookView | null;
   /** 现在贴出来的便签。 */
   readonly tip: TipView | null;
@@ -219,7 +221,7 @@ export interface UiView {
   readonly boardOffer?: BoardOffer;
   readonly dayEndOpen: boolean;
   readonly reportOpen?: boolean;
-  /** 站长手册开着：要算它的内容。 */
+  /** 成就开着：要算它的内容。 */
   readonly handbookOpen?: boolean;
   /** 挑战成绩里已经有通过的关：站点小卡上的信号旗选项放开。成绩不在经营档里，由页面启动时读到之后给。 */
   readonly flagUnlocked?: boolean;
@@ -234,7 +236,7 @@ export function refundLine(option: RefundOption): string {
 
 /**
  * 今天买的东西可以退回时，给小卡的退回按钮。先退飞机，再退停机位，最后退站，也就是买的顺序倒过来。
- * 退的是货运机时 what 写 cargo，退整座站时起降点写 pad，普通站点写 station。
+ * 退的是货运无人机时 what 写 cargo，退整座站时起降点写 pad，普通站点写 station。
  */
 export function refundOption(state: SimState, station: number): RefundOption | null {
   for (let i = state.drones.length - 1; i >= 0; i--) {
@@ -269,7 +271,7 @@ function takeoffAt(state: SimState, station: number): number {
   return n;
 }
 
-/** 归属这座站、没有退回的货运机架数，借来的不算。 */
+/** 归属这座站、没有退回的货运无人机架数，借来的不算。 */
 function cargoAt(state: SimState, station: number): number {
   let n = 0;
   for (const d of state.drones) if (!d.removed && d.home === station && d.loan === undefined && d.kind === 'cargo') n++;
@@ -317,7 +319,7 @@ function stationCard(state: SimState, id: number, flagUnlocked: boolean): Statio
 }
 
 /**
- * 改装单先列双层货箱、两级起降口、就近降落，再列机队改装和结局后的货箱、空中接单。
+ * 改装单先列双层货箱、两级起降口、就近降落，再列机队改装和结局后的货箱、返程接单。
  * 价签出现之后双层货箱总是列出，它随价签开放。起降口看选中的站（selected 是站的编号）：
  * 没选站，或者选中的站已经退回时，两行都写请先选择站点。
  */
@@ -461,6 +463,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     tagsShown: isUnlocked(state, 'priceTags'),
     business: businessPanel?.lines[0] ?? null,
     businessPanel,
+    events: earlyEventView(state),
     businessActionCount,
     doubleBoxShown: isUnlocked(state, 'doubleBox'),
     busy: busyCells(campaign.days[campaign.days.length - 1]?.busy ?? null),

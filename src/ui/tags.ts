@@ -1,7 +1,7 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { AIR_PICKUP_PRICE, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, cargoAvailable, dronePrice, districtShown, gatePrice, isOriginalCity, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, mapForCity, maxStationsOf, mechanicAvailable, nearestLandingPrice, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, stationBasePrice } from '../core/index.ts';
+import { AIR_PICKUP_PRICE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, cargoAvailable, dronePrice, districtShown, gatePrice, isOriginalCity, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, longestTripSteps, mapForCity, maxStationsOf, mechanicAvailable, nearestLandingPrice, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, stationBasePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
@@ -10,6 +10,7 @@ import { wholeMoney } from './money.ts';
 import type { UiHint } from './reasons.ts';
 import type { BuildKind, CandidateRoof } from './roofs.ts';
 import { candidateRoofs } from './roofs.ts';
+import { clockText } from './schedule.ts';
 
 /**
  * 点击之后做什么：执行一个命令，只显示一条提示，或者什么也不做。
@@ -39,7 +40,7 @@ export function tagFromQuote(quote: CommandQuote, money: number): TagState {
   return { price: quote.price, ok: quote.ok, dim: quote.kind === 'buy' && money < quote.price, reason: quote.reason };
 }
 
-/** 一座站上「加停机位」和「添飞机」两张价签，开放了货运机的城市（山城）再加一张「购买货运机」。 */
+/** 一座站上「加停机位」和「添飞机」两张价签，开放了货运无人机的城市（山城）再加一张「购买货运无人机」。 */
 export interface StationTags {
   readonly addBay: TagState;
   readonly addDrone: TagState;
@@ -84,7 +85,7 @@ export type UpgradeKey = keyof typeof STR.upgrades;
  * 第二行写什么：
  * desc 能买，写说明。owned 已经买过。locked 没开放，写开放的条件（就近降落要有第二座站，起降口 3 级要先到 2 级）。
  * needStation 没选中站点，起降口两行都要先选一座站。
- * toggle 就近降落和空中接单买下之后变成开关，写现在开着还是关着，旁边是切换的按钮。
+ * toggle 就近降落和返程接单买下之后变成开关，写现在开着还是关着，旁边是切换的按钮。
  */
 export type UpgradeNote = 'desc' | 'owned' | 'locked' | 'needStation' | 'toggle';
 
@@ -96,9 +97,9 @@ export interface UpgradeItem {
   readonly dim: boolean;
   readonly click: ClickAction;
   readonly lockText?: string;
-  /** 说明下面多写的一行，写法同适用条件。只有有每天定时限飞的城市（山城）的空中接单有：暂停的时段。 */
+  /** 说明下面多写的一行，写法同适用条件。只有有每天定时限飞的城市（山城）的返程接单有：暂停的时段。 */
   readonly pause?: string;
-  /** 只有 note 是 toggle 时有：就近降落或空中接单现在开着。 */
+  /** 只有 note 是 toggle 时有：就近降落或返程接单现在开着。 */
   readonly on?: boolean;
 }
 
@@ -173,13 +174,26 @@ export function tripleBoxItem(state: SimState): UpgradeItem | null {
 }
 
 /**
- * 空中接单。结局之后才列出。买下之后变成开关：点击发出 setAirPickup，免费，开着时点一下关，关着时点一下开，成功之后给一条系统提示。
+ * 返程接单暂停的时段，写成每天的时刻。有每天定时的限飞时（山城的夜市限飞），返程接单在限飞时段里和快要开始时暂停（核心的 airPickupOn）：
+ * 起点是限飞开始前一趟飞行的最长用时处，这个用时随电池、提速和货运无人机变（longestTripSteps），所以按现在的状态算。
+ * 终点是限飞结束的时刻。没有每天定时的限飞时为 null。
+ */
+export function airPickupPauseText(state: SimState): string | null {
+  const daily = state.config.dailyRestriction;
+  if (daily === undefined) return null;
+  const from = (((daily.start - longestTripSteps(state)) % DAY_STEPS) + DAY_STEPS) % DAY_STEPS;
+  return fmt(STR.upgrades.airPickup.pause, { start: clockText(from), end: clockText(daily.end) });
+}
+
+/**
+ * 返程接单。结局之后才列出。买下之后变成开关：点击发出 setAirPickup，免费，开着时点一下关，关着时点一下开，成功之后给一条系统提示。
  */
 export function airPickupItem(state: SimState): UpgradeItem | null {
   const campaign = state.campaign;
   if (campaign === null || campaign.ending === null) return null;
-  // 有每天定时的限飞时（山城的夜市限飞），空中接单在限飞时段里和快要开始时暂停，说明下面多写一行暂停的时段
-  const pause = state.config.dailyRestriction === undefined ? {} : { pause: STR.upgrades.airPickup.pause };
+  // 有每天定时的限飞时，说明下面多写一行暂停的时段
+  const pauseText = airPickupPauseText(state);
+  const pause = pauseText === null ? {} : { pause: pauseText };
   const owned = state.equipment.airPickup;
   if (owned !== undefined) {
     return {

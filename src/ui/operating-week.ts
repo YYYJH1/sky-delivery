@@ -1,7 +1,7 @@
 import { SHOPS, districtName, fmt, stationNumeral, STR } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import {
-  DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
+  SOUTH_MARKET_FAIR, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
   activeWeekSupport, dayOf, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
@@ -23,6 +23,9 @@ function weekActivities(state: SimState, week: OperatingWeek) {
   const inWeek = (day: number): boolean => day >= week.startDay && day < week.startDay + OPERATING_WEEK_DAYS;
   const booked = state.campaign?.districtActivity;
   const rows = [
+    ...week.days.flatMap(row => row.fair ? [{
+      day: row.day, settled: true, text: fmt(TEXT.marketResult, { day: row.day + 1, ...row.fair.market }),
+    }] : []),
     ...districtActivityRecords(state).filter((record) => inWeek(record.day)).map((record) => ({
       day: record.day,
       settled: true,
@@ -38,6 +41,33 @@ function weekActivities(state: SimState, week: OperatingWeek) {
   const offer = district !== undefined && isDistrictActivityDistrict(district) && districtActivityOffer(state, district) !== null
     ? { district, label: fmt(TEXT.bookActivity, { activity: districtActivityName(district) }) } : null;
   return { title: TEXT.activities, empty: TEXT.noActivities, rows, offer };
+}
+
+function weekDayDetails(row: OperatingWeek['days'][number] | undefined, activity: ReturnType<typeof districtActivityRecords>[number] | undefined): string[] {
+  if (!row) return [];
+  const score = (count: { onTime: number; total: number }) => count.total ? fmt(TEXT.score, count) : TEXT.empty;
+  const lines: string[] = [];
+  if (row.donor) lines.push(fmt(TEXT.donorDetail, {
+    help: score({ onTime: row.supportOnTime, total: row.supportTotal }),
+    district: districtName(row.donor.district as DistrictIndex), ordinary: score(row.donor.ordinary),
+  }));
+  const [first, second] = row.mealBatches ?? [];
+  if (first) lines.push(second ? fmt(TEXT.splitDetail, { first: score(first), second: score(second) })
+    : fmt(TEXT.mealDetail, { count: score(first) }));
+  if (row.fair) {
+    lines.push(fmt(TEXT.marketDetail, {
+      time: clockText(SOUTH_MARKET_FAIR.ticks[row.fair.slot]), market: score(row.fair.market), tea: score(row.fair.tea),
+    }));
+    if (row.fair.south.total) lines.push(fmt(TEXT.southDetail, { ...row.fair.south }));
+  }
+  if (activity?.district === DISTRICT_EAST_STATION) {
+    const [a, b] = activity.batches;
+    if (a && b) lines.push(fmt(STR.districtActivities.trains, {
+      firstOnTime: a.onTime, firstTotal: a.total, secondOnTime: b.onTime, secondTotal: b.total,
+    }));
+    if (activity.southEvening) lines.push(fmt(TEXT.southDetail, { ...activity.southEvening }));
+  }
+  return lines;
 }
 
 export function operatingWeekView(state: SimState) {
@@ -79,7 +109,9 @@ export function operatingWeekView(state: SimState) {
 
   const roster = Array.from({ length: OPERATING_WEEK_DAYS }, (_, index) => {
     const shiftDay = week.startDay + index;
-    return { index, focus: operatingWeekFocus(state, shiftDay), result: week.days.find(({ day: resultDay }) => resultDay === shiftDay) };
+    const result = week.days.find(row => row.day === shiftDay);
+    const activity = districtActivityRecords(state).find(row => row.day === shiftDay);
+    return { index, focus: operatingWeekFocus(state, shiftDay), result, details: weekDayDetails(result, activity) };
   });
   const done = week.days.length;
   const met = week.days.filter((row) => row.met).length;

@@ -1,4 +1,4 @@
-// 货运机的画法：比普通无人机大一号的四旋翼，机身下面一个长货箱，分三格，载几份就有几格装着货。
+// 货运无人机的画法：比普通无人机大一号的四旋翼，机身下面一个长货箱，分三格，载几份就有几格装着货。
 // 每个函数画在局部坐标的原点附近，机头朝上，调用者负责平移和旋转。纹理在运行时按需画（textures.ts），运行时只是精灵。
 // 颜色只用传进来的色板，货箱用小票白，和普通无人机的货箱一样。
 import { BASE_COLORS } from '../../content/palette.ts';
@@ -7,7 +7,7 @@ import { CARGO_POD, CARGO_ROTOR, podCells } from '../cargo-shape.ts';
 import { circle, fillWith, polyline, rect, roundRect, strokeLine, strokeWith } from './ctx.ts';
 import type { Ctx } from './ctx.ts';
 
-/** 机身六边形的顶点：和普通无人机的机身差不多大，货运机大在旋翼拉开的机架和机身下的货箱上。 */
+/** 机身六边形的顶点：和普通无人机的机身差不多大，货运无人机大在旋翼拉开的机架和机身下的货箱上。 */
 const BODY_POINTS: readonly (readonly [number, number])[] = [
   [0, -9],
   [5, -4.8],
@@ -20,7 +20,7 @@ const BODY_POINTS: readonly (readonly [number, number])[] = [
 /** 机臂从机身的两侧伸到旋翼：起点的位置。 */
 const ARM_FROM = { x: 3.6, y: 4.6 } as const;
 
-/** 货运机的外轮廓，用于纸白衬边和影子。extra 是向外扩的宽度。 */
+/** 货运无人机的外轮廓，用于纸白衬边和影子。extra 是向外扩的宽度。 */
 export function cargoDroneSilhouette(ctx: Ctx, color: string, extra: number): void {
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
@@ -58,7 +58,7 @@ export interface CargoDroneLook {
 }
 
 /**
- * 货运机的货箱：外框是蓝黑的细线，空的格里是一层蓝黑的淡色，装着货的格是小票白，带蓝黑的十字封带。
+ * 货运无人机的货箱：外框是蓝黑的细线，空的格里是一层蓝黑的淡色，装着货的格是小票白，带蓝黑的十字封带。
  * 货箱在机臂和机身下面，比机身宽，机头机尾都露出来一截。
  */
 function drawPod(ctx: Ctx, theme: Theme, load: number): void {
@@ -89,7 +89,7 @@ function drawPod(ctx: Ctx, theme: Theme, load: number): void {
   strokeWith(ctx, pal.ink, 1, 0.8);
 }
 
-/** 俯视的货运机，原点在机身中心，机头朝上。比 drawDrone 的普通无人机大一号。 */
+/** 俯视的货运无人机，原点在机身中心，机头朝上。比 drawDrone 的普通无人机大一号。 */
 export function drawCargoDrone(ctx: Ctx, theme: Theme, look: CargoDroneLook): void {
   const { pal } = theme;
   const ink = pal.ink;
@@ -137,7 +137,7 @@ export function drawCargoDrone(ctx: Ctx, theme: Theme, look: CargoDroneLook): vo
   strokeLine(ctx, -2.6, 6.6, 2.6, 6.6, ink, 1.15, 0.7);
 }
 
-/** 影子：与货运机同轮廓的色块，原点在机身中心。偏移和不透明度由精灵决定。 */
+/** 影子：与货运无人机同轮廓的色块，原点在机身中心。偏移和不透明度由精灵决定。 */
 export function drawCargoDroneShadow(ctx: Ctx, theme: Theme): void {
   cargoDroneSilhouette(ctx, theme.shadowColor, 0);
 }

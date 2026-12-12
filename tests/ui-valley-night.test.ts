@@ -67,7 +67,7 @@ function play(plan: Partial<ValleyNightPlan> = {}): ValleyNightChallenge {
   return challenge;
 }
 
-/** 游戏页面给纸条的数据：关卡的会话视图，加上纸条上的站点数、飞机数。选了货运机，开班之前就把这一架算进去。 */
+/** 游戏页面给纸条的数据：关卡的会话视图，加上纸条上的站点数、飞机数。选了货运无人机，开班之前就把这一架算进去。 */
 function panelView(challenge: ValleyNightChallenge, extra: Partial<PanelView> = {}): PanelView {
   const { state } = challenge;
   const view = challenge.view();
@@ -220,7 +220,7 @@ describe('地图册里的谷地夜市', () => {
 
   it('卡上写题目、地点和简介，开放之后按钮写「进入挑战」，有成绩写「再玩一班」，没开放写开放条件', () => {
     const text = STR.challenge.stages['valley-night'];
-    expect([text.title, text.area]).toEqual(['谷地夜市', '山城 · 谷地广场、东坡住宅']);
+    expect([text.title, text.area]).toEqual(['谷地夜市', '山城 · 谷地广场、东坡小区']);
     const open = walkTree(StageCard({ entry: stageEntries(records(), false, false, {}, true).valleyNight }));
     for (const line of [text.title, text.area, text.brief, STR.mapPicker.startChallenge]) expect(open.texts, line).toContain(line);
     const closed = walkTree(StageCard({ entry: stageEntries(records(), false, false).valleyNight }));
@@ -252,16 +252,16 @@ describe('开班纸条上的选择', () => {
     const challenge = createValleyNightChallenge();
     const choices = valleyNightChoices(challenge.view().valleyNight!, 508);
     expect(choices.stations.map(({ text, pressed }) => [text, pressed])).toEqual([['夜市南口', true], ['夜市北口', false]]);
-    expect(choices.modes.map(({ text, pressed }) => [text, pressed])).toEqual([['按预计送达派单', true], ['限飞时车留给夜市内订单', false]]);
+    expect(choices.modes.map(({ text, pressed }) => [text, pressed])).toEqual([['按预计送达派单', true], ['限飞时只接夜市内订单', false]]);
     expect(choices.purchases.map(({ text, pressed, dim }) => [text, pressed, dim])).toEqual([
-      [`购买地面车${GAP}¥180`, false, false], [`新建中转站${GAP}¥150`, false, false], [`购买货运机${GAP}¥508`, false, false],
+      [`购买配送车${GAP}¥180`, false, false], [`新建充电站${GAP}¥150`, false, false], [`购买货运无人机${GAP}¥508`, false, false],
     ]);
     expect(choices.stations.map(({ change }) => change)).toEqual([{ station: 'near' }, { station: 'far' }]);
     expect(choices.modes.map(({ change }) => change)).toEqual([{ mode: 'eta' }, { mode: 'reserveDuringRestriction' }]);
     expect(choices.purchases.map(({ change }) => change)).toEqual([{ extraVehicle: true }, { reach: 'transfer' }, { reach: 'cargo' }]);
   });
 
-  it('选了的按下，再点一下取消：地面车是开关，中转站和货运机互相换', () => {
+  it('选了的按下，再点一下取消：配送车是开关，充电站和货运无人机互相换', () => {
     const challenge = prepare({ station: 'far', mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'transfer' });
     const choices = valleyNightChoices(challenge.view().valleyNight!, 508);
     expect(choices.stations.map(({ pressed }) => pressed)).toEqual([false, true]);
@@ -270,16 +270,16 @@ describe('开班纸条上的选择', () => {
     expect(choices.purchases.map(({ change }) => change)).toEqual([{ extraVehicle: false }, { reach: 'none' }, { reach: 'cargo' }]);
   });
 
-  it('钱不够买的变淡：买了地面车，货运机变淡，中转站不变淡，买了货运机，地面车变淡', () => {
+  it('钱不够买的变淡：买了配送车，货运无人机变淡，充电站不变淡，买了货运无人机，配送车变淡', () => {
     const withVehicle = valleyNightChoices(prepare({ extraVehicle: true }).view().valleyNight!, 508);
     expect(withVehicle.purchases.map(({ dim }) => dim)).toEqual([false, false, true]);
     const withCargo = valleyNightChoices(prepare({ reach: 'cargo' }).view().valleyNight!, 508);
     expect(withCargo.purchases.map(({ dim }) => dim)).toEqual([true, false, false]);
-    // 中转站和货运机互相换，不是两样都买：选了货运机再点中转站，换成中转站
+    // 充电站和货运无人机互相换，不是两样都买：选了货运无人机再点充电站，换成充电站
     expect(withCargo.purchases[1]!.change).toEqual({ reach: 'transfer' });
   });
 
-  it('花费的算法和关卡一致：地面车 180，中转站 150，货运机 508，同一时间只有中转站和货运机里的一样', () => {
+  it('花费的算法和关卡一致：配送车 180，充电站 150，货运无人机 508，同一时间只有充电站和货运无人机里的一样', () => {
     const { prices } = createValleyNightChallenge().view().valleyNight!;
     const plans: ValleyNightPlan[] = [
       { station: 'near', mode: 'eta', extraVehicle: false, reach: 'none' }, { station: 'near', mode: 'eta', extraVehicle: true, reach: 'none' },
@@ -293,13 +293,13 @@ describe('开班纸条上的选择', () => {
     }
   });
 
-  it('开班后写出的做法：地面站的路口，派单方式，再加买了什么，每样一行，没买的不写', () => {
+  it('开班后写出的做法：车库的路口，派单方式，再加买了什么，每样一行，没买的不写', () => {
     expect(valleyNightPlanLines({ station: 'near', mode: 'eta', extraVehicle: false, reach: 'none' })).toEqual([
-      { key: 'station', text: `地面站${GAP}夜市南口` }, { key: 'mode', text: `派单方式${GAP}按预计送达派单` },
+      { key: 'station', text: `车库${GAP}夜市南口` }, { key: 'mode', text: `派单方式${GAP}按预计送达派单` },
     ]);
     expect(valleyNightPlanLines({ station: 'far', mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'cargo' })).toEqual([
-      { key: 'station', text: `地面站${GAP}夜市北口` }, { key: 'mode', text: `派单方式${GAP}限飞时车留给夜市内订单` },
-      { key: 'vehicle', text: '已购买地面车' }, { key: 'cargo', text: '已购买货运机' },
+      { key: 'station', text: `车库${GAP}夜市北口` }, { key: 'mode', text: `派单方式${GAP}限飞时只接夜市内订单` },
+      { key: 'vehicle', text: '已购买配送车' }, { key: 'cargo', text: '已购买货运无人机' },
     ]);
     expect(valleyNightPlanLines({ station: 'near', mode: 'eta', extraVehicle: true, reach: 'transfer' }).map(({ key }) => key)).toEqual(['station', 'mode', 'vehicle', 'transfer']);
   });
@@ -314,8 +314,8 @@ describe('开班纸条上的选择', () => {
       'challenge-valley-purchase-vehicle', 'challenge-valley-purchase-transfer', 'challenge-valley-purchase-cargo', 'challenge-start', 'challenge-return',
     ]) expect(parts, part).toContain(part);
     for (const text of [
-      '谷地夜市', '山城 · 谷地广场、东坡住宅', '1 个站点，4 架无人机', '准备预算 ¥508', STR.challenge.stages['valley-night'].help, '即将限飞', '17:50 至 18:50',
-      '夜市内订单准时率至少 70%', '东坡订单准时率至少 60%', '下单时段 17:50 至 18:50', '下单时段 17:10 至 20:10', '地面站建在',
+      '谷地夜市', '山城 · 谷地广场、东坡小区', '1 个站点，4 架无人机', '准备预算 ¥508', STR.challenge.stages['valley-night'].help, '即将限飞', '17:50 至 18:50',
+      '夜市内订单准时率至少 70%', '东坡订单准时率至少 60%', '下单时段 17:50 至 18:50', '下单时段 17:10 至 20:10', '车库位置',
       '夜市内订单准时率达到 90%、东坡订单准时率达到 80%，可获进阶成绩。', '开始值班', '返回经营',
     ]) expect(texts, text).toContain(text);
     // 两项目标的进阶线不同，写逐项的说明，不写整关的那一句
@@ -343,7 +343,7 @@ describe('开班纸条上的选择', () => {
     expect(classOf(chosen.part('challenge-valley-purchase-transfer')!).split(' ')).not.toContain('dim');
   });
 
-  it('买了东西，预算一行写剩余，纸条上的飞机数跟着货运机加一，取消之后恢复', () => {
+  it('买了东西，预算一行写剩余，纸条上的飞机数跟着货运无人机加一，取消之后恢复', () => {
     const challenge = prepare({ extraVehicle: true, reach: 'transfer' });
     expect(challenge.view()).toMatchObject({ budget: 508, spent: 330, remainingBudget: 178, phase: 'setup' });
     expect(render(panelView(challenge), { onValleyPlan: () => undefined }).texts).toEqual(expect.arrayContaining(['准备预算 ¥508', '剩余 ¥178', '1 个站点，4 架无人机']));
@@ -358,7 +358,7 @@ describe('开班纸条上的选择', () => {
     expect(districtName(0, 'mountain')).toBe('西坡餐街');
     const view = render(panelView(createValleyNightChallenge()), { onFocusDistrict: () => undefined });
     expect(view.parts).toEqual(expect.arrayContaining(['challenge-district-overview', 'challenge-district-0', 'challenge-district-1', 'challenge-district-2']));
-    expect(view.texts).toEqual(expect.arrayContaining(['全图', '西坡餐街', '谷地广场', '东坡住宅']));
+    expect(view.texts).toEqual(expect.arrayContaining(['全图', '西坡餐街', '谷地广场', '东坡小区']));
     expect(code('challenge-panel.tsx')).toContain("'valley-night': VALLEY_NIGHT_FOCUS,");
   });
 
@@ -372,7 +372,7 @@ describe('开班纸条上的选择', () => {
 });
 
 describe('交给核心的计划', () => {
-  it('点按钮的改动交给关卡的 setPlan，开班前生效，开班时落实：选了的路口、派单方式、地面车和中转站', () => {
+  it('点按钮的改动交给关卡的 setPlan，开班前生效，开班时落实：选了的路口、派单方式、配送车和充电站', () => {
     const challenge = createValleyNightChallenge();
     const choices = valleyNightChoices(challenge.view().valleyNight!, 508);
     for (const change of [choices.stations[1]!.change, choices.modes[1]!.change, choices.purchases[0]!.change, choices.purchases[1]!.change]) {
@@ -388,7 +388,7 @@ describe('交给核心的计划', () => {
     expect(challenge.view().valleyNight!.plan).toEqual({ station: 'far', mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'transfer' });
   });
 
-  it('钱不够时点按钮没有用：买了地面车再点货运机，选择不变', () => {
+  it('钱不够时点按钮没有用：买了配送车再点货运无人机，选择不变', () => {
     const challenge = prepare({ extraVehicle: true });
     const choices = valleyNightChoices(challenge.view().valleyNight!, 508);
     expect(choices.purchases[2]!.dim).toBe(true);
@@ -414,7 +414,7 @@ describe('值班纸条和结算纸条', () => {
     expect(running.parts).not.toContain('challenge-valley-plan');
     expect(running.parts).toEqual(expect.arrayContaining(['challenge-valley-lines', 'challenge-valley-line-station', 'challenge-valley-line-mode', 'challenge-valley-line-vehicle', 'challenge-valley-line-transfer']));
     expect(running.parts).not.toContain('challenge-valley-line-cargo');
-    expect(running.texts).toEqual(expect.arrayContaining([`地面站${GAP}夜市北口`, `派单方式${GAP}按预计送达派单`, '已购买地面车', '已新建中转站']));
+    expect(running.texts).toEqual(expect.arrayContaining([`车库${GAP}夜市北口`, `派单方式${GAP}按预计送达派单`, '已购买配送车', '已新建充电站']));
     const reasons = plazaGroundReasonLine({ ground: 2, waitingForLift: 1, detour: 0 })!;
     expect(reasons).toBe(`地面配送 2 单${GAP}等待解禁 1 单`);
     expect(running.part('challenge-valley-reasons')).toBeDefined();
@@ -429,26 +429,26 @@ describe('值班纸条和结算纸条', () => {
     expect(view).toMatchObject({ phase: 'complete', passed: false });
     const result = render(panelView(challenge));
     expect(result.parts).toEqual(expect.arrayContaining(['challenge-result', 'challenge-valley-lines', 'challenge-goal-0', 'challenge-goal-1', 'challenge-retry']));
-    expect(result.texts).toEqual(expect.arrayContaining([`地面站${GAP}夜市南口`, '夜市内订单', '东坡订单', STR.challenge.missed]));
+    expect(result.texts).toEqual(expect.arrayContaining([`车库${GAP}夜市南口`, '夜市内订单', '东坡订单', STR.challenge.missed]));
     // 默认做法夜市内订单过线、东坡订单不过线：只有第二项有重试建议
     expect(result.parts).not.toContain('challenge-retry-hint-0');
     expect(result.parts).toContain('challenge-retry-hint-1');
-    expect(result.texts).toContain('试在谷地新建中转站，或购买一架货运机。');
+    expect(result.texts).toContain('试在谷地新建充电站，或购买一架货运无人机。');
     expect(result.texts).toContain('目标 60%');
     // 东坡订单这一项里最多单没有准时的下单时段，写在重试建议的上面，片区名按山城写
-    expect(result.texts.some((text) => text.startsWith('东坡住宅 '))).toBe(true);
+    expect(result.texts.some((text) => text.startsWith('东坡小区 '))).toBe(true);
   });
 
-  it('夜市内订单没过线的做法：重试建议写南口和再买一辆地面车，片区名是谷地广场', () => {
+  it('夜市内订单没过线的做法：重试建议写南口和再买一辆配送车，片区名是谷地广场', () => {
     const challenge = play({ station: 'far', mode: 'reserveDuringRestriction', reach: 'transfer' });
     expect(challenge.view().goals[0].result!.passed).toBe(false);
     const result = render(panelView(challenge));
     expect(result.parts).toContain('challenge-retry-hint-0');
-    expect(result.texts).toContain('试把地面站建在夜市南口，或再购买一辆地面车。');
+    expect(result.texts).toContain('试把车库建在夜市南口，或再购买一辆配送车。');
     expect(result.texts.some((text) => text.startsWith('谷地广场 '))).toBe(true);
   });
 
-  it('通关的结算：南口留车货运机进阶，写进阶达标，没有「下一关」，也不写调度挑战六关全部通过', () => {
+  it('通关的结算：南口留车货运无人机进阶，写进阶达标，没有「下一关」，也不写调度挑战六关全部通过', () => {
     const challenge = play({ mode: 'reserveDuringRestriction', reach: 'cargo' });
     const view = challenge.view();
     expect([view.passed, view.stretch]).toEqual([true, true]);
@@ -511,15 +511,15 @@ describe('文字', () => {
   it('关卡名、地点、简介和帮助', () => {
     const text = STR.challenge.stages['valley-night'];
     expect(text.title).toBe('谷地夜市');
-    expect(text.brief).toBe('夜市限飞时，只有地面车能把单送进夜市。西坡站的无人机满电也无法往返东坡较远的楼。送往这些楼的订单需要中转站或货运机。');
-    expect(text.help).toBe('开班前选择地面站的路口和派单方式。地面站自带一辆地面车。准备预算可以再购买一辆地面车、新建中转站，或者改为购买货运机。中转站建在谷地东北角。');
+    expect(text.brief).toBe('夜市限飞时，只有配送车能把订单送进夜市。西坡站的无人机满电无法往返东坡较远的楼。送往这些楼的订单需要充电站或货运无人机。');
+    expect(text.help).toBe('开班前选择车库的路口和派单方式。车库自带一辆配送车。准备预算可再购买一辆配送车、新建充电站，或改为购买一架货运无人机。充电站建在谷地东北角。');
   });
 
-  it('简介和帮助说的与关卡一致：西坡站的无人机满电也往返不了东坡较远的楼，较近的楼往返得了，地面站自带一辆地面车', () => {
+  it('简介和帮助说的与关卡一致：西坡站的无人机满电无法往返东坡较远的楼，较近的楼往返得了，车库自带一辆配送车', () => {
     const text = STR.challenge.stages['valley-night'];
-    expect(text.brief).toContain('满电也无法往返东坡较远的楼');
-    expect(text.help).toContain('地面站自带一辆地面车');
-    expect(text.help).toContain('新建中转站');
+    expect(text.brief).toContain('满电无法往返东坡较远的楼');
+    expect(text.help).toContain('车库自带一辆配送车');
+    expect(text.help).toContain('新建充电站，或改为购买一架货运无人机');
     const state = prepare().state;
     const drone = state.drones[0]!;
     const west = state.world.merchants.filter((shop) => shop.district === 0);
@@ -534,14 +534,14 @@ describe('文字', () => {
     const station = state.stations[0]!;
     const away = (building: (typeof east)[number]): number => Math.hypot(building.x - station.x, building.y - station.y);
     expect(Math.min(...unreachable.map(away))).toBeGreaterThan(Math.min(...reachable.map(away)));
-    // 地面站自带的第一辆车：不买第二辆时开班后也有一辆
+    // 车库自带的第一辆车：不买第二辆时开班后也有一辆
     const started = prepare();
     started.start();
     expect(started.state.ground!.vehicles).toHaveLength(1);
   });
 
-  it('帮助里说的准备预算：可以再购买一辆地面车、新建中转站，或者改为购买货运机，货运机用完全部预算，不能再加买地面车', () => {
-    expect(STR.challenge.stages['valley-night'].help).toContain('准备预算可以再购买一辆地面车、新建中转站，或者改为购买货运机。');
+  it('帮助里说的三种买法和准备预算', () => {
+    expect(STR.challenge.stages['valley-night'].help).toContain('准备预算可再购买一辆配送车、新建充电站，或改为购买一架货运无人机。');
     const challenge = createValleyNightChallenge();
     const support = challenge.valleyNight;
     expect(support.setPlan({ extraVehicle: true, reach: 'transfer' })).toBe(true);
@@ -555,16 +555,16 @@ describe('文字', () => {
   it('两项目标名、重试建议、开放条件和选择的文字', () => {
     expect(STR.challenge.goals['valley-night-inside']).toBe('夜市内订单');
     expect(STR.challenge.goals['valley-night-east']).toBe('东坡订单');
-    expect(STR.challenge.retryHint.goals['valley-night-inside']).toBe('试把地面站建在夜市南口，或再购买一辆地面车。');
-    expect(STR.challenge.retryHint.goals['valley-night-east']).toBe('试在谷地新建中转站，或购买一架货运机。');
+    expect(STR.challenge.retryHint.goals['valley-night-inside']).toBe('试把车库建在夜市南口，或再购买一辆配送车。');
+    expect(STR.challenge.retryHint.goals['valley-night-east']).toBe('试在谷地新建充电站，或购买一架货运无人机。');
     expect(STR.challenge.valleyNightLocked).toBe('完成水乡经营后开放');
     const night = STR.challenge.valleyNight;
-    expect([night.stationLabel, night.stations.near, night.stations.far]).toEqual(['地面站建在', '夜市南口', '夜市北口']);
-    expect([night.modes.eta, night.modes.reserveDuringRestriction]).toEqual(['按预计送达派单', '限飞时车留给夜市内订单']);
+    expect([night.stationLabel, night.stations.near, night.stations.far]).toEqual(['车库位置', '夜市南口', '夜市北口']);
+    expect([night.modes.eta, night.modes.reserveDuringRestriction]).toEqual(['按预计送达派单', '限飞时只接夜市内订单']);
     expect([fmt(night.vehicle, { price: 120 }), fmt(night.transfer, { price: 90 }), fmt(night.cargo, { price: 318 })]).toEqual([
-      `购买地面车${GAP}¥120`, `新建中转站${GAP}¥90`, `购买货运机${GAP}¥318`,
+      `购买配送车${GAP}¥120`, `新建充电站${GAP}¥90`, `购买货运无人机${GAP}¥318`,
     ]);
-    expect([night.vehicleChosen, night.transferChosen, night.cargoChosen]).toEqual(['已购买地面车', '已新建中转站', '已购买货运机']);
+    expect([night.vehicleChosen, night.transferChosen, night.cargoChosen]).toEqual(['已购买配送车', '已新建充电站', '已购买货运无人机']);
   });
 });
 

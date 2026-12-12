@@ -135,7 +135,9 @@ describe('纯逻辑：不读系统时钟，不用随机数，不碰 DOM、定时
   it('src/app 里只有 browser.ts 能碰 DOM 和系统时钟，其余文件都是纯逻辑', () => {
     const pure = APP_FILES.filter((f) => relative(APP, f) !== 'browser.ts');
     expect(hits(pure, [...COMMON, ...BROWSER_ONLY])).toEqual([]);
-    expect(hits([join(APP, 'browser.ts')], COMMON)).toEqual([]);
+    // browser.ts 是适配层：定时器和单调时钟从真实环境里取出来，交给驱动用（测试里传假的），别的限制照旧
+    const adapterMay = new Set(['performance', 'timers']);
+    expect(hits([join(APP, 'browser.ts')], COMMON.filter(([, label]) => !adapterMay.has(label)))).toEqual([]);
   });
 
   it('整个 src/save 和 src/app 里，读系统时钟的只有 browser.ts 里的一处 Date.now', () => {

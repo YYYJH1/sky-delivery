@@ -18,7 +18,7 @@ export interface ProcurementView {
   readonly price: number;
   readonly canHire: boolean;
   readonly reserve: number;
-  /** 为第三个片区（原城和水乡的大学城，山城的东坡住宅）留开通费：开关的状态、说明和按钮上的字。 */
+  /** 为第三个片区（原城和水乡的大学城，山城的东坡小区）留开通费：开关的状态、说明和按钮上的字。 */
   readonly campusReserve: { readonly enabled: boolean; readonly text: string; readonly label: string; readonly cancel: string } | null;
   readonly specialistReserve: string | null;
   readonly rows: readonly ProcurementRow[];

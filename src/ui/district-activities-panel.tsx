@@ -47,6 +47,7 @@ function RecentActivities({ recent }: { recent: DistrictActivityCard['recent'] }
             <li key={row.day} data-part="district-activity-recent-row">
               <span data-part="district-activity-recent-first">{row.first}</span>
               <span data-part="district-activity-recent-second">{row.second}</span>
+              {row.south && <span data-part="district-activity-recent-south">{row.south}</span>}
               {row.batches === null ? null : <span data-part="district-activity-recent-batches">{row.batches}</span>}
             </li>
           ))}

@@ -1,7 +1,8 @@
-// 没有地面车时，核心的行为与加地面车之前逐步完全相同：
+// 没有配送车时，核心的行为与加配送车之前逐步完全相同：
 // 沙盒（含限飞和轻量派单）、经营模式、五关调度挑战、老街首班、东站两班车，
 // 每一步的状态哈希（和每 25 步一次的派单预览）折成的校验链，要和加车之前的提交 8fa5087 上生成的基线一致。
 // 基线在 tests/fixtures/ground-baseline.json，运行的定义在 tests/ground-baseline-runs.ts。
+import './baseline-content-14.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,7 @@ const fixture = JSON.parse(readFileSync(join(here, 'fixtures', 'ground-baseline.
   runs: Record<string, ChainEntry>;
 };
 
-describe('没有地面车时与加车之前逐步一致', () => {
+describe('没有配送车时与加车之前逐步一致', () => {
   it('基线覆盖沙盒、经营模式和全部七个短关', () => {
     const names = BASELINE_RUNS.map((run) => run.name);
     for (const challenge of CHALLENGES) expect(names).toContain(challenge.id);
@@ -39,7 +40,7 @@ describe('没有地面车时与加车之前逐步一致', () => {
   });
 });
 
-/** 状态里有地面配送，但是没有车：路网只有一个节点，没有地面站。 */
+/** 状态里有地面配送，但是没有车：路网只有一个节点，没有车库。 */
 function attachEmptyGround(state: SimState): void {
   attachGround(state, { network: createRoadNetwork({ nodes: [{ x: 0, y: 0 }], edges: [] }), stations: [], vehicles: [] });
 }

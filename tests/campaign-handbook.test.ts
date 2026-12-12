@@ -1,4 +1,4 @@
-// 站长手册的判定：十二项目标各自的达成、没达成和门槛边上，最好一次的记录，只在原城的经营档里有，
+// 成就的判定：十二项目标各自的达成、没达成和门槛边上，最佳的记录，只在原城的经营档里有，
 // 判定不改变经营结果，随存档保存、旧档读入时从空开始，达成的项数换来三种屋顶装饰。
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -82,7 +82,7 @@ describe('高峰小结判定：午高峰和晚高峰的准时率', () => {
     judgeHandbookPeak(state, peak(1, 'noon', minOrders, need - 1));
     judgeHandbookPeak(state, peak(2, 'noon', minOrders - 1, minOrders - 1));
     expect(done(state, 'noonOnTime')).toBeNull();
-    // 来单不够的一场不记最好一次，免得「一单一单都准时」盖过真正的成绩
+    // 来单不够的一场不记最佳，免得「一单一单都准时」盖过真正的成绩
     expect(handbookBest(state, 'noonOnTime')).toBe(Math.floor((100 * (need - 1)) / minOrders));
   });
 
@@ -102,7 +102,7 @@ describe('高峰小结判定：午高峰和晚高峰的准时率', () => {
     expect(done(state, 'noonOnTime')).toBe(2);
   });
 
-  it('最好一次取整数百分率，取最大的', () => {
+  it('最佳取整数百分率，取最大的', () => {
     const state = quietState();
     const n = V.noonOnTime.minOrders;
     judgeHandbookPeak(state, peak(0, 'noon', n, Math.floor(n * 0.6)));
@@ -130,7 +130,7 @@ describe('高峰小结判定：一场高峰没有一单超时或取消', () => {
     expect(handbookBest(state, 'cleanPeak')).toBe(1);
   });
 
-  it('最好一次是超时和取消合计最少的一场，越少越好', () => {
+  it('最佳是超时和取消合计最少的一场，越少越好', () => {
     const state = quietState();
     judgeHandbookPeak(state, peak(0, 'noon', minOrders + 10, minOrders, 6, 4));
     judgeHandbookPeak(state, peak(1, 'noon', minOrders + 10, minOrders + 6, 3, 1));
@@ -161,7 +161,7 @@ describe('日结判定：一天的订单、取消、准时送达和收入', () =
     expect(done(state, 'onTimeDay')).toBe(5);
   });
 
-  it('一天收入：刚好够算，差一点不算，最好一次取整', () => {
+  it('一天收入：刚好够算，差一点不算，最佳取整', () => {
     const state = quietState();
     settle(state, dayRecord(0, { income: V.incomeDay.income - 0.01 }));
     expect(done(state, 'incomeDay')).toBeNull();
@@ -245,7 +245,7 @@ describe('日结判定：团餐', () => {
     expect(done(state, 'groupMeal')).toBe(7);
   });
 
-  it('差一单不算，最好一次记下准时率；试单、还在结算的、别的业务都不算', () => {
+  it('差一单不算，最佳记下准时率；试单、还在结算的、别的业务都不算', () => {
     const state = quietState();
     settle(state, dayRecord(0, { business: [row(1, size, size - 1)] }));
     expect(done(state, 'groupMeal')).toBeNull();
@@ -296,7 +296,7 @@ describe('日结判定：一架无人机一天送达', () => {
     expect(busiestDroneOnDay(state, 4)).toBe(0);
   });
 
-  it('够门槛算达成，差一单不算，最好一次记下最多的一架', () => {
+  it('够门槛算达成，差一单不算，最佳记下最多的一架', () => {
     const state = quietState();
     const need = V.droneDay.orders;
     deliver(state, 0, 0, need - 1);
@@ -339,7 +339,7 @@ describe('日结判定：看日结之后局面的三项', () => {
     expect(done(state, 'fewStations')).toBe(10);
   });
 
-  it('站点多一个、有一个片区差一星，都不算；站点多时不记最好一次', () => {
+  it('站点多一个、有一个片区差一星，都不算；站点多时不记最佳', () => {
     const rule = V.fewStations;
     const crowded = city([rule.stars, rule.stars, rule.stars], rule.maxStations + 1);
     settle(crowded, dayRecord(10));
@@ -381,7 +381,7 @@ describe('日结判定：看日结之后局面的三项', () => {
     expect(done(state, 'businessTier')).toBe(8);
   });
 
-  it('份数少一份、有一份差一档、多签了一份没到档，都不算；最好一次记下到档的份数', () => {
+  it('份数少一份、有一份差一档、多签了一份没到档，都不算；最佳记下到档的份数', () => {
     const { tier, minSigned } = V.businessTier;
     const few = business(Array.from({ length: minSigned - 1 }, () => tier));
     settle(few, dayRecord(1));
@@ -422,7 +422,7 @@ describe('日结判定：看日结之后局面的三项', () => {
     expect(done(state, 'allFiveStars')).toBe(30);
   });
 
-  it('结局之前不算，有一个片区没开通或差一星也不算，最好一次记下到五星的片区数', () => {
+  it('结局之前不算，有一个片区没开通或差一星也不算，最佳记下到五星的片区数', () => {
     const early = fiveStarCity();
     campaignOf(early).ending = null;
     settle(early, dayRecord(30));

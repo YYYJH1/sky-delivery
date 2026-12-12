@@ -1,4 +1,4 @@
-// 经营模式里的地面站和车：建站、买车、退回、车位和站数上限、派单方式，车和无人机一起比，每天定时的限飞，以及存档。
+// 经营模式里的车库和车：建站、买车、退回、车位和站数上限、派单方式，车和无人机一起比，每天定时的限飞，以及存档。
 // 内容表用 tests/campaign-ground-helpers.ts 里的一张小环路，接在原城的经营状态上。
 import { afterEach, describe, expect, it } from 'vitest';
 import { EAST_STATION_MAP } from '../src/content/map_v1.ts';
@@ -14,7 +14,7 @@ import { WALL } from './save-helpers.ts';
 
 const BUY_STATION: Command = { type: 'buildGroundStation', node: 0 };
 
-/** 建一座地面站（0 号节点）并买一辆车。 */
+/** 建一座车库（0 号节点）并买一辆车。 */
 function withVehicle(options: Parameters<typeof groundCampaign>[0] = {}): SimState {
   const state = groundCampaign(options);
   must(state, BUY_STATION);
@@ -31,7 +31,7 @@ function resume(state: SimState): SimState {
 }
 
 describe('地面配送的内容表接在经营状态上', () => {
-  it('接上之后：路网、规则和夜市限飞区进状态，没有地面站，没有车，派单方式按预计送达', () => {
+  it('接上之后：路网、规则和夜市限飞区进状态，没有车库，没有车，派单方式按预计送达', () => {
     const state = groundCampaign();
     const ground = state.ground!;
     expect(ground.stations).toEqual([]);
@@ -110,7 +110,7 @@ describe('城市的地图表带着 ground 时，开局的经营状态自带它',
   });
 });
 
-describe('经营命令：建地面站', () => {
+describe('经营命令：建车库', () => {
   it('在可建的路口建站：按价格扣钱，记下哪天建的，编号从 0 起，路口上能查到它', () => {
     const state = groundCampaign({ money: 1000 });
     expect(quoteCommand(state, BUY_STATION)).toEqual({ ok: true, reason: null, kind: 'buy', price: 200 });
@@ -195,7 +195,7 @@ describe('经营命令：买车', () => {
   });
 });
 
-describe('经营命令：退回地面站和车', () => {
+describe('经营命令：退回车库和车', () => {
   it('当天买的车原价退回：钱回来，车记为已退回，编号不回收，再退被拒', () => {
     const state = withVehicle({ money: 1000 });
     const before = campaignOf(state).money;
@@ -268,7 +268,7 @@ describe('经营命令：退回地面站和车', () => {
     expect(must(state, { type: 'buildGroundStation', node: 3 })).toBe(1);
   });
 
-  it('没有地面配送的城市和短关里的地面站，这几个命令都不起作用', () => {
+  it('没有地面配送的城市和短关里的车库，这几个命令都不起作用', () => {
     for (const command of [
       { type: 'refundVehicle', vehicle: 0 }, { type: 'refundGroundStation', station: 0 }, { type: 'setGroundDispatchMode', mode: 'eta' },
     ] as const) expectRejected(quietState(), command, 'unknownTarget');
@@ -478,7 +478,7 @@ describe('存档：车在路上时读档，回到原来的路段和位置', () =
     expect(hashState(restored)).toBe(hashState(state));
   });
 
-  it('没有地面站和车的存档里有路网和规则，读回来逐字段相同；没有地面配送的存档里什么也没有', () => {
+  it('没有车库和车的存档里有路网和规则，读回来逐字段相同；没有地面配送的存档里什么也没有', () => {
     const state = groundCampaign();
     const saved = serializeSave(state, WALL);
     if (!saved.ok) throw new Error(saved.reason.message);
@@ -491,7 +491,7 @@ describe('存档：车在路上时读档，回到原来的路段和位置', () =
     expect(plain.ok && plain.text.includes('dailyRestriction')).toBe(false);
   });
 
-  describe('存档校验：坏的地面站、车和规则被拒绝', () => {
+  describe('存档校验：坏的车库、车和规则被拒绝', () => {
     type Json = Record<string, any>;
 
     function broken(mutate: (state: Json) => void): string {
@@ -511,11 +511,11 @@ describe('存档：车在路上时读档，回到原来的路段和位置', () =
       ['规则的车位是 0', (state) => (state.ground.rules.vehicleSlots = 0)],
       ['规则的价格不是数', (state) => (state.ground.rules.vehiclePrice = 'a')],
       ['规则缺一项', (state) => delete state.ground.rules.maxStations],
-      ['地面站的购买记录不对', (state) => (state.ground.stations[0].built = { day: 'x', paid: 1 })],
+      ['车库的购买记录不对', (state) => (state.ground.stations[0].built = { day: 'x', paid: 1 })],
       ['车的购买记录不对', (state) => (state.ground.vehicles[0].bought = { day: 0 })],
       ['车退回了，却还有路线', (state) => Object.assign(state.ground.vehicles[0], { removed: true, route: [{ kind: 0, order: 0 }] })],
       ['车退回了，却不在站里待命', (state) => Object.assign(state.ground.vehicles[0], { removed: true, state: 1 })],
-      ['车还在用，它的地面站已经退回', (state) => (state.ground.stations[0].removed = true)],
+      ['车还在用，它的车库已经退回', (state) => (state.ground.stations[0].removed = true)],
       ['退回的标记不是真假', (state) => (state.ground.vehicles[0].removed = 'yes')],
     ];
 
@@ -531,7 +531,7 @@ describe('存档：车在路上时读档，回到原来的路段和位置', () =
   });
 });
 
-describe('没有地面站和车时，经营状态里的地面配送什么也不改', () => {
+describe('没有车库和车时，经营状态里的地面配送什么也不改', () => {
   it('接上内容表但没有站和车：派单、飞行和统计与没接地面配送的状态逐步相同（除了限飞）', () => {
     const noWindow: CityGroundV1 = { roads: GROUND_TABLE.roads, rules: GROUND_TABLE.rules };
     const a = groundCampaign({ drone: 'near', table: noWindow });

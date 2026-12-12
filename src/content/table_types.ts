@@ -49,8 +49,8 @@ export interface MapPointV1 {
 }
 
 /**
- * 一座城市的地面配送内容表：地面车走的路网，玩家建地面站和买车的规则，每天定时的限飞。
- * 路网里挂的店和楼用这张地图的编号。地图表没有这一项的城市没有地面车，也没有定时限飞。
+ * 一座城市的地面配送内容表：配送车走的路网，玩家建车库和买车的规则，每天定时的限飞。
+ * 路网里挂的店和楼用这张地图的编号。地图表没有这一项的城市没有配送车，也没有定时限飞。
  */
 export interface CityGroundV1 {
   roads: RoadNetworkSpec;
@@ -69,8 +69,8 @@ export interface MapV1 {
   buildings: MapBuildingV1[];
   roofs: MapRoofV1[];
   river: MapPointV1[]; // 一条折线，只供画面用
-  ground?: CityGroundV1; // 地面配送，没有这一项的城市没有地面车
-  transfer?: TransferRules; // 中转站：候选位置、价格和充电位数，没有这一项的城市没有中转站
+  ground?: CityGroundV1; // 地面配送，没有这一项的城市没有配送车
+  transfer?: TransferRules; // 充电站：候选位置、价格和充电位数，没有这一项的城市没有充电站
 }
 
 export interface EconomyV1 {
@@ -95,7 +95,7 @@ export interface EconomyV1 {
 }
 
 /**
- * 一座城市的价格表：飞机、停机位、建站、起降口、改装和货运机的价格。
+ * 一座城市的价格表：飞机、停机位、建站、起降口、改装和货运无人机的价格。
  * 原城和水乡取 economy_v1、cargo_v1、fleet_upgrades_v1 里的数，山城有自己的一份（mountain_rules_v1 的 MOUNTAIN_PRICES）。
  * 飞机和停机位的价格取法同 EconomyV1：第 n 架 round(droneBase × droneGrowth^(n-3))，前两架是基础价。
  */
@@ -112,7 +112,7 @@ export interface CityPricesV1 {
   gatePrice: readonly number[];
   doubleBoxPrice: number;
   nearestLandingPrice: number;
-  /** 货运机的价格是同一座站下一架普通无人机价格的这么多倍，取整。 */
+  /** 货运无人机的价格是同一座站下一架普通无人机价格的这么多倍，取整。 */
   cargoFactor: number;
   mechanicPrice: number;
   speedPrices: readonly number[];

@@ -4,7 +4,7 @@ import type { ConfigOverrides, FlightRestriction, GroundDispatchMode, Order, Roa
 
 /**
  * 长方形环路，长 330、宽 220，四段路的长度都是车每步走 5.5 的整数倍（60 步和 40 步），时间线好算：
- * 0 号节点（0, 0）是地面站，1 号节点（330, 0）挨着店 0，2 号节点（330, 220）挨着楼 0，3 号节点（0, 220）挨着店 1 和楼 1。
+ * 0 号节点（0, 0）是车库，1 号节点（330, 0）挨着店 0，2 号节点（330, 220）挨着楼 0，3 号节点（0, 220）挨着店 1 和楼 1。
  * 从 2 号节点回 0 号节点有两条等长的路，最短路取经过 1 号节点的那一条。
  */
 export const RECT: RoadNetwork = createRoadNetwork({
@@ -18,7 +18,7 @@ export const RECT: RoadNetwork = createRoadNetwork({
 });
 
 export interface Setup {
-  /** 无人机：removed 退回（只有车能接单），near 停在地面站旁，far 停在远处（能接，但飞过来很慢）。缺省 removed。 */
+  /** 无人机：removed 退回（只有车能接单），near 停在车库旁，far 停在远处（能接，但飞过来很慢）。缺省 removed。 */
   drone?: 'removed' | 'near' | 'far';
   vehicles?: number;
   mode?: GroundDispatchMode;

@@ -207,7 +207,7 @@ describe('经营模式的存档往返', () => {
     expect(report.stepsCompared).toBe(210 * 600);
     expect(report.mismatches).toEqual([]);
 
-    // 这些时刻覆盖了各种局面：飞机的九种状态、订单的四种状态都出现过（退单要运力不够才有，见下一个用例），三种存储都用到了。在中转站旁边排队和补电两种状态要有中转站才有，见 tests/transfer-station.test.ts
+    // 这些时刻覆盖了各种局面：飞机的九种状态、订单的四种状态都出现过（退单要运力不够才有，见下一个用例），三种存储都用到了。在充电站旁边排队和充电两种状态要有充电站才有，见 tests/transfer-station.test.ts
     expect([...report.droneStates].sort()).toEqual(Object.values(DroneState).filter((state) => state !== DroneState.TransferQueue && state !== DroneState.Charge).sort());
     expect([...report.orderStatuses].sort()).toEqual([OrderStatus.Pending, OrderStatus.Assigned, OrderStatus.Picked, OrderStatus.Delivered].sort());
     expect(Object.values(report.stores).every((n) => n > 20)).toBe(true);

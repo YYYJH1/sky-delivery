@@ -208,6 +208,10 @@ describe('纸条的视图', () => {
       expect(noteView(state, campus).opening).toBe(`开业第 ${index + 1} 天，订单量约为平时的 ${Math.round(100 * multiplier)}%`);
       advance(state, (openDay + index + 1) * DAY_STEPS + 1 - state.step);
     }
+    for (let day = 3; day <= 7; day++) {
+      expect(noteView(state, campus).opening).toBe(`开业第 ${day} 天，普通单约为平时的 65%。配齐 4 架或到第 8 天恢复正常。`);
+      advance(state, DAY_STEPS);
+    }
     expect(noteView(state, campus).opening).toBeNull();
   });
 

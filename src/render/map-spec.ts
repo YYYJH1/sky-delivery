@@ -38,6 +38,9 @@ function originalLandmarks(city: City): DistrictLandmark[] {
   });
 }
 
+/** 山城四个片区名的字数，片区名排版按它留宽度。名称在词表的 MOUNTAIN_DISTRICTS，改名时这里同步，测试核对两边一致。 */
+export const MOUNTAIN_LABEL_CHARS: readonly number[] = [4, 4, 4, 4];
+
 export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): CitySpec {
   const spec: CitySpec = {
     seed: map.mapSeed * 7919 + CITY_SEED_OFFSET,
@@ -49,7 +52,7 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     roofs: map.roofs.map((r) => ({ x: r.x, y: r.y, district: r.district, size: r.size })),
     ...(map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const }
       : map.districts[1]?.id === 'valleyPlaza'
-        ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelChars: [4, 4, 4, 4], labelAnywhere: true } : {}),
+        ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelChars: MOUNTAIN_LABEL_CHARS, labelAnywhere: true } : {}),
   };
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }

@@ -1,13 +1,15 @@
 // 新片区的开业期：片区开通的那一天和之后的几天，来单打折。每一天的倍数在内容表 districts_v1.ts 的 opening 里。
-// 开通的那一天不另外存。片区开通之后，每次日结都在记录里给它写一行，第一行所在的游戏日就是开通那天。
+// 每次日结都给已开通的片区写一行，第一行所在的游戏日就是开通那天。开业回顾结束后仍可据此判断。
 // 开通当天还没有日结，这时开通的那天就是今天。老街开局就开通，也没有开业期。
 import type { CityId } from '../../content/cities_v1.ts';
-import { DISTRICT_RATES_V1, SOUTH_MARKET_RATE } from '../../content/districts_v1.ts';
+import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE } from '../../content/districts_v1.ts';
+import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { MOUNTAIN_DISTRICT_RATES } from '../../content/mountain_rules_v1.ts';
 import { isOriginalCity } from '../cities.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { SimState } from '../types.ts';
-import { DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
+import { campusFleet } from './delivery-review.ts';
 import { EAST_STATION_RATE } from './east-station.ts';
 
 /** 一个片区现在处在开业期的第几天，以及这一天的来单倍数。 */
@@ -59,6 +61,19 @@ export function districtOpenDay(state: SimState, district: number): number | nul
   return lo < days.length ? lo : dayOf(state.step);
 }
 
+/** 开通当天算第 1 天。旧档也能由日结推回开业日，过了首周就不再调整。 */
+export function campusLaunchDay(state: SimState): number | null {
+  const opened = districtOpenDay(state, DISTRICT_CAMPUS);
+  if (opened === null) return null;
+  const day = dayOf(state.step) - opened + 1;
+  return inCampusLaunch(state, day) ? day : null;
+}
+
+function inCampusLaunch(state: SimState, day: number): boolean {
+  // 开局就已达成结局的预设城市没有开业过程，第一份日结只是已有经营的记录。
+  return isOriginalCity(state.config.city) && state.campaign?.ending?.step !== 0 && day <= CAMPUS_LAUNCH.days;
+}
+
 /**
  * 某个片区现在的开业期。没有开通、没有开业期（老街）或开业期已经过去时为 null。
  * 开业期的天数按游戏日算：开通的那天是第 1 天，不管它是从几点开始的。
@@ -70,7 +85,15 @@ export function openingPhase(state: SimState, district: number): OpeningPhase | 
   if (openDay === null) return null;
   const day = dayOf(state.step) - openDay + 1;
   const multiplier = table[day - 1];
-  return multiplier === undefined ? null : { day, multiplier };
+  if (multiplier !== undefined) return { day, multiplier };
+  // 大学城头两天照常开业。第三天起，由当地机队逐架接手第二天至满额之间的增量。
+  if (district === DISTRICT_CAMPUS && inCampusLaunch(state, day)) {
+    const count = campusFleet(state);
+    const target = LANDING_PADS_V1.bayLimit;
+    const base = table[table.length - 1]!;
+    if (count < target) return { day, multiplier: base + (1 - base) * (count / target) };
+  }
+  return null;
 }
 
 /** 某个片区现在的开业期倍数，不在开业期里是 1。产生订单时用它。 */

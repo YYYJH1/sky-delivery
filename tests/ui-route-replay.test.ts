@@ -1,5 +1,5 @@
-// 航线回看的数据：从状态里取出一场高峰的各趟航线。订单的范围与高峰小结一致，合单的一趟按派单步和取送的时刻连起来，
-// 连线的先后是实际取送的先后，超时的一段和取消的楼有标记，订单被日结移出之后没有回看，时间线和回看条上的文字。
+// 航线回放的数据：从状态里取出一场高峰的各趟航线。订单的范围与高峰小结一致，合单的一趟按派单步和取送的时刻连起来，
+// 连线的先后是实际取送的先后，超时的一段和取消的楼有标记，订单被日结移出之后没有回放，时间线和回放条上的文字。
 import { describe, expect, it } from 'vitest';
 import { BASE_COLORS } from '../src/content/palette.ts';
 import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
@@ -75,7 +75,7 @@ describe('订单的范围：与高峰小结同一口径', () => {
     expect(routeReplay(state, { day: 0, peak: 'noon' })?.orders).toBe(2);
   });
 
-  it('给了小结记录里的来单数就核对：对不上说明订单已被日结移出，没有回看，没有订单也没有回看', () => {
+  it('给了小结记录里的来单数就核对：对不上说明订单已被日结移出，没有回放，没有订单也没有回放', () => {
     const state = manual();
     state.orders.push(done({ id: 0, tOrder: 700, tAssign: 700, tPick: 760, tDeliver: 900 }), done({ id: 1, tOrder: 710, tAssign: 710, tPick: 1000, tDeliver: 1100, merchant: 1, building: 3 }));
     expect(routeReplay(state, { day: 0, peak: 'noon', orders: 2 })).not.toBeNull();
@@ -371,7 +371,7 @@ describe('经营模式：单数与小结一致，日结之后订单被移出，�
   const day = 4;
   const records = campaign.peaks.filter((record) => record.day === day);
 
-  it('最后一天的两场高峰都能回看，各场的订单数、取消数与小结记录一致', () => {
+  it('最后一天的两场高峰都能回放，各场的订单数、取消数与小结记录一致', () => {
     expect(records.map((record) => record.peak)).toEqual(['noon', 'evening']);
     for (const record of records) {
       expect(routeReplayAvailable(state, record), record.peak).toBe(true);
@@ -421,7 +421,7 @@ describe('经营模式：单数与小结一致，日结之后订单被移出，�
     }
   });
 
-  it('前几天的订单已被日结移出：没有回看，配送数据里不列，小结的入口不显示', () => {
+  it('前几天的订单已被日结移出：没有回放，配送数据里不列，小结的入口不显示', () => {
     for (const record of campaign.peaks.filter((r) => r.day <= 1)) {
       expect(peakOrderCount(state, record.day, record.peak), `第 ${record.day + 1} 天${record.peak}`).toBeLessThan(record.orders);
       expect(routeReplayAvailable(state, record)).toBe(false);
@@ -434,7 +434,7 @@ describe('经营模式：单数与小结一致，日结之后订单被移出，�
     expect(listed.map((entry) => entry.index)).toEqual([records.length - 1, records.length - 2].map((i) => campaign.peaks.indexOf(records[i]!)));
   });
 
-  it('同一局保留完整历史时，所有高峰都能回看', () => {
+  it('同一局保留完整历史时，所有高峰都能回放', () => {
     const full = playGame('balanced', 42, { days: 3, keepHistory: true }).state;
     for (const record of full.campaign!.peaks) {
       expect(routeReplayAvailable(full, record), `第 ${record.day + 1} 天${record.peak}`).toBe(record.orders > 0);
@@ -442,7 +442,7 @@ describe('经营模式：单数与小结一致，日结之后订单被移出，�
     }
   });
 
-  it('刚生成小结的这一场能回看，再过两次日结订单被移出之后就不能', () => {
+  it('刚生成小结的这一场能回放，再过两次日结订单被移出之后就不能', () => {
     const play = structuredClone(state);
     // 第 6 天午高峰小结生成之后
     while (play.step < 5 * DAY_STEPS + 1801) step(play);
@@ -466,7 +466,7 @@ describe('经营模式：单数与小结一致，日结之后订单被移出，�
 
 // ---- 时间线 ----
 
-describe('回看的时间线：约 8 秒按派单时刻依次画完', () => {
+describe('回放的时间线：约 8 秒按派单时刻依次画完', () => {
   const state = manual();
   state.orders.push(
     done({ id: 0, tOrder: 700, merchant: 0, building: 0, tAssign: 700, tPick: 760, tDeliver: 900 }),
@@ -528,7 +528,7 @@ describe('回看的时间线：约 8 秒按派单时刻依次画完', () => {
   });
 });
 
-describe('回看条上的文字', () => {
+describe('回放条上的文字', () => {
   it('标题写第几天哪场高峰，各站一段，站号写汉字，趟数和单数各带单位，色块用站点的颜色', () => {
     const state = createState({ ...CITY, peakRate: 0 });
     state.step = 2000;
@@ -571,27 +571,27 @@ describe('回看条上的文字', () => {
     expect(view.stations[0]!.text).toBe(fmt(STR.routes.station, { name: fmt(STR.hud.card.title, { station: stationNumeral(1) }), trips: 1, orders: 1 }));
   });
 
-  it('图例：虚线和叉的意思在每座城市里都有，有地面配送的城市（山城）末尾多一句「地面车配送的订单不显示航线。」', () => {
+  it('图例：虚线和叉的意思在每座城市里都有，有地面配送的城市（山城）末尾多一句「由配送车送达的订单不显示航线。」', () => {
     const orders = [makeOrder({ id: 0, tOrder: 700, merchant: 0, building: 0, status: OrderStatus.Delivered, drone: 0, departed: 0, tAssign: 700, tPick: 760, tDeliver: 900 })];
     const original = createState({ ...CITY, peakRate: 0 });
     original.step = 2000;
     original.orders.push(...orders);
     const plain = routeReplay(original, { day: 0, peak: 'noon' })!;
     expect(plain.groundDelivery).toBe(false);
-    expect(routeReplayView(plain).legend).toBe('虚线表示超时。叉表示取消。');
+    expect(routeReplayView(plain).legend).toBe('虚线表示超时。叉号表示取消。');
     const mountain = createState({ mode: 'campaign', seed: 2, city: 'mountain' });
     mountain.step = 2000;
     mountain.orders.push(...orders);
     const withCars = routeReplay(mountain, { day: 0, peak: 'noon' })!;
     expect(withCars.groundDelivery).toBe(true);
     expect(routeReplayView(withCars).legend).toBe(`${STR.routes.legend}${STR.routes.legendGround}`);
-    expect(STR.routes.legendGround).toBe('地面车配送的订单不显示航线。');
+    expect(STR.routes.legendGround).toBe('由配送车送达的订单不显示航线。');
   });
 
-  it('入口和回看条的字：「回看本场航线」「重放」「收起」，都是词表里的写法', () => {
-    expect(STR.routes.open).toBe('回看本场航线');
-    expect(STR.routes.replay).toBe('重放');
-    expect(STR.routes.close).toBe('收起');
+  it('入口和回放条的字：「航线回放」「重播」「关闭」，都是词表里的写法', () => {
+    expect(STR.routes.open).toBe('航线回放');
+    expect(STR.routes.replay).toBe('重播');
+    expect(STR.routes.close).toBe('关闭');
     expect(STR.routes.station).toBe(`{name}${GAP}{trips} 趟${GAP}{orders} 单`);
   });
 });

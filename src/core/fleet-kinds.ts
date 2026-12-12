@@ -1,6 +1,6 @@
 // 机型：每架无人机按自己的机型取占几个停机位、飞多快、满电飞多远、一趟装几份。
-// 普通无人机没有机型字段，倍数全是 1，每个数都等于不分机型时的数（乘 1 不改变浮点数），所以没有货运机的局面与不分机型时逐位相同。
-// 城市续航系数（config.rangeFactor）对每架飞机都乘，货运机的航程倍数再叠加在上面。
+// 普通无人机没有机型字段，倍数全是 1，每个数都等于不分机型时的数（乘 1 不改变浮点数），所以没有货运无人机的局面与不分机型时逐位相同。
+// 城市续航系数（config.rangeFactor）对每架飞机都乘，货运无人机的航程倍数再叠加在上面。
 // 派单前固定保留的电量、降落优先线和充电功率按「基础航程」算，也就是基础电池乘城市系数和机型倍数，不含长续航电池：
 // 长续航电池只加大电池容量，保留的电量和充电功率不变，充满要多花时间。
 import { CARGO_V1 } from '../content/cargo_v1.ts';
@@ -11,9 +11,9 @@ import type { Drone, DroneKind, SimState, Station } from './types.ts';
 type OfKind = Pick<Drone, 'kind'>;
 
 /**
- * 货运机现在能不能买：配置里这座城市开放了货运机（config.cargo）。原城和水乡的配置里没有这一项，所以不开放。
+ * 货运无人机现在能不能买：配置里这座城市开放了货运无人机（config.cargo）。原城和水乡的配置里没有这一项，所以不开放。
  * 山城的配置里有这一项，和 rangeFactor 一起由 makeConfig 按 cityConfigDefaults（cities.ts）写入，rangeFactor 取 content/mountain_v1.ts 的 MOUNTAIN_RANGE_FACTOR。
- * 结局之后原城和水乡要不要开放货运机，改这个函数。
+ * 结局之后原城和水乡要不要开放货运无人机，改这个函数。
  */
 export function cargoAvailable(state: SimState): boolean {
   return state.config.cargo === true;
@@ -70,12 +70,12 @@ export function droneFlightSpeed(state: SimState, d: OfKind): number {
   return fleetFlightSpeed(state) * speedFactorOf(d);
 }
 
-/** 一趟最多装几份：普通无人机取全队的货箱改装，货运机取它和货箱改装里较大的一个。 */
+/** 一趟最多装几份：普通无人机取全队的货箱改装，货运无人机取它和货箱改装里较大的一个。 */
 export function droneCapacity(state: SimState, d: OfKind): number {
   return d.kind === 'cargo' ? Math.max(CARGO_V1.capacity, state.capacity) : state.capacity;
 }
 
-/** 全队里载量最大的一架的载量，没有货运机时就是全队的货箱改装。载量不小于 2 才有可能合单。 */
+/** 全队里载量最大的一架的载量，没有货运无人机时就是全队的货箱改装。载量不小于 2 才有可能合单。 */
 export function maxDroneCapacity(state: SimState): number {
   if (state.capacity >= CARGO_V1.capacity) return state.capacity;
   for (const d of state.drones) if (!d.removed && d.kind === 'cargo') return CARGO_V1.capacity;

@@ -214,7 +214,7 @@ export class Atlas {
     }));
     key('dest:0', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, false)));
     key('dest:1', packer.add(28, 28, 14, 14, (ctx) => drawDestination(ctx, theme, true)));
-    // 地面配送车：站点颜色 × 车顶的货箱数。地面站和广场内收货点的小标记
+    // 地面配送车：站点颜色 × 车顶的货箱数。车库和广场内收货点的小标记
     for (let c = 0; c < colors.length; c++) {
       for (let cargo = 0; cargo <= MAX_CARGO_BOXES; cargo++) {
         key(`vehicle:${c}:${cargo}`, packer.add(30, 34, 15, 17, (ctx) => drawVehicle(ctx, theme, { color: colors[c] as string, cargo })));
@@ -223,7 +223,7 @@ export class Atlas {
     key('groundStation', packer.add(22, 22, 11, 11, (ctx) => drawGroundStation(ctx, theme)));
     key('groundDrop', packer.add(26, 26, 13, 13, (ctx) => drawGroundDrop(ctx, theme)));
     key('groundSelect', packer.add(34, 34, 17, 17, (ctx) => drawGroundSelection(ctx, theme)));
-    // 中转站上正在补电的飞机旁边的闪电
+    // 充电站上正在充电的飞机旁边的闪电
     key('chargeMark', packer.add(CHARGE_MARK_TEXTURE.w, CHARGE_MARK_TEXTURE.h, CHARGE_MARK_TEXTURE.ox, CHARGE_MARK_TEXTURE.oy, (ctx) => drawChargeMark(ctx, theme)));
     key('cancel', packer.add(14, 14, 7, 7, (ctx) => drawCancelMark(ctx, theme)));
     key('ontime', packer.add(18, 18, 9, 9, (ctx) => drawOnTimeMark(ctx, theme)));
@@ -415,7 +415,7 @@ export class DynamicTextures {
   }
 
   /**
-   * 货运机：比普通无人机大一号，机身下有长货箱。普通无人机的纹理都在启动时画好排进图集，货运机只在山城里有，
+   * 货运无人机：比普通无人机大一号，机身下有长货箱。普通无人机的纹理都在启动时画好排进图集，货运无人机只在山城里有，
    * 所以放在这里，用到哪一张才画哪一张。color 是站点颜色的序号，load 是装着货的格数（0 到 3），frame 是旋翼的相位，
    * casing 为假是停在停机位上的样子（没有衬边），low 是电量低。原点在机身中心。
    */
@@ -430,7 +430,7 @@ export class DynamicTextures {
     ));
   }
 
-  /** 货运机的影子：与货运机同轮廓的色块，原点在机身中心。 */
+  /** 货运无人机的影子：与货运无人机同轮廓的色块，原点在机身中心。 */
   cargoShadow(): Texture {
     return this.cached('cargo:shadow', () => standalone(
       CARGO_TEXTURE.w, CARGO_TEXTURE.h, CARGO_TEXTURE.ox, CARGO_TEXTURE.oy, (ctx) => drawCargoDroneShadow(ctx, this.theme), this.mipmaps,
@@ -438,7 +438,7 @@ export class DynamicTextures {
   }
 
   /**
-   * 中转站的小平台，原点在平台中心。slots 是充电位数，同样的充电位数只画一张。
+   * 充电站的小平台，原点在平台中心。slots 是充电位数，同样的充电位数只画一张。
    */
   transferPlatform(slots: number): Texture {
     const n = Math.max(1, Math.round(slots));
@@ -457,7 +457,7 @@ export class DynamicTextures {
     });
   }
 
-  /** 选中的中转站外面的圈。原点在平台中心。 */
+  /** 选中的充电站外面的圈。原点在平台中心。 */
   transferSelection(slots: number): Texture {
     const n = Math.max(1, Math.round(slots));
     return this.cached(`ts:${n}`, () => {

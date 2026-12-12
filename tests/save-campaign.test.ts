@@ -117,7 +117,7 @@ describe('校验：经营模式的字段表', () => {
   });
 
   it('campaign 的每一个必要字段缺失，都能指出缺的是哪一个，可选字段缺失照常能读', () => {
-    // 站长手册随第一场高峰的小结出现，缺省就是手册还是空的
+    // 成就随第一场高峰的小结出现，缺省就是手册还是空的
     const optional = ['handbook'];
     for (const key of Object.keys(campaignOf(RICH))) {
       if (optional.includes(key)) {

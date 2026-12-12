@@ -1,5 +1,5 @@
 import type { CityId } from '../content/cities_v1.ts';
-import type { CareerSlot } from '../save/index.ts';
+import type { CareerCatalog, CareerSlot } from '../save/index.ts';
 
 export function cityFromSearch(search: string): CityId {
   const city = new URLSearchParams(search).get('city');
@@ -32,4 +32,15 @@ export function careerUrl(href: string, city: CityId, slot: CareerSlot): URL {
   const url = cityUrl(href, city);
   url.searchParams.set('career', String(slot));
   return url;
+}
+
+export type CityProgress =
+  | { readonly name: string; readonly newer: true; readonly day?: never; readonly clock?: never }
+  | { readonly name: string; readonly newer?: false; readonly day: number; readonly clock: string };
+
+export function mapCareer(catalogue: CareerCatalog) {
+  // 与 bootCareer 一致。读到较新版本就停止，空档才尝试另一档。
+  const last = catalogue.slots.find(entry => entry.slot === catalogue.last);
+  if (last?.newer || last?.step != null) return last;
+  return catalogue.slots.find(entry => entry.step !== null || (catalogue.last === 2 && entry.slot === 1 && entry.newer));
 }

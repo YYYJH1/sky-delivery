@@ -1,6 +1,6 @@
-// 退回中转站：只查正飞往、排队、补电的飞机不够。还在送远途订单（farTrip）的飞机送完单才去中转站，这座站退掉以后它找不到补电的地方。
-// 所以有远途订单在送、而这座站是它可能要去的，或者退掉以后一座中转站也没有了，就不让退。另外核对每座中转站今天接到的补电次数。
-// 几何用山城：西坡一座站在 (430, 850)，商家 0 在 (310, 651)，楼 26 在东坡的 (2451, 507)，订单满电也直接回不了站，要借谷地的中转站。
+// 退回充电站：只查正飞往、排队、充电的飞机不够。还在送远途订单（farTrip）的飞机送完单才去充电站，这座站退掉以后它找不到充电的地方。
+// 所以有远途订单在送、而这座站是它可能要去的，或者退掉以后一座充电站也没有了，就不让退。另外核对每座充电站今天接到的充电次数。
+// 几何用山城：西坡一座站在 (430, 850)，商家 0 在 (310, 651)，楼 26 在东坡的 (2451, 507)，订单满电也直接回不了站，要借谷地的充电站。
 import { describe, expect, it } from 'vitest';
 import { MOUNTAIN_TRANSFER } from '../src/content/mountain_v1.ts';
 import {
@@ -42,8 +42,8 @@ function dispatchFarTrip(state: SimState): Drone {
 
 const REFUND = (station: number) => ({ type: 'refundTransferStation', station }) as const;
 
-describe('退回中转站：有远途订单在送', () => {
-  it('唯一的一座中转站：飞机领了远途订单之后退不了，写的原因是 transferNeeded，不是 transferBusy（飞机还没往中转站飞）', () => {
+describe('退回充电站：有远途订单在送', () => {
+  it('唯一的一座充电站：飞机领了远途订单之后退不了，写的原因是 transferNeeded，不是 transferBusy（飞机还没往充电站飞）', () => {
     const state = valleyState();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     expect(quoteCommand(state, REFUND(id)).ok).toBe(true);
@@ -58,7 +58,7 @@ describe('退回中转站：有远途订单在送', () => {
     expect(state.transfer!.stations[id]!.removed).toBeUndefined();
   });
 
-  it('整个过程里每个时刻都退不了，直到飞机补完电离开：先是 transferNeeded，飞往、排队或补电时是 transferBusy，离开之后能退，没有电量耗尽，飞机回到站里', () => {
+  it('整个过程里每个时刻都退不了，直到飞机补完电离开：先是 transferNeeded，飞往、排队或充电时是 transferBusy，离开之后能退，没有电量耗尽，飞机回到站里', () => {
     const state = valleyState();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     const far = dispatchFarTrip(state);
@@ -75,7 +75,7 @@ describe('退回中转站：有远途订单在送', () => {
       reasons.add(result.reason as string);
     }
     expect(refundable).toBe(true);
-    // 退得了的时候，飞机已经补完电离开中转站，远途的标记清掉了
+    // 退得了的时候，飞机已经补完电离开充电站，远途的标记清掉了
     expect(far.transfer).toBeUndefined();
     expect(far.farTrip).toBeUndefined();
     expect(far.returning).toBe(true);
@@ -87,7 +87,7 @@ describe('退回中转站：有远途订单在送', () => {
     expect(far.battery).toBeGreaterThan(0);
   });
 
-  it('飞机把单送完以后在去中转站的路上、在补电，退不了的原因都是 transferBusy', () => {
+  it('飞机把单送完以后在去充电站的路上、在充电，退不了的原因都是 transferBusy', () => {
     const state = valleyState();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     const far = dispatchFarTrip(state);
@@ -98,7 +98,7 @@ describe('退回中转站：有远途订单在送', () => {
     expectRejected(state, REFUND(id), 'transferBusy');
   });
 
-  it('被挡下的退回命令不改状态：飞机照样送完单、补电、飞回站，与根本没有尝试退的局面逐步相同', () => {
+  it('被挡下的退回命令不改状态：飞机照样送完单、充电、飞回站，与根本没有尝试退的局面逐步相同', () => {
     const tried = valleyState();
     const plain = valleyState();
     const id = must(tried, { type: 'buildTransferStation', spot: 0 });
@@ -120,7 +120,7 @@ describe('退回中转站：有远途订单在送', () => {
     expect(refused).toBeGreaterThan(10);
   });
 
-  it('两座中转站：远途订单在送时，这架飞机可能要去的每一座都退不了，送完以后都能退', () => {
+  it('两座充电站：远途订单在送时，这架飞机可能要去的每一座都退不了，送完以后都能退', () => {
     const state = valleyState();
     const first = must(state, { type: 'buildTransferStation', spot: 0 });
     const second = must(state, { type: 'buildTransferStation', spot: 2 });
@@ -137,7 +137,7 @@ describe('退回中转站：有远途订单在送', () => {
     must(state, REFUND(second));
   });
 
-  it('近途的订单不算：飞机手上有任务但没有远途的标记，中转站照常能退', () => {
+  it('近途的订单不算：飞机手上有任务但没有远途的标记，充电站照常能退', () => {
     const state = valleyState();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     // 西坡的店送西坡的楼，直接回得了站
@@ -164,7 +164,7 @@ describe('退回中转站：有远途订单在送', () => {
     expect(transferNeeded(state, id)).toBe(false);
   });
 
-  it('不存在的站，或者状态里没有中转站：没有人需要它', () => {
+  it('不存在的站，或者状态里没有充电站：没有人需要它', () => {
     const state = valleyState();
     expect(transferNeeded(state, 0)).toBe(false);
     expect(transferNeeded(state, -1)).toBe(false);
@@ -172,8 +172,8 @@ describe('退回中转站：有远途订单在送', () => {
   });
 });
 
-describe('退回中转站：退掉以后一座中转站也没有，或者这座站不是它能去的', () => {
-  /** 原城的经营档，中转站的规则自己定：候选位置 0 在站旁边（飞机补满电够飞回站），候选位置 1 远在天边（补满电也飞不回站）。 */
+describe('退回充电站：退掉以后一座充电站也没有，或者这座站不是它能去的', () => {
+  /** 原城的经营档，充电站的规则自己定：候选位置 0 在站旁边（飞机补满电够飞回站），候选位置 1 远在天边（补满电也飞不回站）。 */
   const TABLE: TransferRules = { district: 0, spots: [{ x: 1200, y: 100 }, { x: 40000, y: 40000 }], price: 70, slots: 2, maxStations: 2 };
 
   function original(): SimState {
@@ -183,7 +183,7 @@ describe('退回中转站：退掉以后一座中转站也没有，或者这座�
     return state;
   }
 
-  it('唯一的一座中转站，即使它远得谁也去不了：有飞机在送远途订单就不让退，免得它送完时状态里一座中转站也没有', () => {
+  it('唯一的一座充电站，即使它远得谁也去不了：有飞机在送远途订单就不让退，免得它送完时状态里一座充电站也没有', () => {
     const state = original();
     const id = must(state, { type: 'buildTransferStation', spot: 1 });
     expect(transferNeeded(state, id)).toBe(false);
@@ -194,7 +194,7 @@ describe('退回中转站：退掉以后一座中转站也没有，或者这座�
     expectRejected(state, REFUND(id), 'transferNeeded');
   });
 
-  it('还有别的中转站时，只挡这架飞机能去的那座：远得去不了的那座能退，飞机能去的那座退不了', () => {
+  it('还有别的充电站时，只挡这架飞机能去的那座：远得去不了的那座能退，飞机能去的那座退不了', () => {
     const state = original();
     const near = must(state, { type: 'buildTransferStation', spot: 0 });
     const far = must(state, { type: 'buildTransferStation', spot: 1 });
@@ -228,7 +228,7 @@ describe('退回中转站：退掉以后一座中转站也没有，或者这座�
   });
 });
 
-describe('每座中转站今天接到的补电次数', () => {
+describe('每座充电站今天接到的充电次数', () => {
   it('飞机每飞到一次记一次，不管有没有排队：充电位 2 个，三架飞机来，记 3 次，一架在排队', () => {
     const state = valleyState();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
@@ -261,7 +261,7 @@ describe('每座中转站今天接到的补电次数', () => {
     expect(transferVisitsToday(state, id)).toBe(1);
   });
 
-  it('真实的一趟远途送完单：飞机到了一次，次数记 1，补电结束之后还在；没有人来的站没有这一项', () => {
+  it('真实的一趟远途送完单：飞机到了一次，次数记 1，充电结束之后还在；没有人来的站没有这一项', () => {
     const state = valleyState();
     const used = must(state, { type: 'buildTransferStation', spot: 0 });
     const unused = must(state, { type: 'buildTransferStation', spot: 3 });
@@ -280,7 +280,7 @@ describe('每座中转站今天接到的补电次数', () => {
     expect(state.transfer!.stations[0]!.visits).toBeUndefined();
     const far = dispatchFarTrip(state);
     runUntil(state, () => far.transfer !== undefined, 1500);
-    // 飞往中转站的路上还没有到，次数到了才记
+    // 飞往充电站的路上还没有到，次数到了才记
     expect(state.transfer!.stations[0]!.visits).toBeUndefined();
     runUntil(state, () => far.state === DroneState.Charge, 800);
     expect(state.transfer!.stations[0]!.visits).toEqual({ day: 0, count: 1 });

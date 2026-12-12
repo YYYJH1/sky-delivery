@@ -1,6 +1,6 @@
 // 混编机队的合单插入：bestInsertion 与逐个位置生成新路线、沿路线预测的参照实现，选中的飞机、路线、预计送达时刻和增加量逐位相同。
-// 参照实现与 dispatch-insertion.test.ts 里的一样，只把三个与机型有关的量改成每架飞机各自的：飞行速度（货运机乘 0.8）、载量（货运机取 3 和货箱改装里较大的）、
-// 派单前保留的电量（基础航程的一成，基础航程乘城市续航系数和货运机的航程倍数）。这三个量在这里按内容表的数重新推一遍，不调用核心里的取值函数。
+// 参照实现与 dispatch-insertion.test.ts 里的一样，只把三个与机型有关的量改成每架飞机各自的：飞行速度（货运无人机乘 0.8）、载量（货运无人机取 3 和货箱改装里较大的）、
+// 派单前保留的电量（基础航程的一成，基础航程乘城市续航系数和货运无人机的航程倍数）。这三个量在这里按内容表的数重新推一遍，不调用核心里的取值函数。
 // 对照沿真实的运行取状态：一个游戏日里每一轮派单，按真实的排序逐张订单调用两种实现，两边的选择相同时按 planRound 的规则采纳。
 import { describe, expect, it } from 'vitest';
 import { CARGO_V1 } from '../src/content/cargo_v1.ts';
@@ -285,7 +285,7 @@ function emptyTally(): Tally {
   return { rounds: 0, calls: 0, found: 0, adopted: 0, longest: 0, cargoRoutes: 0 };
 }
 
-/** 把指定编号的飞机换成货运机：机型、满电的电量，所在站多放 1 个停机位给它多占的那 1 个。 */
+/** 把指定编号的飞机换成货运无人机：机型、满电的电量，所在站多放 1 个停机位给它多占的那 1 个。 */
 function withCargo(state: SimState, ids: readonly number[]): void {
   for (const id of ids) {
     const d = state.drones[id] as Drone;
@@ -297,7 +297,7 @@ function withCargo(state: SimState, ids: readonly number[]): void {
   }
 }
 
-/** 沙盒，续航系数 0.6 或不加，每个站里每三架里有一架是货运机。载量、合单策略、协同策略、调度策略、回站规则各取几种。 */
+/** 沙盒，续航系数 0.6 或不加，每个站里每三架里有一架是货运无人机。载量、合单策略、协同策略、调度策略、回站规则各取几种。 */
 const MIXED: { config: ConfigOverrides; cargo: number[] }[] = [
   { config: { ...CITY, capacity: 2, rangeFactor: 0.6, rules: { select: 'deadline', zone: 'global', pool: 'any' } }, cargo: [2, 5, 8, 11, 14] },
   { config: { ...CITY, capacity: 1, rules: { select: 'fifo', zone: 'global', pool: 'any' } }, cargo: [1, 4, 7, 10, 13] },
@@ -307,7 +307,7 @@ const MIXED: { config: ConfigOverrides; cargo: number[] }[] = [
 ];
 
 describe('混编机队：bestInsertion 与逐个位置枚举的参照实现', () => {
-  it('参照实现里的三个量与核心的取值一致：满电航程按基础电池乘城市系数和货运机的倍数', () => {
+  it('参照实现里的三个量与核心的取值一致：满电航程按基础电池乘城市系数和货运无人机的倍数', () => {
     const state = createState(makeConfig({ ...CITY, rangeFactor: 0.6 }));
     withCargo(state, [0]);
     const [cargo, normal] = [state.drones[0] as Drone, state.drones[1] as Drone];
@@ -332,7 +332,7 @@ describe('混编机队：bestInsertion 与逐个位置枚举的参照实现', ()
     expect(tally.found).toBeGreaterThan(0);
   }, 180_000);
 
-  it('载量大、飞机少、订单多的混编配置里，插入确实被采纳，货运机的路线长到四个点以上', () => {
+  it('载量大、飞机少、订单多的混编配置里，插入确实被采纳，货运无人机的路线长到四个点以上', () => {
     const state = createState({ ...CITY, capacity: 1, drones: 6, peakRate: 90, rangeFactor: 0.8, rules: { select: 'deadline', zone: 'global', pool: 'any' } });
     withCargo(state, [0, 2, 4]);
     const tally = emptyTally();
@@ -340,7 +340,7 @@ describe('混编机队：bestInsertion 与逐个位置枚举的参照实现', ()
       if (state.step % 5 === 0) checkRound(state, tally);
       step(state);
     }
-    // 载量 1 的普通无人机插不进订单，被采纳的插入都落在货运机的路线上
+    // 载量 1 的普通无人机插不进订单，被采纳的插入都落在货运无人机的路线上
     expect(tally.found).toBeGreaterThan(20);
     expect(tally.adopted).toBeGreaterThan(5);
     expect(tally.longest).toBeGreaterThanOrEqual(4);

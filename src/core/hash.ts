@@ -114,7 +114,7 @@ function hashConfig(h: Hasher, c: SimConfig): void {
     h.str('dailyRestriction');
     h.value(c.dailyRestriction);
   }
-  // 续航系数和货运机开放：缺省（没有这两项）时哈希与加这两项之前相同
+  // 续航系数和货运无人机开放：缺省（没有这两项）时哈希与加这两项之前相同
   if (c.rangeFactor !== undefined && c.rangeFactor !== 1) {
     h.str('rangeFactor');
     h.num(c.rangeFactor);
@@ -169,7 +169,7 @@ function hashDrone(h: Hasher, d: Drone): void {
     h.str('reserve');
     h.num(d.reserve);
   }
-  // 去中转站补电的飞机：没有这一项的飞机什么也不写
+  // 去充电站充电的飞机：没有这一项的飞机什么也不写
   if (d.transfer !== undefined) {
     h.str('transfer');
     h.num(d.transfer);
@@ -310,6 +310,10 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   h.value(c.progress);
   if (c.dispatcher !== undefined) h.value(c.dispatcher);
   if (c.neighborhood !== undefined) h.value(c.neighborhood);
+  if (c.campusOpenedAt !== undefined) {
+    h.str('campusOpenedAt');
+    h.num(c.campusOpenedAt);
+  }
   if (c.operatingWeek !== undefined) h.value(c.operatingWeek);
   if (c.southMarketFair !== undefined) h.value(c.southMarketFair);
   if (c.districtActivity !== undefined) h.value(c.districtActivity);
@@ -317,8 +321,8 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   if (c.districtActivityLog !== undefined && c.districtActivityLog.length > 0) h.value(c.districtActivityLog);
   // 日结二选一：只有开通了这项内容的经营档才有，没有开通的局面哈希与没有这项内容时相同
   if (c.dailyReward !== undefined) h.value(c.dailyReward);
-  // 站长手册（c.handbook）不进哈希：它是从上面的小结记录、日结记录和经营状态判定出来的只读记录，没有模拟代码读它，
-  // 所以它不会让两局的模拟结果分叉，写进哈希只会让每个经营档的哈希在第一场高峰之后都不同于没有手册的主干。
+  // 成就（c.handbook）不进哈希：它是从上面的小结记录、日结记录和经营状态判定出来的只读记录，没有模拟代码读它，
+  // 所以它不会让两局的模拟结果分叉，写进哈希只会让每个经营档的哈希在第一场高峰之后都不同于没有成就的主干。
   // 它随存档保存，读档的往返由存档的测试核对。
 }
 
@@ -359,12 +363,12 @@ export function hashState(state: SimState): string {
   h.str(state.returnRule);
   h.bool(state.campaign !== null);
   if (state.campaign !== null) hashCampaign(h, state.campaign);
-  // 地面配送：路网、地面站和车整个按 value 写入。没有这个字段，或者里面一辆车也没有（路网和站此时不起作用）时，什么也不写
+  // 地面配送：路网、车库和车整个按 value 写入。没有这个字段，或者里面一辆车也没有（路网和站此时不起作用）时，什么也不写
   if (state.ground !== undefined && state.ground.vehicles.length > 0) {
     h.str('ground');
     h.value(state.ground);
   }
-  // 中转站：整个按 value 写入。没有这个字段，或者里面一座站也没有建过（候选位置和规则此时不起作用）时，什么也不写
+  // 充电站：整个按 value 写入。没有这个字段，或者里面一座站也没有建过（候选位置和规则此时不起作用）时，什么也不写
   if (state.transfer !== undefined && state.transfer.stations.length > 0) {
     h.str('transfer');
     h.value(state.transfer);

@@ -1,5 +1,5 @@
 // 一轮派单：先选订单，再按站点分工挑飞机，载量不小于 2 且这一趟允许一起送时，还要试着把订单插进别的飞机的路线。
-// 流程：只在停机位上的可用飞机里找（买了空中接单并且开着时，回站路上的飞机也算）→ 按「协同策略」和电量检查筛出每张订单能用的飞机
+// 流程：只在停机位上的可用飞机里找（买了返程接单并且开着时，回站路上的飞机也算）→ 按「协同策略」和电量检查筛出每张订单能用的飞机
 // → 按「调度策略」排序 → 依次给每张订单挑从它所在的站飞到店最快的一架，或者插进另一架飞机的路线。
 // 「提前派出」的统计要一份比较名单：同一批飞机、同样的条件，按下单顺序排一遍会派出哪些订单。
 // 实际派单和比较名单都由 planRound 在一份试算上算出一串动作，选飞机和插入的办法是同一段代码。
@@ -34,7 +34,7 @@ import type { DispatchContext, SelectRule, ZoneRule } from './types.ts';
 /** 一轮派单开始时的候选情况：哪些飞机可用，每张待派订单有哪些飞机能接。 */
 export interface Round {
   ctx: DispatchContext;
-  free: Drone[]; // 停在停机位上的可用飞机，空中接单开着时还有回站路上的飞机
+  free: Drone[]; // 停在停机位上的可用飞机，返程接单开着时还有回站路上的飞机
   orders: Order[]; // 与 ctx.pendingIds 一一对应
   fly: Float64Array; // [飞机 × 订单] 飞机到店的距离
   /**
@@ -77,7 +77,7 @@ function departureOf(d: Drone): Pick<Drone, 'station'> & Pick<Drone, 'id'> {
   return isAirFree(d) ? { id: d.id, station: d.target } : d;
 }
 
-/** 本轮的可用飞机：停在停机位上、手上没有任务的，空中接单开着时再加上回站路上、手上没有任务的。 */
+/** 本轮的可用飞机：停在停机位上、手上没有任务的，返程接单开着时再加上回站路上、手上没有任务的。 */
 function availableDrones(state: SimState): Drone[] {
   return airPickupOn(state) ? state.drones.filter((d) => isAvailable(d) || isAirFree(d)) : state.drones.filter(isAvailable);
 }
@@ -165,8 +165,8 @@ export function buildRound(state: SimState): Round {
       fly[i * nw + k] = toShop;
       ret[i * nw + k] = toHome;
       // 电量检查：送完这一趟还能飞回站（就近降落开着时回最近的站）。
-      // 有中转站时，直接回站不够电、先到中转站补电再回站够电也算，但只限满电也直接回不了站的订单（orderNeedsTransfer）：
-      // 回站的距离取直接回站和飞到补完电能飞到站的最近的中转站里较小的。电量低、但满电能直接回站的飞机不借中转站
+      // 有充电站时，直接回站不够电、先到充电站充电再回站够电也算，但只限满电也直接回不了站的订单（orderNeedsTransfer）：
+      // 回站的距离取直接回站和飞到补完电能飞到站的最近的充电站里较小的。电量低、但满电能直接回站的飞机不借充电站
       let toBack = toHome;
       if (transfers && toShop + (tailBase + (reserves[i] as number)) + toHome > d.battery && orderNeedsTransfer(state, d, order)) {
         toBack = Math.min(toHome, transferReach(state, d, b.x, b.y));
@@ -226,8 +226,8 @@ export function buildRound(state: SimState): Round {
 }
 
 /**
- * 有中转站时一趟的用时（秒）：送完单直接回站不够电时，要绕到中转站、补电，再回站，把绕的路和补电的时间算进去。
- * direct 是不经中转站的用时，够电直接回站时就是它。排队的时间不知道，不算。
+ * 有充电站时一趟的用时（秒）：送完单直接回站不够电时，要绕到充电站、充电，再回站，把绕的路和充电的时间算进去。
+ * direct 是不经充电站的用时，够电直接回站时就是它。排队的时间不知道，不算。
  */
 function tripViaTransfer(state: SimState, d: Drone, order: Order, toShop: number, speed: number, direct: number): number {
   const b = state.world.buildings[order.building] as Building;

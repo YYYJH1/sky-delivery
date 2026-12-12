@@ -1,4 +1,4 @@
-// 空中接单遇到限飞：有限飞区的城市里，空中接单只在限飞时段里和快要开始时不起作用（回站途中的飞机不接单），其余时间照常。
+// 返程接单遇到限飞：有限飞区的城市里，返程接单只在限飞时段里和快要开始时不起作用（回站途中的飞机不接单），其余时间照常。
 // 限飞时段里和快要开始时，回站途中的飞机可能正绕着限飞区飞，接单之后改向、出区的各种情形没有逐一核对，所以暂停。其余时间用限飞时的路线预测，预测对空中的飞机同样成立。
 // 「快要开始」指现在到时段开始不超过一趟飞行最长的用时（longestTripSteps）。没有限飞的城市只看开关，与原来相同。
 import { describe, expect, it } from 'vitest';
@@ -19,7 +19,7 @@ const WINDOW = MOUNTAIN_NIGHT_MARKET_AIRSPACE;
 const SHOP = 6;
 const BUILDING = 6;
 
-/** 山城的安静局面：不产生订单，开局已经结束，各项开放全部打开，钱很多，买下了空中接单并开着。 */
+/** 山城的安静局面：不产生订单，开局已经结束，各项开放全部打开，钱很多，买下了返程接单并开着。 */
 function mountainState(): SimState {
   const state = withMoney(quietState({ city: 'mountain', seed: 7 }));
   state.equipment.airPickup = true;
@@ -47,11 +47,11 @@ function sendBack(state: SimState, id: number, at: { x: number; y: number }): Dr
 /** 一天里第 tick 步，第 day 天从 0 数起。 */
 const at = (day: number, tick: number): number => day * DAY_STEPS + tick;
 
-describe('空中接单遇到限飞：什么时候不起作用', () => {
+describe('返程接单遇到限飞：什么时候不起作用', () => {
   it('每天定时的限飞：时段里和快要开始时不起作用，之前、之后照常，每天一样', () => {
     const state = mountainState();
     const ahead = longestTripSteps(state);
-    // 没有货运机、没有长续航电池：满电 4200 加上开局的速度，约 500 步
+    // 没有货运无人机、没有长续航电池：满电 4200 加上开局的速度，约 500 步
     expect(ahead).toBeGreaterThan(400);
     expect(ahead).toBeLessThan(600);
     for (const day of [0, 1, 4]) {
@@ -101,7 +101,7 @@ describe('空中接单遇到限飞：什么时候不起作用', () => {
     }
   });
 
-  it('一趟最长的飞行：有货运机、换了长续航电池或者飞行变慢时更长', () => {
+  it('一趟最长的飞行：有货运无人机、换了长续航电池或者飞行变慢时更长', () => {
     const state = mountainState();
     const plain = longestTripSteps(state);
     state.equipment.batteryFactor = 1.5;
@@ -112,7 +112,7 @@ describe('空中接单遇到限飞：什么时候不起作用', () => {
     must(state, { type: 'buyBay', station: 0 });
     must(state, { type: 'buyCargoDrone', station: 0 });
     const cargo = longestTripSteps(state);
-    // 货运机满电航程是 1.6 倍，速度是 0.8 倍，飞到电量用尽的步数是 2 倍，再加上不随航程变的余量
+    // 货运无人机满电航程是 1.6 倍，速度是 0.8 倍，飞到电量用尽的步数是 2 倍，再加上不随航程变的余量
     expect(cargo).toBeGreaterThan(plain * 1.5);
     expect(cargo).toBeLessThan(plain * 2);
     state.equipment.speedFactor = 0.8;
@@ -120,7 +120,7 @@ describe('空中接单遇到限飞：什么时候不起作用', () => {
   });
 });
 
-describe('空中接单遇到限飞：派单', () => {
+describe('返程接单遇到限飞：派单', () => {
   function airOrder(state: SimState, tick: number) {
     state.step = at(1, tick);
     const d = sendBack(state, 0, { x: 410, y: 893 });
@@ -165,7 +165,7 @@ describe('空中接单遇到限飞：派单', () => {
 
 // ---- 沿真实的运行 ----
 
-/** 山城的一局：四个片区都开了，各项开放全开，有一大笔钱，之后每一步按脚本买东西、换卡，十步里买一次空中接单要的东西。 */
+/** 山城的一局：四个片区都开了，各项开放全开，有一大笔钱，之后每一步按脚本买东西、换卡，十步里买一次返程接单要的东西。 */
 function richMountain(seed: number): SimState {
   const state = createState({ mode: 'campaign', seed, city: 'mountain' });
   const campaign = campaignOf(state);
@@ -182,7 +182,7 @@ function richMountain(seed: number): SimState {
   return state;
 }
 
-/** 在第 state.step 步开始之前的玩家操作，只由当前步和状态决定：脚本，加上买货运机和就近降落。 */
+/** 在第 state.step 步开始之前的玩家操作，只由当前步和状态决定：脚本，加上买货运无人机和就近降落。 */
 function play(state: SimState): void {
   campaignScript(state);
   if (state.step % 10 !== 3) return;
@@ -205,9 +205,9 @@ function resume(state: SimState): SimState {
   return parsed.state;
 }
 
-describe('空中接单遇到限飞：山城里连续几个游戏日', () => {
+describe('返程接单遇到限飞：山城里连续几个游戏日', () => {
   interface Outcome {
-    /** 空中接单发生的那一步在天内的位置 */
+    /** 返程接单发生的那一步在天内的位置 */
     ticks: number[];
     stranded: number;
     forkSteps: number;
@@ -228,7 +228,7 @@ describe('空中接单遇到限飞：山城里连续几个游戏日', () => {
       for (const id of free) {
         const d = state.drones[id]!;
         if (d.removed || d.returning || d.route.length === 0 || d.state !== DroneState.Fly) continue;
-        // 回站路上的飞机带着订单飞起来了：空中接单发生在刚走完的这一步，这一步开始时空中接单必须是起作用的
+        // 回站路上的飞机带着订单飞起来了：返程接单发生在刚走完的这一步，这一步开始时返程接单必须是起作用的
         expect(allowed, `第 ${state.step - 1} 步`).toBe(true);
         ticks.push((state.step - 1) % DAY_STEPS);
       }
@@ -243,7 +243,7 @@ describe('空中接单遇到限飞：山城里连续几个游戏日', () => {
     return { ticks, stranded: state.stats.stranded, forkSteps };
   }
 
-  it('空中接单只发生在限飞时段和它快要开始的那一段之外，两头都有。发生之后存档读档逐步一致，电量没有耗尽', () => {
+  it('返程接单只发生在限飞时段和它快要开始的那一段之外，两头都有。发生之后存档读档逐步一致，电量没有耗尽', () => {
     const first = run();
     expect(first.ticks.length).toBeGreaterThan(10);
     for (const tick of first.ticks) expect(tick < WINDOW.start || tick >= WINDOW.end, `第 ${tick} 步`).toBe(true);

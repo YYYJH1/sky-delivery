@@ -3,7 +3,7 @@
 // - 高峰窗口内（peakWindow，午、晚两场的下单时段）：按无人机的归属站累计五类的「架·步」数，
 //   另外按归属站累计回站飞行的「架·步」数（飞行并且在回站，是空载飞行的一部分，五类的数不变），
 //   以及每座站「至少有 1 架无人机等待起飞」和「至少有 1 架无人机排队」的步数，站按无人机所在的站（station）归属。
-//   派出的趟数由起降口阶段（放行起飞）和空中接单（回站路上接单的一趟没有起飞）调用 recordSortie 累加。
+//   派出的趟数由起降口阶段（放行起飞）和返程接单（回站路上接单的一趟没有起飞）调用 recordSortie 累加。
 // - 全天：按时刻分 24 段，累计全部无人机和其中占用的「架·步」数。占用指不是停放，或者停放但电量没有充满、正在充电。
 // 每一步只做与「无人机数加站数」同级的工作：扫描一遍无人机，扫描一遍站，不碰订单列表。
 // 小结时刻读出当场高峰的计数（summary.ts），日结时读出当天的计数（settle.ts），读完清零。
@@ -13,7 +13,7 @@ import { droneBatteryCapacity } from '../fleet-kinds.ts';
 import { peakAt } from '../systems/schedule.ts';
 import type { DayTally, Drone, FleetTally, PeakTally, SimState } from '../types.ts';
 
-/** 机队时间的五类，也是计数行里五项的顺序。作业包括等待出餐和在中转站补电，排队包括在中转站旁边等充电位。 */
+/** 机队时间的五类，也是计数行里五项的顺序。作业包括等待出餐和在充电站充电，排队包括在充电站旁边等充电位。 */
 export const FleetClass = { Loaded: 0, Empty: 1, Work: 2, Queue: 3, Parked: 4 } as const;
 export const FLEET_CLASSES = 5;
 

@@ -1,4 +1,4 @@
-// 航线回看的数据：从状态里取出一场高峰的各趟航线，排成回看的时间线，和回看条上写的文字。
+// 航线回放的数据：从状态里取出一场高峰的各趟航线，排成回看的时间线，和回放条上写的文字。
 // 核心里不另记航迹，这里只读状态里的订单：每张订单有派单的步、用哪架无人机、从哪座站起飞，取餐、送达和取消的步。
 // 同一架无人机的订单按派单步和取送的时刻连成一趟（合单的一趟依次连起各店各楼），回站那一段不画。
 // 订单的范围与高峰小结相同，也就是在这场高峰的下单时段内下的单，加上归入午高峰小结的两批团餐。
@@ -55,7 +55,7 @@ export interface ReplayCancel {
   readonly at: number;
 }
 
-/** 一座站在这场高峰里飞了几趟，送了几单。landingPad 为真时这一座是起降点，回看条上写「{站号}号起降点」。 */
+/** 一座站在这场高峰里飞了几趟，送了几单。landingPad 为真时这一座是起降点，回放条上写「{站号}号起降点」。 */
 export interface ReplayStation {
   readonly station: number;
   readonly color: number;
@@ -77,7 +77,7 @@ export interface RouteReplay {
   readonly cancelled: readonly ReplayCancel[];
   /** 各站的趟数和单数，按站的编号排。没有退回的站都列出，退回的站飞过才列。 */
   readonly stations: readonly ReplayStation[];
-  /** 这座城市有地面配送（山城的谷地环路）。地面车送的订单没有航线，回看条的图例里写明。 */
+  /** 这座城市有地面配送（山城的谷地环路）。配送车送的订单没有航线，回放条的图例里写明。 */
   readonly groundDelivery: boolean;
 }
 
@@ -339,18 +339,18 @@ export function replayOverlay(data: RouteReplay, span: ReplaySpan = replaySpan(d
   };
 }
 
-// ---- 回看条上的文字 ----
+// ---- 回放条上的文字 ----
 
 export interface RouteStationView {
   readonly text: string;
-  /** 站点的颜色，#RRGGBB，回看条上站名前的色块用它。 */
+  /** 站点的颜色，#RRGGBB，回放条上站名前的色块用它。 */
   readonly color: string;
 }
 
 export interface RouteReplayView {
   readonly title: string;
   readonly stations: readonly RouteStationView[];
-  /** 回看条末尾的图例：虚线和叉的意思，有地面配送的城市再写一句地面车送的订单不画。 */
+  /** 回放条末尾的图例：虚线和叉的意思，有地面配送的城市再写一句配送车送的订单不画。 */
   readonly legend: string;
 }
 
@@ -359,7 +359,7 @@ function stationName(row: ReplayStation): string {
   return fmt(row.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(row.station + 1) });
 }
 
-/** 回看条上的标题和各站的趟数、单数。 */
+/** 回放条上的标题和各站的趟数、单数。 */
 export function routeReplayView(data: RouteReplay): RouteReplayView {
   return {
     title: fmt(STR.routes.title, { day: data.day + 1, peak: peakName(data.peak) }),

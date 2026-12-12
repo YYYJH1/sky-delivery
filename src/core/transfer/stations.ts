@@ -1,13 +1,13 @@
-// 中转站：给状态加上中转站，数站和充电位，飞机到站时排队或开始补电，空出充电位时放行排队的飞机。
-// 飞机补电时的飞行和充电在 systems/drones.ts 的状态机里，路线的选择在 transfer/plan.ts。
+// 充电站：给状态加上充电站，数站和充电位，飞机到站时排队或开始充电，空出充电位时放行排队的飞机。
+// 飞机充电时的飞行和充电在 systems/drones.ts 的状态机里，路线的选择在 transfer/plan.ts。
 import { DAY_STEPS, DroneState } from '../constants.ts';
 import type { Drone, SimState } from '../types.ts';
 import type { TransferRules, TransferSpot, TransferState, TransferStation } from './types.ts';
 
-/** 沙盒和测试里直接给的中转站：位置和充电位数。 */
+/** 沙盒和测试里直接给的充电站：位置和充电位数。 */
 export interface TransferSpec {
   stations: readonly { x: number; y: number; slots?: number }[];
-  /** 玩家建站的规则。不给时玩家不能增减中转站。 */
+  /** 玩家建站的规则。不给时玩家不能增减充电站。 */
   rules?: TransferRules;
 }
 
@@ -30,7 +30,7 @@ export function checkedTransferRules(rules: TransferRules): TransferRules {
 }
 
 /**
- * 给一个状态加上中转站。加上之后状态里才有 transfer 字段。没有加过的状态不带这个字段，哈希和存档里都没有它。
+ * 给一个状态加上充电站。加上之后状态里才有 transfer 字段。没有加过的状态不带这个字段，哈希和存档里都没有它。
  * 加过但是一座站也没有（没有建过）时，状态的行为和没有加过相同，哈希也相同。
  */
 export function attachTransfers(state: SimState, spec: TransferSpec): TransferState {
@@ -46,33 +46,33 @@ export function attachTransfers(state: SimState, spec: TransferSpec): TransferSt
   return transfer;
 }
 
-/** 没有退回的中转站数。 */
+/** 没有退回的充电站数。 */
 export function transferStationCount(transfer: TransferState): number {
   let n = 0;
   for (const s of transfer.stations) if (s.removed !== true) n++;
   return n;
 }
 
-/** 候选位置 spot 上的中转站的编号，没有为 -1。 */
+/** 候选位置 spot 上的充电站的编号，没有为 -1。 */
 export function transferStationAt(transfer: TransferState, spot: number): number {
   return transfer.stations.findIndex((s) => s.removed !== true && s.spot === spot);
 }
 
-/** 这座中转站正在补电的飞机数。 */
+/** 这座充电站正在充电的飞机数。 */
 export function chargingAt(state: SimState, station: number): number {
   let n = 0;
   for (const d of state.drones) if (!d.removed && d.state === DroneState.Charge && d.transfer === station) n++;
   return n;
 }
 
-/** 正在飞往、在旁边排队、正在这座中转站补电的飞机数。退回中转站之前要没有。 */
+/** 正在飞往、在旁边排队、正在这座充电站充电的飞机数。退回充电站之前要没有。 */
 export function transferUsers(state: SimState, station: number): number {
   let n = 0;
   for (const d of state.drones) if (!d.removed && d.transfer === station) n++;
   return n;
 }
 
-/** 这座中转站今天接到的补电次数：飞机飞到一次算一次。没有记录，或者记录是前一天的，就是 0。 */
+/** 这座充电站今天接到的充电次数：飞机飞到一次算一次。没有记录，或者记录是前一天的，就是 0。 */
 export function transferVisitsToday(state: SimState, station: number): number {
   const visits = state.transfer?.stations[station]?.visits;
   return visits !== undefined && visits.day === Math.floor(state.step / DAY_STEPS) ? visits.count : 0;
@@ -96,7 +96,7 @@ export function grantTransferSlots(state: SimState): void {
 }
 
 /**
- * 飞机飞到了中转站：有空着的充电位并且没有人在排队，就占一个开始补电，否则在旁边落地，排到队尾。落地之后不耗电。
+ * 飞机飞到了充电站：有空着的充电位并且没有人在排队，就占一个开始充电，否则在旁边落地，排到队尾。落地之后不耗电。
  * t 是到达的时刻（本步结束时即下一步）。
  */
 export function arriveAtTransfer(state: SimState, d: Drone, t: number): void {

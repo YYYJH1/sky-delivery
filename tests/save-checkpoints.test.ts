@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advance, createState, hashState } from '../src/core/index.ts';
-import { CHECKPOINT_SLOTS, MemoryStore, SLOTS, citySlotOptions, listCheckpoints, readCheckpoint, renameCheckpoint, rollbackCheckpoint, saveGame, slotKey, writeCheckpoint } from '../src/save/index.ts';
-import { FaultyStore, WALL } from './save-helpers.ts';
+import { CHECKPOINT_SLOTS, MemoryStore, SLOTS, citySlotOptions, encodeSaveText, listCheckpoints, readCheckpoint, renameCheckpoint, rollbackCheckpoint, saveGame, serializeSave, slotKey, writeCheckpoint } from '../src/save/index.ts';
+import { FaultyStore, WALL, asNewer } from './save-helpers.ts';
 
 describe('手动档与读档恢复点', () => {
   it('三份具名留档的时间各自固定，两座城的同一档位互不影响', async () => {
@@ -79,6 +79,29 @@ describe('手动档与读档恢复点', () => {
     blocked.failAt = 0;
     await expect(writeCheckpoint(blocked, 2, state, { savedAt: WALL + 1, expectedToken: record.token })).rejects.toThrow('injected failure');
     expect(await readCheckpoint(store, 2)).toMatchObject(record);
+  });
+
+  it('手动档里是更新的版本写的存档：状态单独记为 newer', async () => {
+    const store = new MemoryStore();
+    const state = createState({ mode: 'campaign', seed: 8 });
+    const saved = serializeSave(state, WALL);
+    if (!saved.ok) throw new Error('serialize failed');
+    const newerText = asNewer(saved.text);
+    // 更新的版本写的手动档。存档文本压缩与否都一样
+    const plain = JSON.stringify({ format: 'sky-delivery-checkpoint-1', name: '旧档', save: newerText });
+    const packed = JSON.stringify({ format: 'sky-delivery-checkpoint-1', name: '压缩', save: await encodeSaveText(newerText) });
+    await store.set('sky-delivery.checkpoint.1', plain);
+    await store.set('sky-delivery.checkpoint.2', packed);
+    await store.set('sky-delivery.checkpoint.3', '{"format":"sky-delivery-checkpoint-1","name":"","save":"cut"}');
+    expect((await listCheckpoints(store)).map(({ status }) => status)).toEqual(['newer', 'newer', 'corrupt', 'empty']);
+    expect(await readCheckpoint(store, 1)).toEqual({ key: 1, token: plain, status: 'newer' });
+    expect(await readCheckpoint(store, 2)).toEqual({ key: 2, token: packed, status: 'newer' });
+    expect(await readCheckpoint(store, 3)).toMatchObject({ status: 'corrupt' });
+    // 改名按更新的版本拒绝。坏档仍按读不出来拒绝。两处的原文都不变
+    await expect(renameCheckpoint(store, 1, '改名', plain)).rejects.toMatchObject({ kind: 'newer' });
+    await expect(renameCheckpoint(store, 3, '改名', (await readCheckpoint(store, 3)).token as string)).rejects.toMatchObject({ kind: 'corrupt' });
+    expect(await store.get('sky-delivery.checkpoint.1')).toBe(plain);
+    expect(await store.get('sky-delivery.checkpoint.2')).toBe(packed);
   });
 
   it('撤回未完成的读档操作时保留已有恢复点，拒绝覆盖更新的恢复点', async () => {

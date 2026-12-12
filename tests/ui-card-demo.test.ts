@@ -1,5 +1,5 @@
-// 调度策略卡背面的示意：每张卡都有一段，脚本讲的是这张卡的规则，一帧一帧的画面，播放（减少动态效果时只画最后一帧），翻面的状态，
-// 以及「示意」按钮的键盘操作。画布上的画法在浏览器里才能跑，这里测脚本、时间和部件的写法。
+// 调度策略卡背面的演示：每张卡都有一段，脚本讲的是这张卡的规则，一帧一帧的画面，播放（减少动态效果时只画最后一帧），翻面的状态，
+// 以及「演示」按钮的键盘操作。画布上的画法在浏览器里才能跑，这里测脚本、时间和部件的写法。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,16 +54,16 @@ function demo(key: string): DemoScript {
   return script;
 }
 
-// ---- 每张卡都有示意 ----
+// ---- 每张卡都有演示 ----
 
-describe('每张卡都有示意', () => {
-  it('调度台上列出的每一张卡都有一段示意，新加的卡没有示意时这里失败', () => {
+describe('每张卡都有演示', () => {
+  it('调度台上列出的每一张卡都有一段演示，新加的卡没有演示时这里失败', () => {
     const keys = boardKeys();
     expect(keys.length).toBeGreaterThanOrEqual(9);
     for (const key of keys) expect(demoOf(key), `卡 ${key}`).not.toBeNull();
   });
 
-  it('内容表里每一栏列的卡都有示意，三张「{片区}优先」合成一张，键是 prio', () => {
+  it('内容表里每一栏列的卡都有演示，三张「{片区}优先」合成一张，键是 prio', () => {
     for (const column of ['select', 'pool', 'zone'] as const) {
       for (const id of offeredRules(column)) {
         const key = PRIO_RULES.includes(id) ? PRIO_KEY : id;
@@ -72,7 +72,7 @@ describe('每张卡都有示意', () => {
     }
   });
 
-  it('核心的规则编号里，除了经营模式调度台没有的单独配送，每一个都有示意', () => {
+  it('核心的规则编号里，除了经营模式调度台没有的单独配送，每一个都有演示', () => {
     for (const id of RULE_IDS) {
       if (id === 'single') continue;
       const key = (PRIO_RULES as readonly string[]).includes(id) ? PRIO_KEY : id;
@@ -80,9 +80,9 @@ describe('每张卡都有示意', () => {
     }
   });
 
-  it('每一段示意都对应调度台上的一张卡，没有多出来的', () => {
+  it('每一段演示都对应调度台上的一张卡，没有多出来的', () => {
     const keys = new Set(boardKeys());
-    for (const key of Object.keys(DEMOS)) expect(keys.has(key), `示意 ${key}`).toBe(true);
+    for (const key of Object.keys(DEMOS)) expect(keys.has(key), `演示 ${key}`).toBe(true);
   });
 
   it('没有这张卡的键时返回空，不抛错', () => {
@@ -91,8 +91,8 @@ describe('每张卡都有示意', () => {
   });
 
   it('按钮文字取自词表，读屏用的名称带卡名', () => {
-    expect(STR.board.demo).toBe('查看示意');
-    expect(fmt(STR.board.demoLabel, { card: '先到先送' })).toBe('先到先送示意');
+    expect(STR.board.demo).toBe('查看演示');
+    expect(fmt(STR.board.demoLabel, { card: '先到先送' })).toBe('先到先送演示');
   });
 });
 
@@ -176,7 +176,7 @@ describe('脚本自洽', () => {
   });
 });
 
-// ---- 每段示意讲的是这张卡的规则 ----
+// ---- 每段演示讲的是这张卡的规则 ----
 
 function pickOrder(script: DemoScript): string[] {
   return [...compile(script).orders.values()].sort((a, b) => a.pickedAt - b.pickedAt).map((t) => t.order.id);
@@ -835,14 +835,14 @@ describe('金额的画法', () => {
   });
 });
 
-// ---- 「示意」按钮的键盘操作和部件的写法 ----
+// ---- 「演示」按钮的键盘操作和部件的写法 ----
 
 describe('键盘和部件', () => {
   const panel = read('board-panel.tsx');
   const toggle = panel.slice(panel.indexOf('function DemoToggle('), panel.indexOf('function Picker('));
   const game = read('game.ts');
 
-  it('「示意」是原生按钮：能 Tab 到，回车和空格由浏览器当作点击，按钮自己不拦按键、不去掉焦点', () => {
+  it('「演示」是原生按钮：能 Tab 到，回车和空格由浏览器当作点击，按钮自己不拦按键、不去掉焦点', () => {
     expect(toggle).toMatch(/<button\s[^>]*type="button"/);
     expect(toggle).not.toMatch(/tabIndex/i);
     expect(toggle).not.toMatch(/onKeyDown|onKeyUp|onKeyPress/);
@@ -865,12 +865,12 @@ describe('键盘和部件', () => {
     expect(handler.slice(guard, pause)).toMatch(/return;/);
   });
 
-  it('每张卡有「示意」，没有示意的卡不画按钮', () => {
+  it('每张卡有「演示」，没有演示的卡不画按钮', () => {
     expect(panel).toMatch(/script === null \? null : <DemoToggle/);
     expect(panel).toMatch(/const script = demoOf\(card\.key\)/);
   });
 
-  it('「示意」在磁贴上，在卡名和推演之间：Tab 的顺序是卡名、示意、推演', () => {
+  it('「演示」在磁贴上，在卡名和推演之间：Tab 的顺序是卡名、演示、推演', () => {
     const host = panel.indexOf('data-part={`card-${card.key}`}>');
     expect(host).toBeGreaterThan(0);
     const magnet = panel.slice(host, panel.indexOf('</div>', host));
@@ -911,7 +911,7 @@ describe('键盘和部件', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
   });
 
-  it('磁贴上一行排得下：最长的卡名、「查看示意」、推演进行中的「推演中」和各处的空隙，合计不超过磁贴的内宽', () => {
+  it('磁贴上一行排得下：最长的卡名、「查看演示」、推演进行中的「推演中」和各处的空隙，合计不超过磁贴的内宽', () => {
     const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
     const style = strip(read('style.css'));
     const demo = strip(read('card-demo.css'));
@@ -932,19 +932,27 @@ describe('键盘和部件', () => {
     const names = [
       ...RULE_IDS.map((id) => ruleCard(id).name),
       STR.board.prioName,
-      ...[...DISTRICTS, ...MOUNTAIN_DISTRICTS].map((district) => fmt(STR.board.cards.prioDistrict.name, { district })),
+      ...[...DISTRICTS, STR.city.waterMarket, ...MOUNTAIN_DISTRICTS].map((district) => fmt(STR.board.cards.prioDistrict.name, { district })),
     ];
     const longest = Math.max(...names.map((name) => [...name].length));
+    // 最长的卡名是六个字，例如「写字楼区优先」「东坡小区优先」
     expect(longest).toBe(6);
     const namePadding = nums(block(demo, '.magnet-wrap.has-demo .magnet-name {'), 'padding');
     const forecast = block(style, '.magnet .forecast-btn,\n.picker-choice .forecast-btn {');
-    const used = longest * nums(block(style, '.magnet-name {'), 'font-size')[0]! + namePadding[1]! + namePadding[3]!
+    // 卡名以外的部分：卡名左右的空隙，查看演示，推演中
+    const rest = namePadding[1]! + namePadding[3]!
       + [...STR.board.demo].length * nums(block(demo, '.magnet .demo-btn {'), 'font-size')[0]! + nums(block(demo, '.magnet .demo-btn {'), 'margin-right')[0]!
       + [...STR.hud.forecast.running].length * nums(forecast, 'font-size')[0]! + nums(block(demo, '.magnet-wrap.has-demo .magnet .forecast-btn {'), 'margin-right')[0]!;
     expect([...STR.board.demo].length).toBe(4);
     expect([...STR.hud.forecast.running].length).toBe(3);
+    const normalFont = nums(block(style, '.magnet-name {'), 'font-size')[0]!;
+    // 最长的卡名六个字，用 18px。合计不超过内宽
+    const used = longest * normalFont + rest;
     expect(used).toBeLessThanOrEqual(inner);
-    // 磁贴内宽 227，合计 225：改任何一个数都要重新核对
+    // 磁贴内宽 227，六个字合计 225：改任何一个数都要重新核对
     expect([inner, used]).toEqual([227, 225]);
+    // 所有卡名用同一个字号。样式和部件里都没有按字数缩小卡名的写法
+    expect(demo).not.toMatch(/magnet-name\.long/);
+    expect(read('board-panel.tsx')).not.toMatch(/LONG_NAME_CHARS|magnet-name long/);
   });
 });

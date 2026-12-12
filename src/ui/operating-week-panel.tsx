@@ -118,15 +118,21 @@ function score(onTime: number, total: number): string {
 }
 
 function WeekRoster({ week }: { week: Week }) {
+  const [expanded, expand] = useState<number | null>(null);
   return (
     <table class="week-roster">
       <caption>{TEXT.history}</caption>
       <thead><tr><th scope="col">{TEXT.focusColumn}</th><th scope="col">{TEXT.focusRate}</th><th scope="col">{TEXT.otherRate}</th>
         <th scope="col">{TEXT.supportRate}</th><th scope="col">{TEXT.mealRate}</th></tr></thead>
-      <tbody>
-        {week.roster.map(({ index, focus, result }) => focus === null ? null : (
-          <tr key={index} data-part={`week-day-${index}`} data-settled={String(result !== undefined)}>
-            <th scope="row">{shiftText(focus)}</th>
+      {week.roster.map(({ index, focus, result, details }) => focus === null ? null : (
+        <tbody key={index}>
+          <tr data-part={`week-day-${index}`} data-settled={String(result !== undefined)}>
+            <th scope="row">{shiftText(focus)}
+              {details.length ? <button class="link week-detail-toggle" type="button" data-part={`week-detail-${index}`}
+                aria-expanded={expanded === index} onClick={() => expand(expanded === index ? null : index)}>
+                {expanded === index ? TEXT.hide : TEXT.details}
+              </button> : null}
+            </th>
             {result === undefined ? <td colSpan={4}>{TEXT.upcoming}</td> : (
               <>
                 <td>{score(result.onTime, result.total)} <strong>{result.met ? TEXT.met : TEXT.short}</strong></td>
@@ -136,8 +142,13 @@ function WeekRoster({ week }: { week: Week }) {
               </>
             )}
           </tr>
-        ))}
-      </tbody>
+          {expanded === index && details.length > 0 ? (
+            <tr data-part={`week-breakdown-${index}`}><td colSpan={5}>
+              {details.map(line => <div key={line}>{line}</div>)}
+            </td></tr>
+          ) : null}
+        </tbody>
+      ))}
     </table>
   );
 }
@@ -164,7 +175,7 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
         {week === null ? null : <>
           {week.complete ? null : <Crew week={week} />}
           <WeekActivities activities={week.activities} />
-          <WeekRoster week={week} />
+          <WeekRoster key={week.number} week={week} />
         </>}
       </div>
     </Sheet>

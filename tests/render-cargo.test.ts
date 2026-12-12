@@ -1,5 +1,5 @@
-// 货运机在画面取数里的表现：停机位按占几个位置排（一行两个，货运机占整行），没有货运机时排法与每架占一个位置完全相同，
-// 货运机的货箱格数，低电量线按每架飞机自己的航程算。
+// 货运无人机在画面取数里的表现：停机位按占几个位置排（一行两个，货运无人机占整行），没有货运无人机时排法与每架占一个位置完全相同，
+// 货运无人机的货箱格数，低电量线按每架飞机自己的航程算。
 import { describe, expect, it } from 'vitest';
 import { CARGO_POD, CARGO_ROTOR, CARGO_TEXTURE, podCells } from '../src/render/cargo-shape.ts';
 import { DroneState, bayUnits, droneLowBatteryLine, LOW_BATTERY, RANGE, step } from '../src/core/index.ts';
@@ -39,7 +39,7 @@ function singleSlotAssign(ids: readonly number[], before: ReadonlyMap<number, nu
 }
 
 describe('停机位的分配', () => {
-  it('没有货运机时，结果与每架占一个位置时的排法完全相同：随机几百种来去的局面', () => {
+  it('没有货运无人机时，结果与每架占一个位置时的排法完全相同：随机几百种来去的局面', () => {
     const rand = createRand(20261206);
     let before = new Map<number, number>();
     for (let round = 0; round < 400; round++) {
@@ -53,7 +53,7 @@ describe('停机位的分配', () => {
     }
   });
 
-  it('货运机占整整一行，普通无人机取别的空位，两者的位置不重叠', () => {
+  it('货运无人机占整整一行，普通无人机取别的空位，两者的位置不重叠', () => {
     const now = assignSlots([{ id: 0, units: 1 }, { id: 1, units: 2 }, { id: 2, units: 1 }], new Map(), 6, slotRows([6]));
     expect(now.get(1)).toBe(0);
     expect(now.get(0)).toBe(2);
@@ -62,7 +62,7 @@ describe('停机位的分配', () => {
     expect(taken).toHaveLength(new Set(taken).size);
   });
 
-  it('位置还能用的不动：货运机和普通无人机在下一次排的时候仍在原来的位置', () => {
+  it('位置还能用的不动：货运无人机和普通无人机在下一次排的时候仍在原来的位置', () => {
     const occupants = [{ id: 0, units: 1 }, { id: 1, units: 2 }, { id: 2, units: 1 }];
     const first = assignSlots(occupants, new Map(), 6, slotRows([6]));
     const second = assignSlots(occupants, first, 6, slotRows([6]));
@@ -75,7 +75,7 @@ describe('停机位的分配', () => {
     expect(back.get(0)).toBe(first.get(0));
   });
 
-  it('没有整行空着时，从只停着一架普通无人机的一行里挪走它，腾出这一行给货运机', () => {
+  it('没有整行空着时，从只停着一架普通无人机的一行里挪走它，腾出这一行给货运无人机', () => {
     // 四个停机位，普通无人机在 0 号和 2 号，两行都占着一个，空位在 1 和 3
     const before = new Map([[0, 0], [1, 2]]);
     const now = assignSlots([{ id: 0, units: 1 }, { id: 1, units: 1 }, { id: 2, units: 2 }], before, 4, slotRows([4]));
@@ -84,18 +84,18 @@ describe('停机位的分配', () => {
     expect(now.get(0)).toBe(3);
   });
 
-  it('货运机不占奇数个停机位的最后一个单独的位置，也不跨两段屋顶', () => {
+  it('货运无人机不占奇数个停机位的最后一个单独的位置，也不跨两段屋顶', () => {
     const rows = slotRows([5, 3]);
-    // 五个位置的第一段：两整行加一个单独的，货运机排在整行里
+    // 五个位置的第一段：两整行加一个单独的，货运无人机排在整行里
     const now = assignSlots([{ id: 0, units: 2 }, { id: 1, units: 2 }, { id: 2, units: 2 }], new Map(), 8, rows);
     expect([...now.values()].sort((a, b) => a - b)).toEqual([0, 2, 5]);
     for (const first of now.values()) expect(rows.some((row) => row.length === 2 && row[0] === first)).toBe(true);
-    // 整座站的整行都占满了，第四架货运机没有位置
+    // 整座站的整行都占满了，第四架货运无人机没有位置
     const four = assignSlots([0, 1, 2, 3].map((id) => ({ id, units: 2 })), new Map(), 8, rows);
     expect(four.has(3)).toBe(false);
   });
 
-  it('只剩一个空位时，货运机没有位置，不会占一个位置了事', () => {
+  it('只剩一个空位时，货运无人机没有位置，不会占一个位置了事', () => {
     const before = new Map([[0, 0], [1, 1], [2, 2]]);
     const now = assignSlots([{ id: 0, units: 1 }, { id: 1, units: 1 }, { id: 2, units: 1 }, { id: 3, units: 2 }], before, 4, slotRows([4]));
     expect(now.has(3)).toBe(false);
@@ -103,8 +103,8 @@ describe('停机位的分配', () => {
   });
 });
 
-describe('停机位的跟踪：山城里的货运机', () => {
-  /** 山城式的经营档：货运机开放，加停机位让它放得下，买一架货运机。 */
+describe('停机位的跟踪：山城里的货运无人机', () => {
+  /** 山城式的经营档：货运无人机开放，加停机位让它放得下，买一架货运无人机。 */
   function withCargo(): ReturnType<typeof quietState> {
     const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6 }));
     must(state, { type: 'buyBay', station: 0 });
@@ -113,7 +113,7 @@ describe('停机位的跟踪：山城里的货运机', () => {
     return state;
   }
 
-  it('货运机占两个位置：站里三架飞机共占四个停机位，位置互不重叠', () => {
+  it('货运无人机占两个位置：站里三架飞机共占四个停机位，位置互不重叠', () => {
     const state = withCargo();
     const tracker = new SlotTracker();
     const slots = tracker.update(state);
@@ -132,7 +132,7 @@ describe('停机位的跟踪：山城里的货运机', () => {
     expect(Math.max(...taken)).toBeLessThan(4);
   });
 
-  it('货运机起飞之后让出两个位置，回来时占回一整行', () => {
+  it('货运无人机起飞之后让出两个位置，回来时占回一整行', () => {
     const state = withCargo();
     const tracker = new SlotTracker();
     const first = tracker.update(state);
@@ -148,7 +148,7 @@ describe('停机位的跟踪：山城里的货运机', () => {
     expect(back.get(cargo.id)).toBe(where);
   });
 
-  it('按各段给的停机位数排：第一段只有一个位置的行，货运机不去', () => {
+  it('按各段给的停机位数排：第一段只有一个位置的行，货运无人机不去', () => {
     const state = withCargo();
     const tracker = new SlotTracker();
     const slots = tracker.update(state, () => [3, 1]);
@@ -158,7 +158,7 @@ describe('停机位的跟踪：山城里的货运机', () => {
 });
 
 describe('停机位的跟踪：跑一整天的山城', () => {
-  it('每一步占着停机位的飞机都有位置：位置互不重叠，货运机占整整一行，位置不超出停机位个数', () => {
+  it('每一步占着停机位的飞机都有位置：位置互不重叠，货运无人机占整整一行，位置不超出停机位个数', () => {
     const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6, orderEndStep: 4000 }));
     campaignOf(state).opening.done = true;
     for (let i = 0; i < 4; i++) must(state, { type: 'buyBay', station: 0 });
@@ -205,7 +205,7 @@ describe('低电量线按每架飞机自己的航程算', () => {
     expect(droneLowBatteryLine(state, d)).toBe(LOW_BATTERY * RANGE);
   });
 
-  it('山城的续航系数 0.6 和货运机的航程倍数都算进去：普通无人机 0.6 倍，货运机 0.96 倍', () => {
+  it('山城的续航系数 0.6 和货运无人机的航程倍数都算进去：普通无人机 0.6 倍，货运无人机 0.96 倍', () => {
     const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6 }));
     must(state, { type: 'buyBay', station: 0 });
     must(state, { type: 'buyBay', station: 0 });
@@ -215,7 +215,7 @@ describe('低电量线按每架飞机自己的航程算', () => {
   });
 });
 
-describe('货运机的画法数据', () => {
+describe('货运无人机的画法数据', () => {
   it('货箱分三格，每格一样长，从机头排到机尾，铺满整个货箱', () => {
     const cells = podCells();
     expect(cells).toHaveLength(CARGO_POD.cells);

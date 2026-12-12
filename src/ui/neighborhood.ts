@@ -36,7 +36,7 @@ function decorationLock(state: SimState, station: number, decoration: Decoration
 /**
  * 一座站的屋顶装饰选项。盆栽、灯串和条纹遮阳棚按片区星级解锁，锁着时写要几星。
  * 信号旗不看星级，flagUnlocked 说明挑战成绩里是否已经有通过的关，没有时选项锁着，写解锁的条件。
- * 风向袋、鸽笼和晾衣绳由站长手册换来，只有有手册的城市（原城）列出，达成的项数不够时锁着，写要达成几项。水乡和山城没有手册，不列这三种。
+ * 风向袋、鸽笼和晾衣绳由成就换来，只有有成就的城市（原城）列出，达成的项数不够时锁着，写要达成几项。水乡和山城没有成就，不列这三种。
  */
 export function decorationView(state: SimState, station: number, flagUnlocked: boolean) {
   if (!decorationsAvailable(state)) return null;

@@ -1,6 +1,6 @@
-// 站长手册：菜单里的小册子要写的内容。十二项目标各一行，写目标和达成的游戏日，没达成的写最好的一次，
-// 下面是每达成若干项解锁的三种屋顶装饰。只读核心的手册记录和内容表里的门槛，不改状态。
-// 手册只在原城的经营档里有，第一次日结之后菜单里才出现「站长手册」。
+// 成就：菜单里的一页要写的内容。十二项目标各一行，写目标和达成的游戏日，没达成的写最好的一次，
+// 下面是每达成若干项解锁的三种屋顶装饰。只读核心的成就记录和内容表里的门槛，不改状态。
+// 成就只在原城的经营档里有，第一次日结之后菜单里才出现「成就」。
 // 玩家在经营中新达成目标时的系统提示也在这里：文字和每次推进之后比一下新达成了什么的记录。
 import { STR, fmt, starNumeral } from '../content/strings.zh.ts';
 import { HANDBOOK_DECORATION_IDS, HANDBOOK_GOAL_IDS, HANDBOOK_V1, handbookAvailable, handbookBest, handbookDecorationsUnlocked, handbookDoneCount, handbookDoneDay } from '../core/index.ts';
@@ -41,7 +41,7 @@ export interface HandbookView {
   readonly rows: readonly HandbookRow[];
 }
 
-/** 菜单里要不要有「站长手册」：原城的经营档，第一次日结之后。 */
+/** 菜单里要不要有「成就」：原城的经营档，第一次日结之后。 */
 export function handbookShown(state: SimState): boolean {
   return handbookAvailable(state) && (state.campaign?.days.length ?? 0) > 0;
 }
@@ -107,7 +107,7 @@ function rowOf(state: SimState, id: HandbookGoalId): HandbookRow {
   return { id, text: goalText(id), done: day !== null, day: day === null ? null : day + 1, status };
 }
 
-/** 手册的内容。不是原城的经营档，或者还没有过第一次日结，返回 null。 */
+/** 成就的内容。不是原城的经营档，或者还没有过第一次日结，返回 null。 */
 export function handbookView(state: SimState): HandbookView | null {
   if (!handbookShown(state)) return null;
   const done = handbookDoneCount(state);
@@ -150,12 +150,12 @@ export function handbookNoticeText(fresh: HandbookFresh): string | null {
 }
 
 export interface HandbookNotices {
-  /** 比一下手册里已经见过的目标：有新达成的就把提示交给 show，每一项只提示这一次。 */
+  /** 比一下成就里已经见过的目标：有新达成的就把提示交给 show，每一项只提示这一次。 */
   check(): void;
 }
 
 /**
- * 站长手册的达成提示。state 是玩家正在玩的主状态，创建时手册里已经有的目标当作见过，所以读档不提示。
+ * 成就的达成提示。state 是玩家正在玩的主状态，创建时成就里已经有的目标当作见过，所以读档不提示。
  * 之后每次推进主状态之后调用 check。离线收益只加资金，不会让目标达成。推演和对照用的副本是另外的状态，不经过这里。
  */
 export function createHandbookNotices(state: SimState, show: (text: string) => void): HandbookNotices {

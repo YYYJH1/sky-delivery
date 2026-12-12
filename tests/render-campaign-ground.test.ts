@@ -6,7 +6,7 @@ import { must } from './campaign-helpers.ts';
 import { GROUND_TABLE, groundCampaign, orderOn, runTo } from './campaign-ground-helpers.ts';
 
 describe('经营模式里的地面配送：画面取数', () => {
-  it('没有地面站和车时什么也不画，收货点按每天定时的限飞区标出来', () => {
+  it('没有车库和车时什么也不画，收货点按每天定时的限飞区标出来', () => {
     const state = groundCampaign();
     expect(groundStationMarks(state)).toEqual([]);
     expect(vehicleFrames(state, undefined, 0, 0)).toEqual([]);

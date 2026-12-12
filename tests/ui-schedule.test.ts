@@ -11,6 +11,7 @@ import {
   TICK_MARKS,
   activePeak,
   airspaceNameLeft,
+  airspaceNamePlace,
   busyCells,
   busyOpacity,
   centeredNameSpan,
@@ -20,6 +21,7 @@ import {
   minuteOfDay,
   nameWidth,
 } from '../src/ui/schedule.ts';
+import type { NameSpan } from '../src/ui/schedule.ts';
 
 describe('游戏内时刻', () => {
   it('一天从 9:30 开始，到 21:30 结束，一天 720 分钟', () => {
@@ -207,6 +209,12 @@ describe('时间轴上方的段名：限飞段名不压别的段名', () => {
   /** 限飞时段 [start, end) 在纸条上的中心。 */
   const centerOf = (start: number, end: number): number => (((start + end) / 2) / DAY_STEPS) * WIDTH;
   const overlaps = (left: number, text: string): boolean => peakNames.some((other) => left < other.to + BAND_NAME_GAP && left + nameWidth(text) + BAND_NAME_GAP > other.from);
+  /** 放得下时段名的左端。没有空位时让测试失败。 */
+  const leftOf = (center: number, text: string, taken: readonly NameSpan[]): number => {
+    const left = airspaceNameLeft(center, text, taken, WIDTH);
+    if (left === null) throw new Error(`「${text}」在这一行里没有空位`);
+    return left;
+  };
 
   it('一个字 14 宽，段名居中时左右各一半', () => {
     expect(nameWidth('夜市限飞')).toBe(56);
@@ -215,7 +223,7 @@ describe('时间轴上方的段名：限飞段名不压别的段名', () => {
   });
 
   it('山城夜市限飞（第 2500 到 2800 步）落在晚高峰里：段名挪到「晚高峰」的右边，隔一个字宽，不压它', () => {
-    const left = airspaceNameLeft(centerOf(2500, 2800), '夜市限飞', peakNames, WIDTH);
+    const left = leftOf(centerOf(2500, 2800), '夜市限飞', peakNames);
     const evening = peakNames[1]!;
     expect(left).toBeCloseTo(evening.to + BAND_NAME_GAP, 6);
     expect(overlaps(left, '夜市限飞')).toBe(false);
@@ -223,26 +231,83 @@ describe('时间轴上方的段名：限飞段名不压别的段名', () => {
   });
 
   it('时段落在别的段名附近时同样不压：午高峰里的限飞也挪开', () => {
-    const left = airspaceNameLeft(centerOf(800, 1100), '广场限飞', peakNames, WIDTH);
+    const left = leftOf(centerOf(800, 1100), '广场限飞', peakNames);
     expect(overlaps(left, '广场限飞')).toBe(false);
   });
 
   it('离所有段名都远时正对着时段写，段名的中心就是时段的中心', () => {
     const center = centerOf(1700, 1900);
-    const left = airspaceNameLeft(center, '夜市限飞', peakNames, WIDTH);
+    const left = leftOf(center, '夜市限飞', peakNames);
     expect(left + nameWidth('夜市限飞') / 2).toBeCloseTo(center, 6);
   });
 
   it('时段靠近纸条右端时不超出纸条', () => {
-    const left = airspaceNameLeft(WIDTH - 5, '夜市限飞', [], WIDTH);
+    const left = leftOf(WIDTH - 5, '夜市限飞', []);
     expect(left).toBe(WIDTH - nameWidth('夜市限飞'));
   });
 
-  it('右边放不下时挪到左边；两边都放不下时写在最右边', () => {
+  it('右边放不下时挪到左边', () => {
     const wide = [{ from: 300, to: 520 }];
-    const left = airspaceNameLeft(480, '夜市限飞', wide, WIDTH);
+    const left = leftOf(480, '夜市限飞', wide);
     expect(left + nameWidth('夜市限飞') + BAND_NAME_GAP).toBeLessThanOrEqual(300);
+  });
+
+  it('两边都放不下时没有位置：返回 null', () => {
     const full = [{ from: 0, to: 520 }];
-    expect(airspaceNameLeft(100, '夜市限飞', full, WIDTH)).toBe(WIDTH - nameWidth('夜市限飞'));
+    expect(airspaceNameLeft(100, '夜市限飞', full, WIDTH)).toBeNull();
+    expect(airspaceNameLeft(WIDTH - 5, '夜市限飞', full, WIDTH)).toBeNull();
+  });
+});
+
+describe('限飞段名的全名和短名', () => {
+  const WIDTH = 520;
+  const NAMES = { full: '夜市限飞', short: '限飞' } as const;
+  const centerOf = (start: number, end: number): number => (((start + end) / 2) / DAY_STEPS) * WIDTH;
+  /** 午、晚高峰的段名，居中在各自的区段上。 */
+  const peakNames = PEAK_BANDS.map((band) => centeredNameSpan(((band.from + band.to) / 2) * WIDTH, band.key === 'noon' ? '午高峰' : '晚高峰'));
+  const evening = peakNames[1]!;
+  /** 一条业务的段名，居中在 tick 起、持续 duration 步的区段上。 */
+  const businessName = (tick: number, duration: number, text: string): NameSpan => centeredNameSpan((((tick + duration / 2) / DAY_STEPS)) * WIDTH, text);
+  /** 山城顶行挤满的局面：团餐、午高峰、下午茶、晚高峰和夜宵五个段名依次排开。 */
+  const crowded = [...peakNames, businessName(500, 0, '团餐'), businessName(1650, 300, '下午茶'), businessName(3150, 400, '夜宵')];
+  const apart = (left: number, text: string, taken: readonly NameSpan[]): boolean =>
+    taken.every((other) => left + nameWidth(text) + BAND_NAME_GAP <= other.from || left >= other.to + BAND_NAME_GAP);
+
+  it('顶行宽松时画全名，位置同 airspaceNameLeft', () => {
+    const center = centerOf(2500, 2800);
+    const place = airspaceNamePlace(center, NAMES, peakNames, WIDTH);
+    expect(place).toEqual({ text: '夜市限飞', left: airspaceNameLeft(center, '夜市限飞', peakNames, WIDTH) });
+    expect(place!.left).toBeCloseTo(evening.to + BAND_NAME_GAP, 6);
+  });
+
+  it('夜宵占着晚高峰右边时画短名「限飞」，位置紧靠「晚高峰」且不压任何段名', () => {
+    const center = centerOf(2500, 2800);
+    expect(airspaceNameLeft(center, '夜市限飞', crowded, WIDTH)).toBeNull();
+    const place = airspaceNamePlace(center, NAMES, crowded, WIDTH)!;
+    expect(place.text).toBe('限飞');
+    expect(place.left).toBeCloseTo(evening.to + BAND_NAME_GAP, 6);
+    expect(apart(place.left, place.text, crowded)).toBe(true);
+    expect(place.left + nameWidth(place.text)).toBeLessThanOrEqual(WIDTH);
+  });
+
+  it('广场限飞放不下全名时同样改写「限飞」', () => {
+    const place = airspaceNamePlace(centerOf(2500, 2800), { full: '广场限飞', short: '限飞' }, crowded, WIDTH);
+    expect(place?.text).toBe('限飞');
+  });
+
+  it('短名也放不下时不画：返回 null', () => {
+    // 两段名之间的空隙只有 30。放短名要 28 加两边各一个字宽
+    const tight = [{ from: 0, to: 300 }, { from: 330, to: 520 }];
+    expect(airspaceNameLeft(centerOf(2500, 2800), '限飞', tight, WIDTH)).toBeNull();
+    expect(airspaceNamePlace(centerOf(2500, 2800), NAMES, tight, WIDTH)).toBeNull();
+    expect(airspaceNamePlace(100, NAMES, [{ from: 0, to: 520 }], WIDTH)).toBeNull();
+  });
+
+  it('空隙刚好放得下短名时画短名：两边各留一个字宽', () => {
+    const gap = nameWidth('限飞') + 2 * BAND_NAME_GAP;
+    const edge = [{ from: 0, to: 100 }, { from: 100 + gap, to: 520 }];
+    expect(airspaceNamePlace(centerOf(2500, 2800), NAMES, edge, WIDTH)).toEqual({ text: '限飞', left: 100 + BAND_NAME_GAP });
+    const less = [{ from: 0, to: 100 }, { from: 100 + gap - 1, to: 520 }];
+    expect(airspaceNamePlace(centerOf(2500, 2800), NAMES, less, WIDTH)).toBeNull();
   });
 });

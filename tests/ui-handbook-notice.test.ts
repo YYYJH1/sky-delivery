@@ -1,4 +1,4 @@
-// 站长手册的达成提示：玩家在经营中新达成目标时，用系统提示说一次，写目标的名称，换来装饰时再写装饰。
+// 成就的达成提示：玩家在经营中新达成目标时，用系统提示说一次，写目标的名称，换来装饰时再写装饰。
 // 读档时已经达成的、离线收益、推演和对照用的副本里达成的都不提示，只有主状态在经营中推进时新达成的才提示。
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -41,30 +41,30 @@ function recorder(): { shown: string[]; show: (text: string) => void } {
 
 describe('提示的文字', () => {
   it('达成一项目标：写目标的名称，名称与手册里这一项的写法相同', () => {
-    expect(handbookNoticeText({ goals: ['onTimeDay'], decorations: [] })).toBe(`已达成站长手册目标「一天准时送达不少于 ${V.onTimeDay.orders} 单」。`);
+    expect(handbookNoticeText({ goals: ['onTimeDay'], decorations: [] })).toBe(`已达成成就「单日准时送达不少于 ${V.onTimeDay.orders} 单」。`);
     for (const id of HANDBOOK_GOAL_IDS) {
-      expect(handbookNoticeText({ goals: [id], decorations: [] }), id).toBe(`已达成站长手册目标「${goalText(id)}」。`);
+      expect(handbookNoticeText({ goals: [id], decorations: [] }), id).toBe(`已达成成就「${goalText(id)}」。`);
     }
   });
 
   it('同时达成两三项：各写名称，用顿号隔开，写成一句', () => {
     expect(handbookNoticeText({ goals: ['onTimeDay', 'groupMeal'], decorations: [] }))
-      .toBe(`已达成站长手册目标「一天准时送达不少于 ${V.onTimeDay.orders} 单」、「一次团餐全部准时送达」。`);
+      .toBe(`已达成成就「单日准时送达不少于 ${V.onTimeDay.orders} 单」、「一次团餐全部准时送达」。`);
     const three = handbookNoticeText({ goals: ['cleanPeak', 'onTimeDay', 'groupMeal'], decorations: [] });
     expect(three?.match(/「/g)).toHaveLength(3);
     expect(three?.endsWith('。')).toBe(true);
   });
 
   it('一次达成四项以上：只写项数', () => {
-    expect(handbookNoticeText({ goals: HANDBOOK_GOAL_IDS.slice(0, 4), decorations: [] })).toBe('已达成 4 项站长手册目标。');
-    expect(handbookNoticeText({ goals: HANDBOOK_GOAL_IDS, decorations: [] })).toBe('已达成 12 项站长手册目标。');
+    expect(handbookNoticeText({ goals: HANDBOOK_GOAL_IDS.slice(0, 4), decorations: [] })).toBe('已达成 4 项成就。');
+    expect(handbookNoticeText({ goals: HANDBOOK_GOAL_IDS, decorations: [] })).toBe('已达成 12 项成就。');
   });
 
   it('达成的项数让一种装饰解锁时，再写一句装饰的名称', () => {
     expect(handbookNoticeText({ goals: ['groupMeal'], decorations: ['windsock'] }))
-      .toBe('已达成站长手册目标「一次团餐全部准时送达」。屋顶装饰「风向袋」已解锁。');
+      .toBe('已达成成就「一次团餐全部准时送达」。屋顶装饰「风向袋」已解锁。');
     expect(handbookNoticeText({ goals: HANDBOOK_GOAL_IDS.slice(0, 5), decorations: ['dovecote', 'clothesline'] }))
-      .toBe('已达成 5 项站长手册目标。屋顶装饰「鸽笼」、「晾衣绳」已解锁。');
+      .toBe('已达成 5 项成就。屋顶装饰「鸽笼」、「晾衣绳」已解锁。');
   });
 
   it('没有新达成的目标就没有提示，装饰名单也不单独提示', () => {
@@ -125,11 +125,11 @@ describe('提示只说一次，只看主状态', () => {
     reach(state, 'droneDay');
     notices.check();
     notices.check();
-    expect(shown).toEqual([`已达成站长手册目标「${goalText('droneDay')}」。屋顶装饰「风向袋」已解锁。`]);
+    expect(shown).toEqual([`已达成成就「${goalText('droneDay')}」。屋顶装饰「风向袋」已解锁。`]);
     reach(state, 'noonOnTime');
     notices.check();
     expect(shown).toHaveLength(2);
-    expect(shown[1]).toBe(`已达成站长手册目标「${goalText('noonOnTime')}」。`);
+    expect(shown[1]).toBe(`已达成成就「${goalText('noonOnTime')}」。`);
   });
 
   it('一次推进里同时达成几项，提示一次，装饰跨过两档时两种都写', () => {
@@ -138,7 +138,7 @@ describe('提示只说一次，只看主状态', () => {
     const notices = createHandbookNotices(state, show);
     reach(state, ...HANDBOOK_GOAL_IDS.slice(7));
     notices.check();
-    expect(shown).toEqual(['已达成 5 项站长手册目标。屋顶装饰「鸽笼」、「晾衣绳」已解锁。']);
+    expect(shown).toEqual(['已达成 5 项成就。屋顶装饰「鸽笼」、「晾衣绳」已解锁。']);
     notices.check();
     expect(shown).toHaveLength(1);
   });
@@ -208,15 +208,16 @@ describe('一局真实的推进', () => {
       play.step();
       notices.check();
     }
-    expect(shown).toEqual([`已达成站长手册目标「一天准时送达不少于 ${V.onTimeDay.orders} 单」、「一次团餐全部准时送达」。`]);
+    expect(shown).toEqual([`已达成成就「单日准时送达不少于 ${V.onTimeDay.orders} 单」、「一次团餐全部准时送达」。`]);
     expect(handbookSeenOf(state)).toEqual(['onTimeDay', 'groupMeal']);
-    // 接着推进，下一项（晚高峰准时率）达成时再提示一次，前面两项不再提
-    while (shown.length < 2 && state.step < settle + 6 * DAY_STEPS) {
+    // 接着推进，下一项达成时再提示一次，前面两项不再提。下一项是哪一项由这一局的进程决定。样本在第 9 天，之后每 3 天有一次事件，各场高峰的准时率随之改变
+    while (shown.length < 2 && state.step < settle + 30 * DAY_STEPS) {
       play.step();
       notices.check();
     }
     expect(shown).toHaveLength(2);
-    expect(shown[1]).toBe(`已达成站长手册目标「${goalText('eveningOnTime')}」。`);
+    const third = handbookSeenOf(state)[2] as HandbookGoalId;
+    expect(shown[1]).toBe(`已达成成就「${goalText(third)}」。`);
     expect(handbookSeenOf(state)).toHaveLength(3);
   });
 

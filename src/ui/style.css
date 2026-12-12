@@ -327,6 +327,13 @@ body {
   gap: 0 10px;
 }
 
+.lunch-options {
+  display: grid;
+  gap: 5px;
+}
+
+.lunch-options button { text-align: left; }
+
 .challenge-goals {
   margin: 8px 0 5px;
   padding-top: 5px;
@@ -1358,6 +1365,11 @@ button.link {
   text-align: left;
 }
 
+.week-detail-toggle {
+  margin-inline-start: 8px;
+  white-space: nowrap;
+}
+
 .week-result {
   font-weight: 700;
 }
@@ -1368,6 +1380,34 @@ button.link {
 
 .south-fair p {
   margin: 5px 0;
+}
+
+.closing-practice {
+  max-height: min(510px, calc(max(100vh, 720px) / var(--s) - 240px));
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-gutter: stable;
+}
+
+.closing-choices {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.closing-choices svg { width: 100%; }
+.closing-choices .business-actions { margin: 5px 0; align-items: center; }
+.closing-choices .business-action[aria-pressed="true"] {
+  background-color: var(--ink);
+  color: var(--paper);
+}
+
+.closing-result {
+  border-top: 1px solid var(--shade);
+  margin-top: 6px;
+  padding-top: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .activity-tabs {

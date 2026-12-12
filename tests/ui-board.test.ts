@@ -126,13 +126,13 @@ describe('三栏的卡', () => {
     expect(zone).toMatchObject({ key: 'zone', title: STR.board.columns.zone, locked: true, lockText: STR.board.locked.zone, cards: [] });
   });
 
-  it('山城里「合单策略」一栏锁着时整栏写「需要先购买双层货箱或货运机」，原城和水乡仍写「需要先购买双层货箱」，买了货运机之后开放', () => {
+  it('山城里「合单策略」一栏锁着时整栏写「需要先购买双层货箱或货运无人机」，原城和水乡仍写「需要先购买双层货箱」，买了货运无人机之后开放', () => {
     const state = createState({ mode: 'campaign', seed: 2, city: 'mountain' });
     unlock(state, 'selectColumn');
     const [, pool, zone] = board(state).columns;
     expect(pool).toMatchObject({ key: 'pool', locked: true, lockText: STR.city.mountainPool, cards: [] });
     expect(zone).toMatchObject({ key: 'zone', locked: true, lockText: STR.board.locked.zone });
-    expect(STR.city.mountainPool).toBe('需要先购买双层货箱或货运机');
+    expect(STR.city.mountainPool).toBe('需要先购买双层货箱或货运无人机');
     expect(STR.board.locked.pool).toBe('需要先购买双层货箱');
     // 原城和水乡仍写原来的条件
     for (const city of ['original', 'waterTown'] as const) {

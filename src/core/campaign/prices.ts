@@ -49,7 +49,7 @@ export function dronePrice(n: number, city?: CityId): number {
   return Math.round(e.droneBase * powInt(e.droneGrowth, n - 3));
 }
 
-/** 一座站的第 n 架货运机的价格（n 从 1 数起，货运机也算在这座站的机队里）：同一座站第 n 架普通无人机价格的倍数，取整。 */
+/** 一座站的第 n 架货运无人机的价格（n 从 1 数起，货运无人机也算在这座站的机队里）：同一座站第 n 架普通无人机价格的倍数，取整。 */
 export function cargoPrice(n: number, city?: CityId): number {
   return Math.round(pricesOf(city).cargoFactor * dronePrice(n, city));
 }

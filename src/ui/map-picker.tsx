@@ -5,13 +5,14 @@ import { EAST_STATION_MAP } from '../content/map_v1.ts';
 import { MOUNTAIN_MAP } from '../content/mountain_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
+import { LUNCH_STOPS } from './lunch-practice.ts';
 import { mealShopIds, orderSetScoreText, resolveChallengeCode, stageEntries } from './challenge-mode.ts';
 import type { StageEntry } from './challenge-mode.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
 import { isMountainOpen } from './cities.ts';
 import { bestScoreText } from './shift-records.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
-import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, orderSetRecords, uiData } from './state.ts';
+import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, lunchOpen, orderSetRecords, uiData } from './state.ts';
 
 const COPY = STR.mapPicker;
 const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP, mountain: MOUNTAIN_MAP };
@@ -110,8 +111,9 @@ export function CityCards() {
         const day = active ? data?.day : progress?.[city]?.day;
         const clock = active ? data?.clock : progress?.[city]?.clock;
         const name = progress?.[city]?.name;
+        const newer = !active && progress?.[city]?.newer;
         const reading = !active && unlocked && progress === undefined;
-        const status = active ? COPY.active : !unlocked ? COPY.locked : reading ? COPY.reading : day === undefined ? COPY.newCity : COPY.saved;
+        const status = active ? COPY.active : !unlocked ? COPY.locked : reading ? COPY.reading : newer ? STR.savePanel.newer : day === undefined ? COPY.newCity : COPY.saved;
         return (
           <article key={city} class="map-album-card" data-part={`map-city-${city}`} aria-current={active ? 'true' : undefined}>
             <MapPreview city={city} />
@@ -124,7 +126,11 @@ export function CityCards() {
               {day !== undefined ? <p class="map-album-day" data-part={`map-city-day-${city}`}>{name ? `${name} · ` : ''}{fmt(COPY.day, { day })} {clock}</p> : null}
               {active ? null : !unlocked ? (
                 <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{city === 'mountain' ? COPY.unlockMountain : COPY.unlock}</div>
-              ) : reading ? null : (
+              ) : reading ? null : newer ? (
+                <button type="button" class="business-action map-album-action" data-part="map-manage-city" onClick={() => actions.manageCity(city)}>
+                  {name} · {STR.savePanel.newGame.manage}
+                </button>
+              ) : (
                 <button type="button" class="business-action map-album-action" data-part="menu-switch-city" onClick={() => actions.switchCity(city)}>
                   {day === undefined ? COPY.start : COPY.resume}
                 </button>
@@ -215,6 +221,17 @@ export function ChallengeCards() {
       </p>
       <div class="map-album-grid" data-part="map-first-shift">
         <StageCard entry={firstShift} />
+        {lunchOpen.value ? (
+          <article class="map-album-card" data-part="map-lunch">
+            <MapPreview city="original" focus={[1]} stationRoofs={[8, 11]} deliveryHotspots={LUNCH_STOPS.flatMap(b => b.buildings)}
+              shops={LUNCH_STOPS.map(b => EAST_STATION_MAP.shops[b.shop]!)} />
+            <div class="map-album-card-body">
+              <strong>{STR.challenge.lunch.title}</strong>
+              <p class="map-album-brief">{STR.challenge.lunch.brief}</p>
+              <button type="button" class="business-action map-album-action" data-part="lunch-open" onClick={actions.openLunch}>{STR.challenge.lunch.title}</button>
+            </div>
+          </article>
+        ) : null}
       </div>
       {available ? null : <p class="map-album-unlock map-album-tab-note map-album-sequence-note">{COPY.unlock}</p>}
       <div class="map-album-grid">

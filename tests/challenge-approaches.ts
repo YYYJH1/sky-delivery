@@ -1,5 +1,5 @@
 // 各关的代表做法：取自各关校准记录里原来那套订单（编号 0）的已知解法，再加上开局配置。每个代表做法在编号 0 上都能通关。
-// 换一套订单的编号表按它们核对：至少一种做法能通关的编号才留下。校准脚本和 challenge-orders 的测试共用这份定义。
+// 更换订单组的编号表按它们核对：至少一种做法能通关的编号才留下。校准脚本和 challenge-orders 的测试共用这份定义。
 // 每个做法由开班前的操作和值班时的操作组成，在编号对应的订单上从开班前的局面跑到结束。
 import {
   createChallenge, createEastTrainsChallenge, createFirstShiftChallenge, createPlazaGroundChallenge, createTwinFerriesChallenge, createValleyNightChallenge,
@@ -209,22 +209,22 @@ const ground = (mode: string, extra: boolean) => (challenge: Session): boolean =
 const PLAZA_GROUND: readonly Approach[] = [
   START,
   { name: '按预计送达派单加补机', prepare: ground('eta', true) },
-  { name: '限飞时车留给广场内订单', prepare: ground('reserveDuringRestriction', false) },
-  { name: '车留给广场内订单加补机', prepare: ground('reserveDuringRestriction', true) },
+  { name: '限飞时只接广场内订单', prepare: ground('reserveDuringRestriction', false) },
+  { name: '限飞时只接广场内订单加补机', prepare: ground('reserveDuringRestriction', true) },
 ];
 
-// ---- 谷地夜市：地面站的路口，派单方式，准备预算买什么 ----
+// ---- 谷地夜市：车库的路口，派单方式，准备预算买什么 ----
 
 const valley = (plan: Record<string, unknown>) => (challenge: Session): boolean => challenge.valleyNight!.setPlan(plan);
 
-// 取自校准记录里原来那套订单的通关做法：地面站都建在南口，北口只有加买一辆车才通关
+// 取自校准记录里原来那套订单的通关做法：车库都建在南口，北口只有加买一辆车才通关
 const VALLEY_NIGHT: readonly Approach[] = [
   START,
-  { name: '南口，中转站', prepare: valley({ station: 'near', reach: 'transfer' }) },
-  { name: '南口，车加中转站', prepare: valley({ station: 'near', extraVehicle: true, reach: 'transfer' }) },
-  { name: '南口，货运机', prepare: valley({ station: 'near', reach: 'cargo' }) },
-  { name: '南口，限飞时车留给夜市内订单，货运机', prepare: valley({ station: 'near', mode: 'reserveDuringRestriction', reach: 'cargo' }) },
-  { name: '北口，限飞时车留给夜市内订单，车加中转站', prepare: valley({ station: 'far', mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'transfer' }) },
+  { name: '南口，充电站', prepare: valley({ station: 'near', reach: 'transfer' }) },
+  { name: '南口，车加充电站', prepare: valley({ station: 'near', extraVehicle: true, reach: 'transfer' }) },
+  { name: '南口，货运无人机', prepare: valley({ station: 'near', reach: 'cargo' }) },
+  { name: '南口，限飞时只接夜市内订单，货运无人机', prepare: valley({ station: 'near', mode: 'reserveDuringRestriction', reach: 'cargo' }) },
+  { name: '北口，限飞时只接夜市内订单，车加充电站', prepare: valley({ station: 'far', mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'transfer' }) },
 ];
 
 /** 十个题面，顺序同地图册：老街首班，六关，双渡口，广场地面配送，谷地夜市。 */

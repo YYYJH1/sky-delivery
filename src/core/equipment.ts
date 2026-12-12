@@ -49,7 +49,7 @@ export function fleetBatteryCapacity(state: SimState): number {
 const TRIP_SLACK_STEPS = PREP_MAX_SECONDS * STEPS_PER_SECOND + PICK_STEPS + DROP_STEPS + LAND_STEPS;
 
 /**
- * 一趟飞行最长要多少步：全队里满电航程最长、速度最慢的飞机（有货运机时按货运机算）飞到电量用尽，再加上等出餐和动作的余量。
+ * 一趟飞行最长要多少步：全队里满电航程最长、速度最慢的飞机（有货运无人机时按货运无人机算）飞到电量用尽，再加上等出餐和动作的余量。
  * 比这更晚开始的限飞时段，碰不到现在开始的一趟。
  */
 export function longestTripSteps(state: SimState): number {
@@ -60,7 +60,7 @@ export function longestTripSteps(state: SimState): number {
 }
 
 /**
- * 空中接单开着，并且现在不在限飞时段里，离限飞时段开始也不近（近的意思见 longestTripSteps）。
+ * 返程接单开着，并且现在不在限飞时段里，离限飞时段开始也不近（近的意思见 longestTripSteps）。
  * 限飞时段里和快要开始时，回站途中的飞机可能正绕着限飞区飞，或者在限飞区里等着飞出去，接单之后改向、出区和预约降落站的各种情形没有逐一核对，
  * 所以这一段时间不让回站途中的飞机接单，其余时间照常。路线预测对空中的飞机和对停在停机位上的飞机用同一份运算。没有限飞的城市里这一项只看开关。
  */

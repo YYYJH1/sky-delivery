@@ -1,6 +1,7 @@
 // 挑战用现有的调度台和价签操作。纸条显示题目、目标与结算。
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
-import { STR, districtName, fmt } from '../content/strings.zh.ts';
+import { LUNCH_STOPS } from './lunch-practice.ts';
+import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { stretchEachText, stretchLineShared } from './challenge-mode.ts';
 import type { ChallengeOrdersView } from './challenge-mode.ts';
@@ -84,6 +85,7 @@ interface MealBatchView {
 }
 
 export interface ChallengePanelView {
+  readonly lunch?: import('./lunch-practice.ts').LunchPlan;
   readonly id: keyof typeof TEXT.stages;
   readonly phase: 'setup' | 'running' | 'complete';
   readonly budget: number;
@@ -113,7 +115,7 @@ export interface ChallengePanelView {
   readonly plazaGround: PlazaGroundView | null;
   /** 广场地面配送和谷地夜市开班后、结算前，还没送达也没取消的订单里各原因各有几单，值班纸条上数成一行。别的挑战和别的时候为 null。没给按 null 处理。 */
   readonly plazaReasons?: PlazaGroundReasons | null;
-  /** 谷地夜市开班前选的地面站路口、派单方式和购买，以及各项的价格。别的挑战为 null。 */
+  /** 谷地夜市开班前选的车库路口、派单方式和购买，以及各项的价格。别的挑战为 null。 */
   readonly valleyNight: ValleyNightView | null;
   /** 这一班用的订单。没给按原来的订单处理，纸条上不写挑战码。 */
   readonly orders?: ChallengeOrdersView | null;
@@ -135,7 +137,7 @@ export interface ChallengePanelProps {
   readonly onBuildStation?: () => void;
   /** 广场地面配送开班前改选择：派单方式，是否给写字楼站补一架无人机。 */
   readonly onPlazaPlan?: (change: Partial<PlazaGroundPlan>) => void;
-  /** 谷地夜市开班前改选择：地面站的路口，派单方式，买什么。 */
+  /** 谷地夜市开班前改选择：车库的路口，派单方式，买什么。 */
   readonly onValleyPlan?: (change: Partial<ValleyNightPlan>) => void;
   readonly focusedDistrict?: number | null;
   readonly onFocusDistrict?: (district: number | null) => void;
@@ -290,7 +292,7 @@ function PlazaGroundPlanChoices({ view, onChange }: { readonly view: ChallengePa
 }
 
 /**
- * 谷地夜市开班后选择收起，纸条上写出所选的做法：地面站的路口，派单方式，再加买了什么，每样一行。
+ * 谷地夜市开班后选择收起，纸条上写出所选的做法：车库的路口，派单方式，再加买了什么，每样一行。
  * 值班纸条上再加一行数订单原因，写法同广场地面配送：地面配送、等待解禁、绕飞中各有几单，没有的不写，都没有时整行不写。
  */
 function ValleyNightPlanLines({ view }: { readonly view: ChallengePanelView }) {
@@ -305,7 +307,7 @@ function ValleyNightPlanLines({ view }: { readonly view: ChallengePanelView }) {
 }
 
 /**
- * 谷地夜市开班前的选择：地面站建在哪个路口和派单方式各是二选一，按下的那个反白。准备预算买的东西是三个开关，按钮上写价格，
+ * 谷地夜市开班前的选择：车库建在哪个路口和派单方式各是二选一，按下的那个反白。准备预算买的东西是三个开关，按钮上写价格，
  * 买了再点一下取消，钱不够的变淡。
  */
 function ValleyNightPlanChoices({ view, onChange }: { readonly view: ChallengePanelView; readonly onChange?: ChallengePanelProps['onValleyPlan'] }) {
@@ -376,7 +378,7 @@ function ChallengeCodeRow({ orders, onCopyCode }: { readonly orders: ChallengeOr
 
 /**
  * 开班纸条上的订单一块：换过订单时写编号和成绩单独记录的说明，挑战码和「复制」，
- * 通关过的关卡多一个「换一套订单」，换过订单的多一个「换回原来的订单」。
+ * 通关过的关卡多一个「更换订单组」，换过订单的多一个「恢复原订单组」。
  */
 function OrderSetSetup({ view, onSwitchOrders, onOriginalOrders, onCopyCode }: Pick<ChallengePanelProps, 'view' | 'onSwitchOrders' | 'onOriginalOrders' | 'onCopyCode'>) {
   const orders = view.orders;
@@ -669,7 +671,67 @@ function ChallengeResult({ view, onNext, onRetry, onReturn, onCopyCode }: Challe
   );
 }
 
+function LunchPanel({ view, onStart, onReturn, onRetry, onPrioritizeMealBatch, focusedDistrict, onFocusDistrict }: ChallengePanelProps) {
+  const plan = view.lunch!;
+  const copy = TEXT.lunch;
+  const previous = plan.previous;
+  const done = view.phase === 'complete';
+  const setup = view.phase === 'setup';
+  const delta = (n: number) => n > 0 ? '+' + n : String(n);
+  const meals = view.goals[0]?.result?.onTime ?? 0;
+  const ordinary = view.goals[1]?.result?.onTime ?? 0;
+  return (
+    <div class={done ? 'corner mc challenge-result-corner' : 'corner challenge-corner'}>
+      <Sheet kind={done ? 'slip' : 'strip'} seed={71} class={'block challenge-paper ' + (done ? 'slip challenge-result' : 'paper')}
+        part={'lunch-' + view.phase} attrs={{ role: 'region', 'aria-labelledby': 'lunch-title' }}>
+        <h2 class="challenge-title" id="lunch-title">{copy.title}</h2>
+        {setup ? <>
+          <p class="challenge-help">{copy.help}</p>
+          <ChallengeMapFocus view={view} focusedDistrict={focusedDistrict} onFocusDistrict={onFocusDistrict} />
+          <div class="challenge-actions lunch-options">
+            {view.mealBatches?.map(b => (
+              <button key={b.batchNumber} type="button" data-part={'lunch-batch-' + b.batchNumber}
+                aria-pressed={b.batchNumber === plan.batch} onClick={() => onPrioritizeMealBatch?.(b.batchNumber)}
+                class={b.batchNumber === plan.batch ? 'business-action challenge-primary' : 'business-action'}>
+                {fmt(copy.batch, { batch: b.batchNumber })} · {fmt(copy.stop, {
+                  shop: SHOPS[LUNCH_STOPS[b.batchNumber - 1]!.shop]!.name, count: LUNCH_STOPS[b.batchNumber - 1]!.buildings.length,
+                })}<br />
+                {fmt(copy.when, { time: clockText(b.step), count: b.count })}
+              </button>
+            ))}
+          </div>
+        </> : null}
+        <div class="challenge-goals">{copy.target}</div>
+        {done ? <>
+          {previous ? <div class="challenge-score" data-part="lunch-previous">
+            <strong>{fmt(copy.last, { batch: previous.batch })}</strong>
+            <div>{fmt(copy.result, { meals: previous.meals, ordinary: previous.ordinary })}</div>
+          </div> : null}
+          <div class="challenge-score" data-part="lunch-current">
+            <strong>{fmt(copy.now, { batch: plan.batch })} · {view.passed ? STR.metrics.summary.met : TEXT.missed}</strong>
+            <div>{fmt(copy.result, { meals, ordinary })}</div>
+          </div>
+          {previous ? <div data-part="lunch-delta">{fmt(copy.change, {
+            meals: delta(meals - previous.meals), ordinary: delta(ordinary - previous.ordinary),
+          })}</div> : null}
+        </> : <>
+          <strong aria-live="polite">{fmt(copy.selected, { batch: plan.batch })}</strong>
+          {setup ? null : view.mealBatches?.map(b => (
+            <div key={b.batchNumber}>{fmt(copy.batch, { batch: b.batchNumber })} · {fmt(copy.when, { time: clockText(b.step), count: b.count })}</div>
+          ))}
+        </>}
+        <div class="challenge-actions">
+          {setup ? <button type="button" class="business-action challenge-primary" data-part="challenge-start" onClick={onStart}>{TEXT.start}</button> : null}
+          {done ? <button type="button" class="business-action challenge-primary" data-part="challenge-retry" onClick={onRetry}>{copy.retry}</button> : null}
+          <button type="button" class="business-action" data-part="challenge-return" onClick={onReturn}>{TEXT.return}</button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}
+
 export function ChallengePanel(props: ChallengePanelProps) {
+  if (props.view.lunch) return <LunchPanel {...props} />;
   switch (props.view.phase) {
     case 'setup': return <ChallengePrep {...props} />;
     case 'running': return <ChallengeRunning {...props} />;

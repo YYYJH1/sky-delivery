@@ -1,6 +1,6 @@
-// 中转站：建站和退回，路线和补电（补的电刚好够回站加保留电量和悬停余量），排队不耗电，派单前的电量检查和实际飞行用同一套办法，
-// 只有满电也直接回不了站的订单才借中转站（电量低、但满电能直接回站的飞机不借），存档往返和各阶段恢复，
-// 和货运机、就近降落、空中接单、限飞、借来的无人机的配合，没有用到中转站时与没有这项内容逐步相同。
+// 充电站：建站和退回，路线和充电（补的电刚好够回站加保留电量和悬停余量），排队不耗电，派单前的电量检查和实际飞行用同一套办法，
+// 只有满电也直接回不了站的订单才借充电站（电量低、但满电能直接回站的飞机不借），存档往返和各阶段恢复，
+// 和货运无人机、就近降落、返程接单、限飞、借来的无人机的配合，没有用到充电站时与没有这项内容逐步相同。
 // 几何用一条线：站在原点，店和楼在 x 轴上。续航系数 0.6：满电航程 4200，保留的电量 420，悬停余量 150，每步充 30。
 import { describe, expect, it } from 'vitest';
 import {
@@ -36,7 +36,7 @@ function distance(a: Point, b: Point): number {
 
 // ---- 沙盒里的一条线 ----
 
-/** 站在原点，一家店在 (shopX, 0)，一栋楼在 (buildingX, 0)，一架飞机。续航系数 0.6，调度策略先到先送，单独配送。transfers 是中转站的位置。 */
+/** 站在原点，一家店在 (shopX, 0)，一栋楼在 (buildingX, 0)，一架飞机。续航系数 0.6，调度策略先到先送，单独配送。transfers 是充电站的位置。 */
 function lineState(shopX: number, buildingX: number, transfers: readonly (Point & { slots?: number })[] = [], overrides: ConfigOverrides = {}): SimState {
   const world = customWorld('oldStreet', [[shopX, 0]], [[buildingX, 0]]);
   const state = createState({
@@ -63,7 +63,7 @@ function addTrip(state: SimState, prepSteps = 20): ReturnType<typeof addOrder> {
   return addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps });
 }
 
-/** 店 1000，楼 2200：直接回站要 1000 + 1200 + 570 + 2200 = 4970，超过满电航程 4200。经 T0 补电：1000 + 1200 + 570 + 1005 = 3775，够。 */
+/** 店 1000，楼 2200：直接回站要 1000 + 1200 + 570 + 2200 = 4970，超过满电航程 4200。经 T0 充电：1000 + 1200 + 570 + 1005 = 3775，够。 */
 const SHOP = 1000;
 const FAR = 2200;
 const T0: Point = { x: 1200, y: 100 };
@@ -74,7 +74,7 @@ function viaState(transfers: readonly Point[] = [T0], overrides: ConfigOverrides
 
 // ---- 内容表 ----
 
-describe('山城的中转站内容表', () => {
+describe('山城的充电站内容表', () => {
   const MARKET_6_0 = { x0: 1150, y0: 800, x1: 1450, y1: 1040 };
   const inRect = (p: Point, r: { x0: number; y0: number; x1: number; y1: number }): boolean => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
 
@@ -97,7 +97,7 @@ describe('山城的中转站内容表', () => {
     expect(MOUNTAIN_MAP.transfer).toBe(MOUNTAIN_TRANSFER);
   });
 
-  it('原城和水乡没有中转站的内容表，经营状态里没有 transfer 字段', () => {
+  it('原城和水乡没有充电站的内容表，经营状态里没有 transfer 字段', () => {
     for (const city of ['original', 'waterTown'] as const) {
       expect(transferForCity(city)).toBeUndefined();
       expect(createState({ mode: 'campaign', city }).transfer).toBeUndefined();
@@ -109,7 +109,7 @@ describe('山城的中转站内容表', () => {
 
 // ---- 命令 ----
 
-/** 小的中转站内容表：开局的片区 0 里三个候选位置，价格 70，每座 3 个充电位，最多 2 座。 */
+/** 小的充电站内容表：开局的片区 0 里三个候选位置，价格 70，每座 3 个充电位，最多 2 座。 */
 const TABLE: TransferRules = { district: 0, spots: [{ x: 1200, y: 100 }, { x: 1300, y: 400 }, { x: 1400, y: 700 }], price: 70, slots: 3, maxStations: 2 };
 
 /** 原城的经营状态，接上 TABLE。 */
@@ -120,7 +120,7 @@ function transferCampaign(rules: TransferRules = TABLE, options: { unlocked?: bo
   return state;
 }
 
-describe('命令：建中转站', () => {
+describe('命令：建充电站', () => {
   it('在候选位置建一座：按价格扣款，记下建在哪里、哪天建的、实付多少，充电位数取规则里的，队列是空的', () => {
     const state = transferCampaign();
     const campaign = campaignOf(state);
@@ -136,7 +136,7 @@ describe('命令：建中转站', () => {
     expect(transferStationCount(state.transfer!)).toBe(1);
   });
 
-  it('中转站不停飞机，不算停机位：停机位总数、飞机占的停机位数、站的占用数都不变', () => {
+  it('充电站不停飞机，不算停机位：停机位总数、飞机占的停机位数、站的占用数都不变', () => {
     const state = transferCampaign();
     const before = [bayCount(state), droneBayUnits(state), state.stations[0]!.bays, state.stations[0]!.occupied];
     must(state, { type: 'buildTransferStation', spot: 0 });
@@ -145,7 +145,7 @@ describe('命令：建中转站', () => {
   });
 
   it('条件不满足时不执行，状态一点不变，返回对应的原因', () => {
-    // 没有中转站的内容表，或候选位置不存在
+    // 没有充电站的内容表，或候选位置不存在
     expectRejected(quietState({}), { type: 'buildTransferStation', spot: 0 }, 'unknownTarget');
     const state = transferCampaign();
     for (const spot of [-1, 3, 0.5, Number.NaN]) expectRejected(state, { type: 'buildTransferStation', spot }, 'unknownTarget');
@@ -192,7 +192,7 @@ describe('命令：建中转站', () => {
     expectRejected(quietState({}), { type: 'refundTransferStation', station: 0 }, 'unknownTarget');
   });
 
-  it('有飞机正飞来、在旁边排队或正在补电时退不了，飞机都走了才能退', () => {
+  it('有飞机正飞来、在旁边排队或正在充电时退不了，飞机都走了才能退', () => {
     const state = transferCampaign();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     const d = state.drones[0]!;
@@ -216,7 +216,7 @@ describe('命令：建中转站', () => {
   });
 });
 
-describe('中转站接在状态上', () => {
+describe('充电站接在状态上', () => {
   it('规则和候选位置进状态，没有站，状态里是内容表的副本', () => {
     const state = transferCampaign();
     expect(state.transfer!.stations).toEqual([]);
@@ -254,10 +254,10 @@ describe('中转站接在状态上', () => {
   });
 });
 
-// ---- 路线和补电 ----
+// ---- 路线和充电 ----
 
-describe('路线和补电：送达，飞中转站，补电，回站', () => {
-  it('直接回站不够电、经中转站够：送完最后一单飞向中转站，补电补到刚好够飞回站加保留电量和悬停余量，再飞回站，到站上空时电量正好是保留电量加悬停余量', () => {
+describe('路线和充电：送达，飞充电站，充电，回站', () => {
+  it('直接回站不够电、经充电站够：送完最后一单飞向充电站，充电补到刚好够飞回站加保留电量和悬停余量，再飞回站，到站上空时电量正好是保留电量加悬停余量', () => {
     const state = viaState();
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -267,19 +267,19 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect([reserve, rate, droneBatteryCapacity(state, d)]).toEqual([420, 30, 4200]);
     const target = distance(T0, { x: 0, y: 0 }) + reserve + HOVER_MARGIN;
 
-    // 送达之后，当场转向中转站：回站的预约照旧占着，不在站里
+    // 送达之后，当场转向充电站：回站的预约照旧占着，不在站里
     runUntil(state, () => order.status === OrderStatus.Delivered);
     expect(order.status).toBe(OrderStatus.Delivered);
     expect(d.state).toBe(DroneState.Fly);
     expect(d.transfer).toBe(0);
     expect([d.returning, d.target, d.route.length]).toEqual([true, 0, 0]);
     expect([d.tx, d.ty]).toEqual([T0.x, T0.y]);
-    // 送达的这一步里已经朝中转站飞出了一步
+    // 送达的这一步里已经朝充电站飞出了一步
     expect(d.battery + distance(d, { x: FAR, y: 0 })).toBeCloseTo(4200 - FAR, 6);
     expect(state.stations[0]!.occupied).toBe(0);
     expect(inboundTo(state, 0)).toBe(1);
 
-    // 到了中转站：占充电位补电，每步充一档，不多充
+    // 到了充电站：占充电位充电，每步充一档，不多充
     runUntil(state, () => d.state === DroneState.Charge);
     expect([d.x, d.y]).toEqual([T0.x, T0.y]);
     const arrival = d.battery;
@@ -313,7 +313,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(state.stations[0]!.occupied).toBe(1);
   });
 
-  it('补电的目标是飞回站的路程加保留的电量和悬停余量，补满也不够时只补到满电航程', () => {
+  it('充电的目标是飞回站的路程加保留的电量和悬停余量，补满也不够时只补到满电航程', () => {
     const state = viaState([T0, { x: 3900, y: 0 }]);
     const d = state.drones[0]!;
     Object.assign(d, { state: DroneState.Charge, returning: true, target: 0, transfer: 0, station: -1 });
@@ -322,7 +322,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(chargeTarget(state, d)).toBe(4200);
   });
 
-  it('补电用的步数是 ceil((目标 - 到站时的电量) / 每步充的电)', () => {
+  it('充电用的步数是 ceil((目标 - 到站时的电量) / 每步充的电)', () => {
     const state = viaState();
     const d = state.drones[0]!;
     addTrip(state);
@@ -334,7 +334,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(state.step - begin).toBe(Math.ceil((target - atArrival) / 30));
   });
 
-  it('电量够飞回站并留出保留的电量时，不去中转站：有中转站和没有中转站的运行逐步相同', () => {
+  it('电量够飞回站并留出保留的电量时，不去充电站：有充电站和没有充电站的运行逐步相同', () => {
     for (const buildingX of [900, 1500, 1800]) {
       const withTransfer = lineState(500, buildingX, [T0, { x: 400, y: -300 }]);
       const plain = lineState(500, buildingX);
@@ -368,7 +368,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(d.transfer).toBe(0);
   });
 
-  it('电量飞不到的中转站不选：选飞得到的那座，即使它多绕一些', () => {
+  it('电量飞不到的充电站不选：选飞得到的那座，即使它多绕一些', () => {
     // 送完单时电量 2000。编号 0 离楼 2150，飞不到。编号 1 离楼 1005，飞得到
     const state = viaState([{ x: 2200, y: 2150 }, T0]);
     const d = state.drones[0]!;
@@ -377,13 +377,13 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(d.transfer).toBe(1);
   });
 
-  it('补满电也飞不回站的中转站不选：离站太远，补满之后的电量减去保留的电量不够飞回站', () => {
-    // 中转站 (3800, 0) 离站 3800，补满只剩 4200 - 3800 = 400，不到保留的电量 420
+  it('补满电也飞不回站的充电站不选：离站太远，补满之后的电量减去保留的电量不够飞回站', () => {
+    // 充电站 (3800, 0) 离站 3800，补满只剩 4200 - 3800 = 400，不到保留的电量 420
     const far: Point = { x: 3800, y: 0 };
     const only = viaState([far]);
     const d = only.drones[0]!;
     const station = only.stations[0]!;
-    // 电量 2100：飞得到这座中转站（离楼 1600，加保留的电量 2020），直接回站不够（2620），补满也回不了站
+    // 电量 2100：飞得到这座充电站（离楼 1600，加保留的电量 2020），直接回站不够（2620），补满也回不了站
     expect(returnOption(only, d, { x: FAR, y: 0 }, station, 2100, 0)).toBeNull();
     expect(transferReach(only, d, FAR, 0)).toBe(Infinity);
     const both = viaState([far, T0]);
@@ -391,7 +391,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(transferReach(both, both.drones[0]!, FAR, 0)).toBeCloseTo(distance({ x: FAR, y: 0 }, T0), 9);
   });
 
-  it('没有一座中转站飞得到时：派单前就不接这张单，订单留在待派队列里', () => {
+  it('没有一座充电站飞得到时：派单前就不接这张单，订单留在待派队列里', () => {
     const state = viaState([{ x: 2200, y: 2150 }]);
     const order = addTrip(state);
     expect(buildRound(state).eligible).toEqual([]);
@@ -399,7 +399,7 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
     expect(order.status).toBe(OrderStatus.Pending);
   });
 
-  it('飞机上写着去的是哪座中转站，补完去掉。去中转站的路上、排队和补电时没有任务，回站的预约一直占着', () => {
+  it('飞机上写着去的是哪座充电站，补完去掉。去充电站的路上、排队和充电时没有任务，回站的预约一直占着', () => {
     const state = viaState();
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -422,8 +422,8 @@ describe('路线和补电：送达，飞中转站，补电，回站', () => {
   });
 });
 
-describe('路线和补电：等出餐的悬停比派单时留的余量多耗了一点', () => {
-  it('飞到中转站只要飞得到就行：派单时算得通的路线，悬停多耗到保留电量里，也照样去中转站，不电量耗尽', () => {
+describe('路线和充电：等出餐的悬停比派单时留的余量多耗了一点', () => {
+  it('飞到充电站只要飞得到就行：派单时算得通的路线，悬停多耗到保留电量里，也照样去充电站，不电量耗尽', () => {
     // 店在 300：飞机 35 步就到，出餐要 100 步，要悬停 65 步，耗电 195，比悬停余量 150 多
     let buildingX = 2000;
     while (buildingX + 570 + distance({ x: buildingX, y: 0 }, T0) < 4200 - 12) buildingX += 1;
@@ -432,7 +432,7 @@ describe('路线和补电：等出餐的悬停比派单时留的余量多耗了�
     expect(buildRound(state).eligible).toEqual([order.id]);
     const d = state.drones[0]!;
     runUntil(state, () => order.status === OrderStatus.Delivered);
-    // 路上悬停耗的电比悬停余量多，剩下的电飞得到中转站，但不到「离中转站的路程加保留的电量」（送达的这一步里已经朝中转站飞出了一步）
+    // 路上悬停耗的电比悬停余量多，剩下的电飞得到充电站，但不到「离充电站的路程加保留的电量」（送达的这一步里已经朝充电站飞出了一步）
     const reach = distance(d, T0);
     expect(d.battery + distance(d, { x: buildingX, y: 0 })).toBeLessThan(4200 - buildingX - HOVER_MARGIN);
     expect(d.battery).toBeGreaterThan(reach);
@@ -447,7 +447,7 @@ describe('路线和补电：等出餐的悬停比派单时留的余量多耗了�
 // ---- 排队 ----
 
 describe('排队：充电位满了在旁边落地，排队不耗电', () => {
-  /** 三架飞机都在飞往中转站（在 (800, 0)），离中转站的远近不同，到的先后是编号 2、0、1，电量都很低。 */
+  /** 三架飞机都在飞往充电站（在 (800, 0)），离充电站的远近不同，到的先后是编号 2、0、1，电量都很低。 */
   function convoy(slots: number): SimState {
     const world = customWorld('oldStreet', [[500, 0]], [[1000, 0]]);
     const state = createState({
@@ -481,7 +481,7 @@ describe('排队：充电位满了在旁边落地，排队不耗电', () => {
     expect(state.stats.stranded).toBe(0);
   });
 
-  it('排队的飞机电量一点不变，充电位空出来之后的下一步开始补电', () => {
+  it('排队的飞机电量一点不变，充电位空出来之后的下一步开始充电', () => {
     const state = convoy(1);
     const [a, b, c] = state.drones as [Drone, Drone, Drone];
     runUntil(state, () => a.state === DroneState.TransferQueue && b.state === DroneState.TransferQueue);
@@ -502,7 +502,7 @@ describe('排队：充电位满了在旁边落地，排队不耗电', () => {
     expect(b.battery).toBe(waiting[1]);
   });
 
-  it('两个充电位：前两架同时补电，第三架排队', () => {
+  it('两个充电位：前两架同时充电，第三架排队', () => {
     const state = convoy(2);
     runUntil(state, () => state.drones.every((d) => d.state === DroneState.Charge || d.state === DroneState.TransferQueue));
     const states = state.drones.map((d) => d.state);
@@ -524,15 +524,15 @@ describe('排队：充电位满了在旁边落地，排队不耗电', () => {
 
 // ---- 派单前的电量检查 ----
 
-/** 直接回站够不够，和经过中转站够不够，用公式独立算：飞机在站里满电 4200，保留 420，悬停余量 150。 */
+/** 直接回站够不够，和经过充电站够不够，用公式独立算：飞机在站里满电 4200，保留 420，悬停余量 150。 */
 function expectedEligible(buildingX: number, withTransfer: boolean, transfers: readonly Point[] = [T0]): boolean {
   if (SHOP + (buildingX - SHOP) + HOVER_MARGIN + 420 + buildingX <= 4200) return true;
   if (!withTransfer) return false;
   return transfers.some((t) => SHOP + (buildingX - SHOP) + HOVER_MARGIN + 420 + distance({ x: buildingX, y: 0 }, t) <= 4200 && distance(t, { x: 0, y: 0 }) + 420 <= 4200);
 }
 
-describe('派单前的电量检查：满电也直接回不了站的订单，直接回站不够、经中转站够，就算能接', () => {
-  it('把楼从近到远一路试：没有中转站时只有直接回站够的能接，有中转站时再加上经中转站够的，每一处都与公式一致', () => {
+describe('派单前的电量检查：满电也直接回不了站的订单，直接回站不够、经充电站够，就算能接', () => {
+  it('把楼从近到远一路试：没有充电站时只有直接回站够的能接，有充电站时再加上经充电站够的，每一处都与公式一致', () => {
     const rows: { x: number; plain: boolean; via: boolean }[] = [];
     for (let buildingX = 1500; buildingX <= 3400; buildingX += 20) {
       const plain = lineState(SHOP, buildingX);
@@ -542,8 +542,8 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
       rows.push({ x: buildingX, plain: buildRound(plain).eligible.length === 1, via: buildRound(via).eligible.length === 1 });
     }
     for (const r of rows) {
-      expect(r.plain, `楼 ${r.x}，没有中转站`).toBe(expectedEligible(r.x, false));
-      expect(r.via, `楼 ${r.x}，有中转站`).toBe(expectedEligible(r.x, true));
+      expect(r.plain, `楼 ${r.x}，没有充电站`).toBe(expectedEligible(r.x, false));
+      expect(r.via, `楼 ${r.x}，有充电站`).toBe(expectedEligible(r.x, true));
       if (r.plain) expect(r.via).toBe(true);
     }
     expect(rows.some((r) => r.via && !r.plain)).toBe(true);
@@ -565,7 +565,7 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
     }
   });
 
-  it('backReach 是直接回站和飞得到的最近的中转站里较近的一个，没有中转站时就是回站的距离', () => {
+  it('backReach 是直接回站和飞得到的最近的充电站里较近的一个，没有充电站时就是回站的距离', () => {
     const state = viaState();
     const d = state.drones[0]!;
     expect(backReach(state, d, FAR, 0)).toBeCloseTo(distance({ x: FAR, y: 0 }, T0), 9);
@@ -575,7 +575,7 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
     expect(hasTransfers(plain)).toBe(false);
   });
 
-  it('已退回的中转站不算', () => {
+  it('已退回的充电站不算', () => {
     const state = viaState();
     state.transfer!.stations[0]!.removed = true;
     expect(hasTransfers(state)).toBe(false);
@@ -584,18 +584,18 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
     expect(transferReach(state, state.drones[0]!, FAR, 0)).toBe(Infinity);
   });
 
-  it('派单的预计送达时刻不受中转站影响，什么时候再能接单（整趟用时）把绕路和补电算进去', () => {
+  it('派单的预计送达时刻不受充电站影响，什么时候再能接单（整趟用时）把绕路和充电算进去', () => {
     const state = viaState();
     const d = state.drones[0]!;
     const order = addTrip(state);
     const round = buildRound(state);
-    // 飞到店的用时，与电量够、没有中转站的同一张订单相同
+    // 飞到店的用时，与电量够、没有充电站的同一张订单相同
     const rich = lineState(SHOP, FAR);
     rich.drones[0]!.battery = 99999;
     addTrip(rich);
     const base = buildRound(rich);
     expect(round.ctx.flyTime).toEqual(base.ctx.flyTime);
-    // 整趟用时：站到店，店到楼，楼到中转站，中转站到站，加补电的时间
+    // 整趟用时：站到店，店到楼，楼到充电站，充电站到站，加充电的时间
     const toT = distance({ x: FAR, y: 0 }, T0);
     const out = distance(T0, { x: 0, y: 0 });
     const charge = Math.max(0, out + 420 + HOVER_MARGIN - (4200 - SHOP - order.dMB - toT));
@@ -606,7 +606,7 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
     expect(base.ctx.tripTime()[0]).toBeCloseTo((SHOP + order.dMB + FAR) / 110, 9);
   });
 
-  it('派单照常：这张单交给这架飞机，飞机送完补电回站，订单送达，没有耗尽', () => {
+  it('派单照常：这张单交给这架飞机，飞机送完充电回站，订单送达，没有耗尽', () => {
     const state = viaState();
     const order = addTrip(state);
     expect(dispatchRound(state).dispatched).toEqual([order.id]);
@@ -617,7 +617,7 @@ describe('派单前的电量检查：满电也直接回不了站的订单，直�
 });
 
 describe('派单前的电量检查和实际飞行：派单前算得通的单，飞机都回得了站', () => {
-  it('在一条线上随机放店、楼和中转站：凡是派单前算得通的单，送完都回得了站，没有一次耗尽', () => {
+  it('在一条线上随机放店、楼和充电站：凡是派单前算得通的单，送完都回得了站，没有一次耗尽', () => {
     const rng = createRng(20261206);
     let viaCount = 0;
     let checked = 0;
@@ -641,7 +641,7 @@ describe('派单前的电量检查和实际飞行：派单前算得通的单，�
     expect(viaCount).toBeGreaterThan(8);
   });
 
-  it('经中转站的那一趟：到站上空时电量是保留的电量加悬停余量，不多不少（补电补到刚好）', () => {
+  it('经充电站的那一趟：到站上空时电量是保留的电量加悬停余量，不多不少（充电补到刚好）', () => {
     const rng = createRng(77);
     let n = 0;
     for (let k = 0; k < 120 && n < 12; k++) {
@@ -665,9 +665,9 @@ describe('派单前的电量检查和实际飞行：派单前算得通的单，�
   });
 });
 
-// ---- 严格规则：只有满电也直接回不了站的订单才借中转站 ----
+// ---- 严格规则：只有满电也直接回不了站的订单才借充电站 ----
 
-/** 楼在 1500：满电直接回站要 1000 + 500 + 570 + 1500 = 3570，不超过满电航程 4200。这张订单对满电的飞机不是远途，电量低的飞机也不借中转站。 */
+/** 楼在 1500：满电直接回站要 1000 + 500 + 570 + 1500 = 3570，不超过满电航程 4200。这张订单对满电的飞机不是远途，电量低的飞机也不借充电站。 */
 const NEAR = 1500;
 
 describe('满电也直接回不了站（orderNeedsTransfer）：按这种飞机满电的航程、从任一座站出发、它要回的站算', () => {
@@ -679,7 +679,7 @@ describe('满电也直接回不了站（orderNeedsTransfer）：按这种飞机�
     expect(orderNeedsTransfer(far, far.drones[0]!, addTrip(far))).toBe(true);
   });
 
-  it('路线上有一张远途订单，这条路线就可以借中转站（routeNeedsTransfer）：只看送达点，取餐点已经过了的也算，空路线不算', () => {
+  it('路线上有一张远途订单，这条路线就可以借充电站（routeNeedsTransfer）：只看送达点，取餐点已经过了的也算，空路线不算', () => {
     const world = customWorld('oldStreet', [[SHOP, 0], [SHOP + 50, 0]], [[FAR, 0], [NEAR, 0]]);
     const state = createState({
       scenario: 'oldStreet', drones: 1, extraBays: 1, orderEndStep: 0, rangeFactor: MOUNTAIN_RANGE_FACTOR, capacity: 2,
@@ -717,8 +717,8 @@ describe('满电也直接回不了站（orderNeedsTransfer）：按这种飞机�
     expect(orderNeedsTransfer(far, far.drones[0]!, addTrip(far))).toBe(true);
   });
 
-  it('按这架飞机自己的航程：货运机（满电 6720，保留 672）直接回得了站的订单，普通无人机要借中转站', () => {
-    // 楼在 2200：普通无人机 1000 + 1200 + 570 + 2200 = 4970 > 4200，货运机 1000 + 1200 + 150 + 672 + 2200 = 5222 <= 6720
+  it('按这架飞机自己的航程：货运无人机（满电 6720，保留 672）直接回得了站的订单，普通无人机要借充电站', () => {
+    // 楼在 2200：普通无人机 1000 + 1200 + 570 + 2200 = 4970 > 4200，货运无人机 1000 + 1200 + 150 + 672 + 2200 = 5222 <= 6720
     const state = viaState();
     const normal = state.drones[0]!;
     const cargo = makeDrone(state, 1, state.stations[0]!, 'cargo');
@@ -731,7 +731,7 @@ describe('满电也直接回不了站（orderNeedsTransfer）：按这种飞机�
     expect(orderNeedsTransfer(state, normal, order)).toBe(false);
   });
 
-  it('从哪座站出发都不行才算：只要有一座站的满电飞机直接回得了站，订单就不是远途，哪座站的飞机都不借中转站', () => {
+  it('从哪座站出发都不行才算：只要有一座站的满电飞机直接回得了站，订单就不是远途，哪座站的飞机都不借充电站', () => {
     // 西站 (0, 0)，东站 (4000, 0)，店 3200，楼 3900。西站出发 3200 + 700 + 570 + 3900 = 8370 不行，东站出发 800 + 700 + 570 + 100 = 2170，行
     const make = (stations: [number, number][], shopX: number, buildingX: number): SimState => {
       const world = customWorld('oldStreet', [[shopX, 0]], [[buildingX, 0]]);
@@ -779,8 +779,8 @@ describe('满电也直接回不了站（orderNeedsTransfer）：按这种飞机�
   });
 });
 
-describe('电量低、但满电直接回得了站的订单，不借中转站', () => {
-  it('派单前：电量低的飞机不能接这张订单，没有中转站时一样，订单留在待派队列里', () => {
+describe('电量低、但满电直接回得了站的订单，不借充电站', () => {
+  it('派单前：电量低的飞机不能接这张订单，没有充电站时一样，订单留在待派队列里', () => {
     for (const transfers of [[T0], []]) {
       const state = lineState(SHOP, NEAR, transfers);
       const d = state.drones[0]!;
@@ -794,7 +794,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
     }
   });
 
-  it('飞机在站里充电，电量够直接回站了才接，送完直接回站，从头到尾不去中转站', () => {
+  it('飞机在站里充电，电量够直接回站了才接，送完直接回站，从头到尾不去充电站', () => {
     const state = lineState(SHOP, NEAR, [T0]);
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -813,7 +813,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
     expect(state.transfer!.stations[0]!.queue).toEqual([]);
   });
 
-  it('同样电量低的飞机，远途的订单能接：电量够飞到中转站就行', () => {
+  it('同样电量低的飞机，远途的订单能接：电量够飞到充电站就行', () => {
     const state = viaState();
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -857,7 +857,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
     expect(d.farTrip).toBeUndefined();
   });
 
-  it('送完单直接回站：近途的一趟等出餐多悬停了，剩下的电不到「回站的路程加保留的电量」，也直接回站，不借中转站', () => {
+  it('送完单直接回站：近途的一趟等出餐多悬停了，剩下的电不到「回站的路程加保留的电量」，也直接回站，不借充电站', () => {
     // 店在 300，出餐要 100 步，飞机 35 步就到，悬停 65 步耗电 195，比悬停余量 150 多。楼在 x：派单前 300 + (x - 300) + 570 + x <= 4200
     let hit = 0;
     for (let buildingX = 1760; buildingX <= 1815; buildingX += 5) {
@@ -880,7 +880,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
     expect(hit).toBeGreaterThanOrEqual(3);
   });
 
-  it('限飞区里一样：电量低的飞机，近途的订单预测的电量按直接回站算，接不了。远途的订单按经中转站算，接得了', () => {
+  it('限飞区里一样：电量低的飞机，近途的订单预测的电量按直接回站算，接不了。远途的订单按经充电站算，接得了', () => {
     const BLOCK = { x0: 9000, y0: 9000, x1: 9100, y1: 9100, start: 0, end: 3600 };
     const make = (buildingX: number): SimState => {
       const world = customWorld('oldStreet', [[SHOP, 0]], [[buildingX, 0]]);
@@ -900,7 +900,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
     farState.drones[0]!.battery = 3800;
     const nearRoute = predictRestrictedRoute(nearState, nearState.drones[0]!, stopsForOrder(nearOrder), 0)!;
     const farRoute = predictRestrictedRoute(farState, farState.drones[0]!, stopsForOrder(farOrder), 0)!;
-    // 近途：整趟耗电是直接回站的 3570，电量 2600 不够。远途：经中转站的 3775，电量 3800 够
+    // 近途：整趟耗电是直接回站的 3570，电量 2600 不够。远途：经充电站的 3775，电量 3800 够
     expect(nearRoute.energy).toBeCloseTo(1000 + 500 + 150 + 1500 + 420, 6);
     expect(nearRoute.energy).toBeGreaterThan(2600);
     expect(farRoute.energy).toBeCloseTo(1000 + 1200 + distance({ x: FAR, y: 0 }, T0) + HOVER_MARGIN + 420, 6);
@@ -920,7 +920,7 @@ describe('电量低、但满电直接回得了站的订单，不借中转站', (
       attachTransfers(state, { stations: [{ x: 1500, y: 50 }] });
       return state;
     };
-    // 近途：店 500，楼 1800，西站出发 500 + 1300 + 570 + 1800（最近的站是西站）= 4170 <= 4200。电量 3000，送完剩下 3000 - 1800 - 570 = 630，离最近的站 1800，飞不到，经中转站（离楼 304）够
+    // 近途：店 500，楼 1800，西站出发 500 + 1300 + 570 + 1800（最近的站是西站）= 4170 <= 4200。电量 3000，送完剩下 3000 - 1800 - 570 = 630，离最近的站 1800，飞不到，经充电站（离楼 304）够
     const near = make(500, 1800);
     const nearOrder = addTrip(near);
     near.drones[0]!.battery = 3000;
@@ -952,7 +952,7 @@ describe('合单：路线上有一张满电也直接回不了站的订单，别�
   }
   const insert = (state: SimState, order: ReturnType<typeof addOrder>) => bestInsertion(state, makeDrafts(state), order, state.step, getPoolRule('any'), getZoneRule('global'));
 
-  it('路线上有远途订单：近途的订单插进去，直接回站不够电，经中转站够，能插', () => {
+  it('路线上有远途订单：近途的订单插进去，直接回站不够电，经充电站够，能插', () => {
     // 第一张订单楼在 2200，是远途。第二张楼在 1700，满电直接回站 1050 + 650 + 570 + 1700 = 3970，近途
     const state = pooled(FAR, 1700);
     const first = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 20 });
@@ -962,7 +962,7 @@ describe('合单：路线上有一张满电也直接回不了站的订单，别�
     expect(orderNeedsTransfer(state, state.drones[0]!, second)).toBe(false);
     const choice = insert(state, second);
     expect(choice).not.toBeNull();
-    // 路线要的电量：总路程加最后一个送达点到中转站的路程，直接回站放不下
+    // 路线要的电量：总路程加最后一个送达点到充电站的路程，直接回站放不下
     const battery = state.drones[0]!.battery;
     let x = state.drones[0]!.x;
     let total = 0;
@@ -978,7 +978,7 @@ describe('合单：路线上有一张满电也直接回不了站的订单，别�
     expect(total + distance({ x, y: 0 }, T0) + HOVER_MARGIN + 420).toBeLessThanOrEqual(battery);
   });
 
-  it('路线上都是近途订单：电量低的飞机，插进去直接回站不够电，不借中转站，插不了。电量够直接回站时能插', () => {
+  it('路线上都是近途订单：电量低的飞机，插进去直接回站不够电，不借充电站，插不了。电量够直接回站时能插', () => {
     // 两张订单楼在 1500 和 1700，满电直接回站都够（3570、3970）
     const state = pooled(NEAR, 1700);
     const first = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 20 });
@@ -990,12 +990,12 @@ describe('合单：路线上有一张满电也直接回不了站的订单，别�
     // 电量低：整条路线 1000 + 50 + 450 + 200 = 1700，直接回站要 1700 + 150 + 420 + 1700 = 3970，经 T0（离楼 1700 约 510）要 2780
     d.battery = 3300;
     expect(insert(state, second)).toBeNull();
-    // 同样的路线、同样的电量，如果飞机这一趟已经是远途，经中转站够就能插：规则看的是路线，不看电量
+    // 同样的路线、同样的电量，如果飞机这一趟已经是远途，经充电站够就能插：规则看的是路线，不看电量
     d.farTrip = true;
     expect(insert(state, second)).not.toBeNull();
   });
 
-  it('派出的路线有远途订单，近途订单插进去之后整趟走完：送完经中转站补电回站，没有耗尽', () => {
+  it('派出的路线有远途订单，近途订单插进去之后整趟走完：送完经充电站充电回站，没有耗尽', () => {
     const state = pooled(FAR, 1700);
     const first = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 20 });
     dispatchRound(state);
@@ -1011,7 +1011,7 @@ describe('合单：路线上有一张满电也直接回不了站的订单，别�
 });
 
 describe('每一处用同一个判断：随机的店、楼、电量，派单前的检查、限飞区里的预测、实际飞行都与公式一致', () => {
-  it('没有限飞的检查、限飞区里的预测和独立的公式三者一致。去了中转站的订单都是满电也直接回不了站的，没有一架耗尽', () => {
+  it('没有限飞的检查、限飞区里的预测和独立的公式三者一致。去了充电站的订单都是满电也直接回不了站的，没有一架耗尽', () => {
     const rng = createRng(20261207);
     const BLOCK = { x0: 9000, y0: 9000, x1: 9100, y1: 9100, start: 0, end: 3600 };
     let accepted = 0;
@@ -1037,7 +1037,7 @@ describe('每一处用同一个判断：随机的店、楼、电量，派单前�
       const timed = build(true);
       const order = addTrip(plain);
       addTrip(timed);
-      // 独立的公式：满电直接回站不够才是远途，远途时经中转站（补满之后飞得回站的、飞得到的）也行
+      // 独立的公式：满电直接回站不够才是远途，远途时经充电站（补满之后飞得回站的、飞得到的）也行
       const trip = shopX + Math.abs(buildingX - shopX) + HOVER_MARGIN + 420;
       const direct = trip + buildingX <= battery;
       const far = trip + buildingX > 4200;
@@ -1059,7 +1059,7 @@ describe('每一处用同一个判断：随机的店、楼、电量，派单前�
       }
       expect(order.status).toBe(OrderStatus.Delivered);
       expect(plain.stats.stranded, `店 ${shopX} 楼 ${buildingX} 电量 ${battery}`).toBe(0);
-      // 去了中转站的一趟，订单一定是满电也直接回不了站的
+      // 去了充电站的一趟，订单一定是满电也直接回不了站的
       if (went) {
         visited += 1;
         expect(far).toBe(true);
@@ -1074,7 +1074,7 @@ describe('每一处用同一个判断：随机的店、楼、电量，派单前�
 // ---- 合单 ----
 
 describe('合单插入用同一套电量检查', () => {
-  it('把一张订单插进已有任务的飞机的路线：回站不够、经中转站够时能插，没有中转站时插不了', () => {
+  it('把一张订单插进已有任务的飞机的路线：回站不够、经充电站够时能插，没有充电站时插不了', () => {
     // 载量 2，顺路合并。第一张订单楼在 1700，第二张楼在 2200
     const make = (transfers: readonly Point[]) => {
       const world = customWorld('oldStreet', [[SHOP, 0], [SHOP + 50, 0]], [[1700, 0], [FAR, 0]]);
@@ -1097,7 +1097,7 @@ describe('合单插入用同一套电量检查', () => {
         continue;
       }
       expect(choice).not.toBeNull();
-      // 插进去之后整条路线要的电量，独立算一遍：路线的总路程，加最后一个点到最近的、飞得到的中转站的路程，加悬停余量和保留的电量
+      // 插进去之后整条路线要的电量，独立算一遍：路线的总路程，加最后一个点到最近的、飞得到的充电站的路程，加悬停余量和保留的电量
       const shopsX = [SHOP, SHOP + 50];
       const buildingsX = [1700, FAR];
       let x = state.drones[0]!.x;
@@ -1117,8 +1117,8 @@ describe('合单插入用同一套电量检查', () => {
 
 // ---- 限飞 ----
 
-describe('每天定时的限飞：到中转站和回站的路程按绕飞算', () => {
-  /** 限飞区在楼和中转站之间，挡住楼到中转站的直线，但不挡站、店、楼在 x 轴上的那条路。限飞时段是一整天。 */
+describe('每天定时的限飞：到充电站和回站的路程按绕飞算', () => {
+  /** 限飞区在楼和充电站之间，挡住楼到充电站的直线，但不挡站、店、楼在 x 轴上的那条路。限飞时段是一整天。 */
   const BLOCK = { x0: 1550, y0: 20, x1: 1650, y1: 700, start: 0, end: 3600 };
   const TR: Point = { x: 1200, y: 500 };
 
@@ -1133,7 +1133,7 @@ describe('每天定时的限飞：到中转站和回站的路程按绕飞算', (
     return state;
   }
 
-  it('预测的整趟耗电里，到中转站的一段取绕飞的路程，回站的时刻把补电的时间算进去', () => {
+  it('预测的整趟耗电里，到充电站的一段取绕飞的路程，回站的时刻把充电的时间算进去', () => {
     const state = restrictedState([TR]);
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -1143,16 +1143,16 @@ describe('每天定时的限飞：到中转站和回站的路程按绕飞算', (
     const leg = planFlightLeg(state, state.world.buildings[0]!, TR, 0, stepDistance)!;
     expect(leg.kind).toBe('detour');
     expect(leg.distance).toBeGreaterThan(distance({ x: FAR, y: 0 }, TR) + 100);
-    // 整趟耗电 = 站到店 + 店到楼 + 楼到中转站（绕飞）+ 悬停余量 + 保留的电量
+    // 整趟耗电 = 站到店 + 店到楼 + 楼到充电站（绕飞）+ 悬停余量 + 保留的电量
     expect(route.energy).toBeCloseTo(SHOP + (FAR - SHOP) + leg.distance + HOVER_MARGIN + 420, 6);
-    // 回站的时刻：飞到中转站，补电，再飞回站
+    // 回站的时刻：飞到充电站，充电，再飞回站
     const out = distance(TR, { x: 0, y: 0 });
     const charge = distance(TR, { x: 0, y: 0 }) + 420 + HOVER_MARGIN - (4200 - FAR - leg.distance);
     expect(charge).toBeGreaterThan(100);
     expect(route.backArrival).toBeGreaterThanOrEqual(route.finish + Math.ceil(leg.distance / stepDistance) + Math.ceil(charge / 30) + Math.ceil(out / stepDistance) - 1);
   });
 
-  it('有中转站才接得了：直接回站要 4970，经绕飞的路程到中转站只要 3800 左右', () => {
+  it('有充电站才接得了：直接回站要 4970，经绕飞的路程到充电站只要 3800 左右', () => {
     const withTransfer = restrictedState([TR]);
     const plain = restrictedState([]);
     for (const state of [withTransfer, plain]) addTrip(state);
@@ -1160,7 +1160,7 @@ describe('每天定时的限飞：到中转站和回站的路程按绕飞算', (
     expect(buildRound(plain).eligible).toEqual([]);
   });
 
-  it('送完单经中转站补电再回站，绕开限飞区，没有电量耗尽，到站上空时电量是保留的电量加悬停余量', () => {
+  it('送完单经充电站充电再回站，绕开限飞区，没有电量耗尽，到站上空时电量是保留的电量加悬停余量', () => {
     const state = restrictedState([TR]);
     const d = state.drones[0]!;
     const order = addTrip(state);
@@ -1208,10 +1208,10 @@ describe('每天定时的限飞：到中转站和回站的路程按绕飞算', (
   });
 });
 
-// ---- 货运机 ----
+// ---- 货运无人机 ----
 
-describe('货运机：按它自己的航程、保留的电量和充电功率算', () => {
-  it('货运机满电 6720，保留 672，每步充 48：同样的位置普通无人机要经中转站，货运机电量多时直接回站，电量少时补电补到自己的目标', () => {
+describe('货运无人机：按它自己的航程、保留的电量和充电功率算', () => {
+  it('货运无人机满电 6720，保留 672，每步充 48：同样的位置普通无人机要经充电站，货运无人机电量多时直接回站，电量少时充电补到自己的目标', () => {
     const state = viaState();
     const normal = state.drones[0]!;
     const cargo = makeDrone(state, 1, state.stations[0]!, 'cargo');
@@ -1227,8 +1227,8 @@ describe('货运机：按它自己的航程、保留的电量和充电功率算'
     expect(backReach(state, cargo, 100, 0)).toBe(100);
   });
 
-  it('货运机补电时每步充 48，到站上空时电量正好是它自己的保留电量 672 加悬停余量', () => {
-    // 楼在 3300：货运机满电 6720，直接回站要 1000 + 2300 + 150 + 672 + 3300 = 7422，满电也不够，所以这张订单对它是远途，可以借中转站
+  it('货运无人机充电时每步充 48，到站上空时电量正好是它自己的保留电量 672 加悬停余量', () => {
+    // 楼在 3300：货运无人机满电 6720，直接回站要 1000 + 2300 + 150 + 672 + 3300 = 7422，满电也不够，所以这张订单对它是远途，可以借充电站
     const state = lineState(SHOP, 3300, [T0]);
     const station = state.stations[0]!;
     state.drones.length = 0;
@@ -1237,7 +1237,7 @@ describe('货运机：按它自己的航程、保留的电量和充电功率算'
     state.drones.push(cargo);
     station.occupied += 2;
     const order = addTrip(state);
-    // 经中转站：1000 + 2300 + 150 + 672 + 2102 = 6224，够，所以接得了。普通无人机（满电 4200）远远不够
+    // 经充电站：1000 + 2300 + 150 + 672 + 2102 = 6224，够，所以接得了。普通无人机（满电 4200）远远不够
     expect(buildRound(state).eligible).toEqual([order.id]);
     expect(orderNeedsTransfer(state, cargo, order)).toBe(true);
     dispatchRound(state);
@@ -1264,7 +1264,7 @@ describe('货运机：按它自己的航程、保留的电量和充电功率算'
 // ---- 就近降落 ----
 
 describe('就近降落：按选中的站算', () => {
-  /** 两座站：西边的 (0, 0) 和东边的 (4000, 0)，各一架飞机。店 500，楼 2500，中转站 (1500, 50)（withTransfer 为假时没有）。 */
+  /** 两座站：西边的 (0, 0) 和东边的 (4000, 0)，各一架飞机。店 500，楼 2500，充电站 (1500, 50)（withTransfer 为假时没有）。 */
   function twoStations(rule: 'home' | 'nearest', withTransfer = true): SimState {
     const world = customWorld('oldStreet', [[500, 0]], [[2500, 0]]);
     const state = createState({
@@ -1276,7 +1276,7 @@ describe('就近降落：按选中的站算', () => {
     return state;
   }
 
-  it('就近降落要在派单时保证有降落的站：两座站都够不着的飞机，没有中转站时这一趟不能派，有中转站时能派，不预约', () => {
+  it('就近降落要在派单时保证有降落的站：两座站都够不着的飞机，没有充电站时这一趟不能派，有充电站时能派，不预约', () => {
     for (const withTransfer of [false, true]) {
       const state = twoStations('nearest', withTransfer);
       const order = addTrip(state);
@@ -1288,7 +1288,7 @@ describe('就近降落：按选中的站算', () => {
     }
   });
 
-  it('回原站时：东边的站更近也不去，直接回站不够就经中转站回原来的西站', () => {
+  it('回原站时：东边的站更近也不去，直接回站不够就经充电站回原来的西站', () => {
     const state = twoStations('home');
     const order = addTrip(state);
     const round = buildRound(state);
@@ -1306,16 +1306,16 @@ describe('就近降落：按选中的站算', () => {
     expect(state.stats.stranded).toBe(0);
   });
 
-  it('就近降落时：最近的站是东站，直接回东站不够电就经中转站补电，补到够飞回东站，落在东站', () => {
+  it('就近降落时：最近的站是东站，直接回东站不够电就经充电站充电，补到够飞回东站，落在东站', () => {
     const state = twoStations('nearest');
     const order = addTrip(state);
-    // 派单前：回最近的站（东站，1500）直接要 500 + 2000 + 570 + 1500 = 4570，不够。中转站 1001，够
+    // 派单前：回最近的站（东站，1500）直接要 500 + 2000 + 570 + 1500 = 4570，不够。充电站 1001，够
     expect(buildRound(state).eligible).toEqual([order.id]);
     dispatchRound(state);
     const d = state.drones[0]!;
     runUntil(state, () => d.transfer !== undefined);
     expect(d.target).toBe(1);
-    // 补电的目标是飞回东站的路程加保留的电量和悬停余量，不是回西站的
+    // 充电的目标是飞回东站的路程加保留的电量和悬停余量，不是回西站的
     runUntil(state, () => d.state === DroneState.Charge);
     const toEast = distance({ x: 1500, y: 50 }, { x: 4000, y: 0 }) + 420 + HOVER_MARGIN;
     runUntil(state, () => d.state !== DroneState.Charge);
@@ -1325,10 +1325,10 @@ describe('就近降落：按选中的站算', () => {
     expect(state.stats.stranded).toBe(0);
   });
 
-  it('派单前的检查：就近降落时补完电要能飞到每一座站，所以只有一座站够不着的中转站不算', () => {
+  it('派单前的检查：就近降落时补完电要能飞到每一座站，所以只有一座站够不着的充电站不算', () => {
     const state = twoStations('nearest');
     const d = state.drones[0]!;
-    // 离西站 4300 的中转站，补满也飞不回西站（4300 + 420 > 4200）
+    // 离西站 4300 的充电站，补满也飞不回西站（4300 + 420 > 4200）
     attachTransfers(createState({}), { stations: [] });
     state.transfer!.stations.push({ id: 1, x: -4300, y: 0, slots: 2, queue: [] });
     expect(transferReach(state, d, 2500, 0)).toBeCloseTo(distance({ x: 2500, y: 0 }, { x: 1500, y: 50 }), 9);
@@ -1337,10 +1337,10 @@ describe('就近降落：按选中的站算', () => {
   });
 });
 
-// ---- 空中接单 ----
+// ---- 返程接单 ----
 
-describe('空中接单：补完电在回站路上时照常算回站路上的飞机', () => {
-  it('去中转站的路上、在中转站排队和补电时不能接新单，补完电飞回站的路上可以', () => {
+describe('返程接单：补完电在回站路上时照常算回站路上的飞机', () => {
+  it('去充电站的路上、在充电站排队和充电时不能接新单，补完电飞回站的路上可以', () => {
     const state = viaState([T0], { drones: 2, extraBays: 0 });
     state.equipment.airPickup = true;
     const d = state.drones[0]!;
@@ -1361,8 +1361,8 @@ describe('空中接单：补完电在回站路上时照常算回站路上的飞�
     expect(phases.afterCharge.every((v) => v)).toBe(true);
   });
 
-  it('补完电在回站路上，顺路的新单交给它：补的电带着悬停余量，不用手工加电。它转去店里，中转站的编号早已去掉，送完回站，没有耗尽', () => {
-    // 新单的店 (600, 50) 和楼 (300, 25) 正好在中转站 (1200, 100) 到站 (0, 0) 的直线上：接这张单不多绕路
+  it('补完电在回站路上，顺路的新单交给它：补的电带着悬停余量，不用手工加电。它转去店里，充电站的编号早已去掉，送完回站，没有耗尽', () => {
+    // 新单的店 (600, 50) 和楼 (300, 25) 正好在充电站 (1200, 100) 到站 (0, 0) 的直线上：接这张单不多绕路
     const world = customWorld('oldStreet', [[SHOP, 0], [600, 50]], [[FAR, 0], [300, 25]]);
     const state = createState({
       scenario: 'oldStreet', drones: 1, extraBays: 0, orderEndStep: 0, rangeFactor: MOUNTAIN_RANGE_FACTOR, keepHistory: true,
@@ -1378,7 +1378,7 @@ describe('空中接单：补完电在回站路上时照常算回站路上的飞�
     expect(isAirFree(d)).toBe(true);
     const second = addOrder(state, { merchant: 1, building: 1, portion: 1, prepSteps: 20 });
     // 补到飞回站的路程加保留的电量和悬停余量：顺路的新单要的电量（到店、店到楼、悬停余量、保留的电量、楼回站）与剩下的电只差浮点误差。
-    // 补电目标不含悬停余量时，这里差一个悬停余量 150，空中接单永远接不了
+    // 充电目标不含悬停余量时，这里差一个悬停余量 150，返程接单永远接不了
     const need = distance(d, { x: 600, y: 50 }) + second.dMB + HOVER_MARGIN + 420 + distance({ x: 300, y: 25 }, { x: 0, y: 0 });
     expect(Math.abs(need - d.battery)).toBeLessThan(1e-6);
     // 浮点误差留 1 个单位的余地，其余都不手工加电
@@ -1396,7 +1396,7 @@ describe('空中接单：补完电在回站路上时照常算回站路上的飞�
 // ---- 借来的无人机 ----
 
 describe('日结二选一借来的无人机', () => {
-  it('收回中的借用机送完单后经中转站补电、回站，落地之后才被收走：路上不丢单，不耗尽', () => {
+  it('收回中的借用机送完单后经充电站充电、回站，落地之后才被收走：路上不丢单，不耗尽', () => {
     const state = viaState();
     const d = state.drones[0]!;
     d.loan = 'active';
@@ -1423,8 +1423,8 @@ function roundTrip(state: SimState): SimState {
   return parsed.state;
 }
 
-describe('存档：去中转站、排队、补电、补完电回站的各个阶段读档都能接着走', () => {
-  /** 三架飞机一起送同样的订单，去一座只有 1 个充电位的中转站，所以能同时看到去的路上、排队、补电。 */
+describe('存档：去充电站、排队、充电、补完电回站的各个阶段读档都能接着走', () => {
+  /** 三架飞机一起送同样的订单，去一座只有 1 个充电位的充电站，所以能同时看到去的路上、排队、充电。 */
   function crowded(): SimState {
     const state = lineState(SHOP, FAR, [{ x: T0.x, y: T0.y, slots: 1 }], { drones: 3, extraBays: 0 });
     for (let k = 0; k < 3; k++) addTrip(state);
@@ -1432,9 +1432,9 @@ describe('存档：去中转站、排队、补电、补完电回站的各个阶�
   }
 
   const PHASES: [string, (state: SimState) => boolean][] = [
-    ['去中转站的路上', (s) => s.drones.some((d) => d.state === DroneState.Fly && d.transfer !== undefined)],
-    ['在中转站旁边排队', (s) => s.drones.some((d) => d.state === DroneState.TransferQueue)],
-    ['在中转站补电', (s) => s.drones.some((d) => d.state === DroneState.Charge)],
+    ['去充电站的路上', (s) => s.drones.some((d) => d.state === DroneState.Fly && d.transfer !== undefined)],
+    ['在充电站旁边排队', (s) => s.drones.some((d) => d.state === DroneState.TransferQueue)],
+    ['在充电站充电', (s) => s.drones.some((d) => d.state === DroneState.Charge)],
     ['补完电飞回站，还有飞机在排队', (s) => s.drones.some((d) => d.state === DroneState.Fly && d.returning && d.transfer === undefined) && s.transfer!.stations[0]!.queue.length > 0],
   ];
 
@@ -1489,7 +1489,7 @@ describe('存档：去中转站、排队、补电、补完电回站的各个阶�
     expect(hashState(state)).toBe(before);
   });
 
-  it('没有中转站的存档文字里没有 transfer 字段', () => {
+  it('没有充电站的存档文字里没有 transfer 字段', () => {
     const plain = createState({ mode: 'campaign' });
     for (let i = 0; i < 30; i++) step(plain);
     const saved = serializeSave(plain, WALL);
@@ -1507,7 +1507,7 @@ describe('存档：去中转站、排队、补电、补完电回站的各个阶�
     expect(hashState(back)).toBe(hashState(state));
   });
 
-  it('字段表挡下对不上的存档：补电的飞机没写中转站、中转站不存在或已退回、排队名单对不上、充电的飞机多过充电位、带着任务去中转站、编号对不上', () => {
+  it('字段表挡下对不上的存档：充电的飞机没写充电站、充电站不存在或已退回、排队名单对不上、充电的飞机多过充电位、带着任务去充电站、编号对不上', () => {
     const good = crowded();
     let guard = 0;
     while (!(good.drones.some((d) => d.state === DroneState.Charge) && good.drones.some((d) => d.state === DroneState.TransferQueue)) && guard++ < 4000) step(good);
@@ -1544,7 +1544,7 @@ describe('存档：去中转站、排队、补电、补完电回站的各个阶�
 
 // ---- 山城的经营档 ----
 
-describe('山城的经营档里的中转站', () => {
+describe('山城的经营档里的充电站', () => {
   const VALLEY = 1;
   const EAST = 2;
 
@@ -1554,7 +1554,7 @@ describe('山城的经营档里的中转站', () => {
     return state;
   }
 
-  it('新开的山城档带着中转站的规则：规则取内容表的副本，没有站，候选位置是谷地的四个角，哈希里没有它', () => {
+  it('新开的山城档带着充电站的规则：规则取内容表的副本，没有站，候选位置是谷地的四个角，哈希里没有它', () => {
     const state = mountainCampaign();
     expect(state.transfer!.stations).toEqual([]);
     expect(state.transfer!.rules).toEqual(MOUNTAIN_TRANSFER);
@@ -1611,7 +1611,7 @@ describe('山城的经营档里的中转站', () => {
     expect(hashState(back)).toBe(hashState(state));
   });
 
-  it('整天运行：东西两座站各 4 架无人机，谷地一座中转站，夜市限飞，来单是内容表里的规律：飞机去中转站补电，没有电量耗尽，订单送得出去', () => {
+  it('整天运行：东西两座站各 4 架无人机，谷地一座充电站，夜市限飞，来单是内容表里的规律：飞机去充电站充电，没有电量耗尽，订单送得出去', () => {
     // 来单：不用 quietState，订单按内容表里的片区规律出现
     const state = mountainCampaign(7);
     unlockAll(state);
@@ -1641,11 +1641,11 @@ describe('山城的经营档里的中转站', () => {
   }, 60_000);
 });
 
-// ---- 没有用到中转站时与没有这项内容逐步相同 ----
+// ---- 没有用到充电站时与没有这项内容逐步相同 ----
 
-describe('没有用到中转站时，与没有中转站逐步相同', () => {
-  it('沙盒里中转站都远得补满电也飞不回站：飞机、订单、站点、统计、随机数每一步都与没有中转站相同', () => {
-    // 中转站离每座站都在满电航程以外，补满电也飞不回站，所以任何飞机都不会选它
+describe('没有用到充电站时，与没有充电站逐步相同', () => {
+  it('沙盒里充电站都远得补满电也飞不回站：飞机、订单、站点、统计、随机数每一步都与没有充电站相同', () => {
+    // 充电站离每座站都在满电航程以外，补满电也飞不回站，所以任何飞机都不会选它
     const make = (transfers: boolean) => {
       const state = createState({ scenario: 'threeDistricts', layout: 'default', drones: 10, peakRate: 40, seed: 11, capacity: 2, rules: { select: 'deadline', zone: 'global', pool: 'any' } });
       if (transfers) attachTransfers(state, { stations: [{ x: 20000, y: 20000 }, { x: -9000, y: 5000 }] });
@@ -1663,7 +1663,7 @@ describe('没有用到中转站时，与没有中转站逐步相同', () => {
     expect(a.orders.some((o) => o.status === OrderStatus.Delivered)).toBe(true);
   });
 
-  it('经营模式：原城和水乡接上中转站的规则、一座站也没建，哈希与不接时每一步相同', () => {
+  it('经营模式：原城和水乡接上充电站的规则、一座站也没建，哈希与不接时每一步相同', () => {
     for (const city of [undefined, 'waterTown'] as const) {
       const config: ConfigOverrides = { mode: 'campaign', seed: 5, ...(city === undefined ? {} : { city }) };
       const plain = createState(config);
@@ -1700,14 +1700,14 @@ describe('山城里随机下单：状态自洽，回原站时没有一架飞机�
     air: boolean;
     spots: number[];
     perMinute: number;
-    /** 八个种子里去中转站的次数至少有多少，缺省 20。只有满电也直接回不了站的订单才借中转站，来得少的局面（就近降落，一座站）要的少一些 */
+    /** 八个种子里去充电站的次数至少有多少，缺省 20。只有满电也直接回不了站的订单才借充电站，来得少的局面（就近降落，一座站）要的少一些 */
     minVisits?: number;
   }
 
   /**
    * 路线要的电量：从飞机现在的位置沿路线飞完，再回站。独立于核心里的 backReach 和 routeNeedsTransfer 重算：
-   * 回站的路程取直接回原站（或就近降落时回最近的站）。路线可以借中转站（飞机这一趟已经是远途，或者路线上有一张订单满电也直接回不了站：
-   * 没有一座站，能让满电的飞机从它出发飞到店、飞到楼、直接回站，加悬停余量和保留的电量，不超过满电航程）时，再和补满电之后飞得回站的、最近的中转站取较近的。
+   * 回站的路程取直接回原站（或就近降落时回最近的站）。路线可以借充电站（飞机这一趟已经是远途，或者路线上有一张订单满电也直接回不了站：
+   * 没有一座站，能让满电的飞机从它出发飞到店、飞到楼、直接回站，加悬停余量和保留的电量，不超过满电航程）时，再和补满电之后飞得回站的、最近的充电站取较近的。
    */
   function routeNeed(state: SimState, d: Drone): number {
     const rf = state.config.rangeFactor ?? 1;
@@ -1780,7 +1780,7 @@ describe('山城里随机下单：状态自洽，回原站时没有一架飞机�
       for (const d of state.drones) {
         const at = d.transfer === undefined ? undefined : state.transfer!.stations[d.transfer];
         if (d.state === DroneState.Charge || d.state === DroneState.TransferQueue) {
-          expect(at, `第 ${state.step} 步，飞机 ${d.id} 在中转站却没有中转站编号`).toBeDefined();
+          expect(at, `第 ${state.step} 步，飞机 ${d.id} 在充电站却没有充电站编号`).toBeDefined();
           if (!inTransfer.has(d.id)) visits += 1;
           inTransfer.add(d.id);
           expect([d.x, d.y]).toEqual([at!.x, at!.y]);
@@ -1805,18 +1805,18 @@ describe('山城里随机下单：状态自洽，回原站时没有一架飞机�
   }
 
   const VARIANTS: Variant[] = [
-    { name: '回原站，一座中转站', config: {}, restricted: false, air: false, spots: [1], perMinute: 24 },
-    { name: '回原站，两座中转站，夜市限飞', config: {}, restricted: true, air: false, spots: [1, 2], perMinute: 24 },
-    { name: '载量 3，合单，一座中转站', config: { capacity: 3 }, restricted: false, air: false, spots: [1], perMinute: 40 },
-    { name: '载量 2，夜市限飞，四座中转站', config: { capacity: 2 }, restricted: true, air: false, spots: [0, 1, 2, 3], perMinute: 30 },
-    { name: '空中接单，一座中转站', config: {}, restricted: false, air: true, spots: [1], perMinute: 24 },
-    { name: '空中接单，载量 2，两座中转站', config: { capacity: 2 }, restricted: false, air: true, spots: [1, 3], perMinute: 30 },
-    { name: '就近降落，两座中转站', config: { returnRule: 'nearest', rangeFactor: 0.4 }, restricted: false, air: false, spots: [1, 2], perMinute: 24 },
-    { name: '就近降落，夜市限飞，一座中转站', config: { returnRule: 'nearest', rangeFactor: 0.4 }, restricted: true, air: false, spots: [1], perMinute: 24, minVisits: 5 },
-    { name: '就近降落，载量 2，空中接单，两座中转站', config: { returnRule: 'nearest', capacity: 2, rangeFactor: 0.4 }, restricted: false, air: true, spots: [0, 3], perMinute: 30 },
+    { name: '回原站，一座充电站', config: {}, restricted: false, air: false, spots: [1], perMinute: 24 },
+    { name: '回原站，两座充电站，夜市限飞', config: {}, restricted: true, air: false, spots: [1, 2], perMinute: 24 },
+    { name: '载量 3，合单，一座充电站', config: { capacity: 3 }, restricted: false, air: false, spots: [1], perMinute: 40 },
+    { name: '载量 2，夜市限飞，四座充电站', config: { capacity: 2 }, restricted: true, air: false, spots: [0, 1, 2, 3], perMinute: 30 },
+    { name: '返程接单，一座充电站', config: {}, restricted: false, air: true, spots: [1], perMinute: 24 },
+    { name: '返程接单，载量 2，两座充电站', config: { capacity: 2 }, restricted: false, air: true, spots: [1, 3], perMinute: 30 },
+    { name: '就近降落，两座充电站', config: { returnRule: 'nearest', rangeFactor: 0.4 }, restricted: false, air: false, spots: [1, 2], perMinute: 24 },
+    { name: '就近降落，夜市限飞，一座充电站', config: { returnRule: 'nearest', rangeFactor: 0.4 }, restricted: true, air: false, spots: [1], perMinute: 24, minVisits: 5 },
+    { name: '就近降落，载量 2，返程接单，两座充电站', config: { returnRule: 'nearest', capacity: 2, rangeFactor: 0.4 }, restricted: false, air: true, spots: [0, 3], perMinute: 30 },
   ];
 
-  it.each(VARIANTS.map((v) => [v.name, v] as const))('%s：飞机一直去得了、回得来，中转站的队列和充电位自洽', (_name, variant) => {
+  it.each(VARIANTS.map((v) => [v.name, v] as const))('%s：飞机一直去得了、回得来，充电站的队列和充电位自洽', (_name, variant) => {
     let visits = 0;
     let checked = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
@@ -1830,7 +1830,7 @@ describe('山城里随机下单：状态自洽，回原站时没有一架飞机�
     if (!variant.restricted) expect(checked).toBeGreaterThan(100);
   }, 120_000);
 
-  it('混编机队：货运机和借用机都在，中转站一样能用，没有耗尽', () => {
+  it('混编机队：货运无人机和借用机都在，充电站一样能用，没有耗尽', () => {
     const state = createState({
       scenario: 'threeDistricts', layout: 'default', drones: 6, extraBays: 4, orderEndStep: 0, keepHistory: true, rangeFactor: MOUNTAIN_RANGE_FACTOR,
       rules: { select: 'deadline', zone: 'global', pool: 'single' },

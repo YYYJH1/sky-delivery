@@ -1,4 +1,4 @@
-// 山城谷地四角的中转站：左下角的「新建中转站」价签、选址时每个候选位置上的价签、每座中转站的小卡（充电位的占用，排队，今天补电的次数，当日建的退回）。
+// 山城谷地四角的充电站：左下角的「新建充电站」价签、选址时每个候选位置上的价签、每座充电站的小卡（充电位的占用，排队，今天充电的次数，当日建的退回）。
 // 价格和能不能买都由核心的 quoteCommand 给出，这里只排版：每一行写什么，不能买或不能退时写什么原因。
 // 纯函数，不改状态，不碰 DOM。界面每秒最多算十次，所以保持便宜。
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
@@ -15,7 +15,7 @@ export interface TransferSpotOption {
   readonly y: number;
 }
 
-/** 「新建中转站」：价签的状态，选址时每个空位置一个价签，已建几座最多几座。 */
+/** 「新建充电站」：价签的状态，选址时每个空位置一个价签，已建几座最多几座。 */
 export interface TransferBuildView {
   readonly tag: TagState;
   /** 能进入选址：站数没到上限，并且还有空着的候选位置。 */
@@ -26,7 +26,7 @@ export interface TransferBuildView {
 }
 
 /**
- * 当日建的中转站可以退：命令和退回的钱取自核心。有飞机在用，或者有飞机在送远途订单、送完要来补电时现在退不了：
+ * 当日建的充电站可以退：命令和退回的钱取自核心。有飞机在用，或者有飞机在送远途订单、送完要来充电时现在退不了：
  * 这一行变淡，原因写在下面，点了也只是提示原因。
  */
 export interface TransferRefund {
@@ -38,21 +38,21 @@ export interface TransferRefund {
   readonly reason: string | null;
 }
 
-/** 一座中转站的小卡。 */
+/** 一座充电站的小卡。 */
 export interface TransferStationCard {
-  /** 中转站的编号，状态里 transfer.stations 的下标。 */
+  /** 充电站的编号，状态里 transfer.stations 的下标。 */
   readonly id: number;
   /** 站号，从 1 起，退回的站的编号不回收。 */
   readonly number: number;
   /** 建在第几个候选位置，沙盒里直接给坐标的站没有。 */
   readonly spot: number | null;
   readonly title: string;
-  /** 现在几架在补电，充电位一共几个。 */
+  /** 现在几架在充电，充电位一共几个。 */
   readonly charging: number;
   readonly slots: number;
   /** 在旁边排队的飞机数。 */
   readonly queue: number;
-  /** 今天接到的补电次数。 */
+  /** 今天接到的充电次数。 */
   readonly visits: number;
   readonly refund: TransferRefund | null;
 }
@@ -78,7 +78,7 @@ function refundOf(state: SimState, id: number): TransferRefund | null {
 }
 
 /**
- * 这座城市里中转站的全部界面数据。城市没有玩家能建的中转站，或者中转站所在的片区还没开通时没有。
+ * 这座城市里充电站的全部界面数据。城市没有玩家能建的充电站，或者充电站所在的片区还没开通时没有。
  * 不看价签有没有开放：价签开放之前整排价签不出现，由部件按 tagsShown 决定。
  */
 export function transferView(state: SimState): TransferView | null {
@@ -91,7 +91,7 @@ export function transferView(state: SimState): TransferView | null {
     if (transferStationAt(transfer, spot) < 0) spots.push({ spot, x: at.x, y: at.y });
   });
   const count = transferStationCount(transfer);
-  // 价签参照第一个空着的位置，没有空位置时参照第一个位置。站数到了上限时，价签的原因写站数已达上限，不写「该位置已有中转站」
+  // 价签参照第一个空着的位置，没有空位置时参照第一个位置。站数到了上限时，价签的原因写站数已达上限，不写「该位置已有充电站」
   const probe: Command = { type: 'buildTransferStation', spot: spots[0]?.spot ?? 0 };
   const quoted = tagFromQuote(quoteCommand(state, probe), campaign.money);
   const tag: TagState = count >= rules.maxStations && quoted.reason === 'transferSpotTaken' ? { ...quoted, reason: 'transferStationLimit' } : quoted;

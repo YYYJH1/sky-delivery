@@ -41,6 +41,14 @@ export const DISTRICT_RATES_V1: DistrictRateV1[] = [
   },
 ];
 
+/** 原城大学城试营业。写字楼普通单分三批，前后两批各错开 50 秒。最后两天逐步恢复原有峰形。 */
+export const CAMPUS_LAUNCH = {
+  days: 7,
+  officeShiftSeconds: 50,
+  officeLocalWeight: 4, // 在热度、距离、同片区权重之上再加权
+  taperDays: 3,
+} as const;
+
 /** 南岸街市主要在午后到傍晚营业，头两天分批放量。 */
 export const SOUTH_MARKET_RATE: DistrictRateV1 = {
   id: 'southMarket',

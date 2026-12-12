@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DISTRICT_RATES_V1 } from '../src/content/districts_v1.ts';
+import { CAMPUS_LAUNCH, DISTRICT_RATES_V1 } from '../src/content/districts_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
 import { OPENING_ORDERS_V1 } from '../src/content/opening_v1.ts';
@@ -180,9 +180,13 @@ describe('订单：每个开通的片区各自产生', () => {
     state.config.keepHistory = true;
     advance(state, days * DAY_STEPS);
     for (const k of [0, 1, 2]) {
-      // 三个片区从第 0 步起就开通，开业期从第 0 天算起
+      // 三个片区同时开通。大学城没有本地机，首周最多接 65%。写字楼错峰，全天期望总数不变。
       let expected = 0;
-      for (let s = 0; s < days * DAY_STEPS; s++) expected += districtLambda(k, s % DAY_STEPS, stars[k] as number, openingMultiplier(k, Math.floor(s / DAY_STEPS) + 1));
+      for (let s = 0; s < days * DAY_STEPS; s++) {
+        const day = Math.floor(s / DAY_STEPS) + 1;
+        const scale = k === 2 && day >= 3 && day <= 7 ? 0.65 : openingMultiplier(k, day);
+        expected += districtLambda(k, s % DAY_STEPS, stars[k] as number, scale);
+      }
       const observed = state.orders.filter((o) => o.district === k).length;
       const z = (observed - expected) / Math.sqrt(expected);
       expect(Math.abs(z), `district ${k}: expected ${expected.toFixed(1)}, observed ${observed}`).toBeLessThan(4.5);
@@ -213,24 +217,28 @@ describe('订单：每个开通的片区各自产生', () => {
     advance(state, 10 * DAY_STEPS);
     const campaign = campaignOf(state);
     const office = state.orders.filter((o) => o.district === 1);
-    const fromOld = office.filter((o) => (MAP_V1.shops[o.merchant] as { district: number }).district === 0).length;
     expect(office.length).toBeGreaterThan(300);
-    expect(fromOld).toBeGreaterThan(20);
-    // 期望的比例：对写字楼区的每栋楼（等概率），老街的店占该楼累计权重的比例，再取平均
-    let share = 0;
-    const buildings = state.world.buildingsByDistrict[1] as number[];
-    for (const b of buildings) {
-      const row = campaign.cumWeights[b] as number[];
-      let old = 0;
-      let previous = 0;
-      row.forEach((v, i) => {
-        if ((MAP_V1.shops[i] as { district: number }).district === 0) old += v - previous;
-        previous = v;
-      });
-      share += old / (row[row.length - 1] as number) / buildings.length;
+    // 分开检验试营业和恢复原权重后的份额，两段都保留老街跨河单。
+    const buildings = state.world.buildingsByDistrict[1]!;
+    for (const launch of [true, false]) {
+      const orders = office.filter(o => (o.tOrder < CAMPUS_LAUNCH.days * DAY_STEPS) === launch);
+      const fromOld = orders.filter(o => MAP_V1.shops[o.merchant]!.district === 0).length;
+      expect(fromOld).toBeGreaterThan(20);
+      let share = 0;
+      for (const b of buildings) {
+        const row = campaign.cumWeights[b]!;
+        let old = 0, local = 0;
+        row.forEach((v, i) => {
+          const weight = v - (row[i - 1] ?? 0);
+          if (MAP_V1.shops[i]!.district === 0) old += weight;
+          if (MAP_V1.shops[i]!.district === 1) local += weight;
+        });
+        const extra = launch ? (CAMPUS_LAUNCH.officeLocalWeight - 1) * local : 0;
+        share += old / (row[row.length - 1]! + extra) / buildings.length;
+      }
+      const sigma = Math.sqrt((share * (1 - share)) / orders.length);
+      expect(Math.abs(fromOld / orders.length - share)).toBeLessThan(4.5 * sigma);
     }
-    const sigma = Math.sqrt((share * (1 - share)) / office.length);
-    expect(Math.abs(fromOld / office.length - share)).toBeLessThan(4.5 * sigma);
     const open = campaign.shopOpen;
     expect(state.orders.every((o) => open[o.merchant] === true)).toBe(true);
   });

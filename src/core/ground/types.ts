@@ -10,7 +10,7 @@ import type { RoadNetwork } from './network.ts';
  */
 export type GroundDispatchMode = 'eta' | 'reserveDuringRestriction';
 
-/** 地面站：车在这里待命，送完回到这里。 */
+/** 车库：车在这里待命，送完回到这里。 */
 export interface GroundStation {
   /** 站所在的路网节点。 */
   node: number;
@@ -23,7 +23,7 @@ export interface GroundStation {
 /** 一辆地面配送车。 */
 export interface GroundVehicle {
   id: number;
-  /** 归属的地面站（GroundState.stations 的下标）。 */
+  /** 归属的车库（GroundState.stations 的下标）。 */
   home: number;
   /** 最多装几份。 */
   capacity: number;
@@ -48,20 +48,20 @@ export interface GroundVehicle {
 }
 
 /**
- * 经营模式里玩家建地面站和买车的规则，由城市的内容表给出，创建时放进状态。短关里的地面配送没有这一项，玩家不能建站和买车。
+ * 经营模式里玩家建车库和买车的规则，由城市的内容表给出，创建时放进状态。短关里的地面配送没有这一项，玩家不能建站和买车。
  */
 export interface GroundRules {
-  /** 地面站所在的片区：这个片区没有开通时不能建站。 */
+  /** 车库所在的片区：这个片区没有开通时不能建站。 */
   district: number;
-  /** 地面站可以建在哪些路口（路网节点的编号）。 */
+  /** 车库可以建在哪些路口（路网节点的编号）。 */
   stationNodes: readonly number[];
-  /** 建一座地面站的价格。 */
+  /** 建一座车库的价格。 */
   stationPrice: number;
-  /** 最多几座地面站。 */
+  /** 最多几座车库。 */
   maxStations: number;
   /** 买一辆车的价格。 */
   vehiclePrice: number;
-  /** 每座地面站最多放几辆车。 */
+  /** 每座车库最多放几辆车。 */
   vehicleSlots: number;
   /** 一辆车最多装几份。 */
   vehicleCapacity: number;
@@ -73,7 +73,7 @@ export interface GroundState {
   mode: GroundDispatchMode;
   stations: GroundStation[];
   vehicles: GroundVehicle[];
-  /** 玩家建站和买车的规则。没有这一项的状态里，地面站和车都由关卡定义给出，玩家不能增减。 */
+  /** 玩家建站和买车的规则。没有这一项的状态里，车库和车都由关卡定义给出，玩家不能增减。 */
   rules?: GroundRules;
 }
 

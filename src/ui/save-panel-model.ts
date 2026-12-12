@@ -16,6 +16,8 @@ export interface SavePanelSlot {
   readonly slot: ManualSaveSlot;
   readonly details: SavePanelDetails | null;
   readonly damaged?: boolean;
+  /** 存档由更新的版本写成。这个版本不能读也不能往里写，所以不能读档、改名或覆盖。 */
+  readonly newer?: boolean;
   /** 选中时的版本。确认操作时检查它，防止覆盖后来写入的内容。 */
   readonly token: string | null;
 }
@@ -26,6 +28,8 @@ export interface CareerCard {
   readonly occupied: boolean;
   readonly step: number | null;
   readonly damaged?: boolean;
+  /** 这一档的存档由更新的版本写成。没有进度可看，也不能继续、替换或改名。 */
+  readonly newer?: boolean;
 }
 
 export interface SavePanelView {

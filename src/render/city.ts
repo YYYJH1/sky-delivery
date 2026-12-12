@@ -1096,3 +1096,10 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
 
 /** 字的宽度估计，店名摆放和片区名都用。 */
 export const LABEL_METRICS = { font: LABEL_FONT, spacing: LABEL_SPACING } as const;
+
+/** 烘焙的片区名连同描边，屋顶标价和随镜头缩放的店名共用。 */
+export function districtNameBox(label: Label, text: string): Rect {
+  const chars = [...text].length;
+  const w = chars * LABEL_FONT + (chars - 1) * LABEL_SPACING + 8;
+  return { x: label.x - w / 2, y: label.y - 16, w, h: 36 };
+}

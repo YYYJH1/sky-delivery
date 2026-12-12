@@ -88,7 +88,7 @@ describe('谷地夜市的关卡定义', () => {
 });
 
 describe('开班布局', () => {
-  it('山城开通西坡、谷地和东坡，西坡站 6 个停机位 4 架飞机，预算刚好买一架货运机', () => {
+  it('山城开通西坡、谷地和东坡，西坡站 6 个停机位 4 架飞机，预算刚好买一架货运无人机', () => {
     const challenge = createValleyNightChallenge();
     const { state, definition } = challenge;
     const campaign = state.campaign!;
@@ -112,7 +112,7 @@ describe('开班布局', () => {
     expect(state.ground!.mode).toBe('eta');
   });
 
-  it('开班前还没有地面站、车、中转站和货运机，路网和规则在状态里', () => {
+  it('开班前还没有车库、车、充电站和货运无人机，路网和规则在状态里', () => {
     const { state } = createValleyNightChallenge();
     expect(state.ground!.stations).toEqual([]);
     expect(state.ground!.vehicles).toEqual([]);
@@ -153,23 +153,23 @@ describe('开班前的选择', () => {
     expect(network.nodes[VALLEY_NIGHT_NODES.near]!.y).toBeGreaterThan(network.nodes[VALLEY_NIGHT_NODES.far]!.y);
   });
 
-  it('价格：地面车 180，中转站 150，货运机是西坡站的第 5 架飞机的价格', () => {
+  it('价格：配送车 180，充电站 150，货运无人机是西坡站的第 5 架飞机的价格', () => {
     const challenge = createValleyNightChallenge();
     const { prices } = challenge.view().valleyNight!;
     expect(prices).toEqual({ vehicle: state0(challenge).ground!.rules!.vehiclePrice, transfer: transferForCity('mountain')!.price, cargo: cargoPrice(5, 'mountain') });
     expect(prices).toEqual({ vehicle: 180, transfer: 150, cargo: 508 });
   });
 
-  it('合计花费超过准备预算时整体不生效：货运机不能再加车，中转站加车够', () => {
+  it('合计花费超过准备预算时整体不生效：货运无人机不能再加车，充电站加车够', () => {
     const challenge = createValleyNightChallenge();
     expect(challenge.valleyNight.setPlan({ reach: 'cargo', extraVehicle: true })).toBe(false);
     expect(challenge.valleyNight.plan()).toEqual(VALLEY_NIGHT_DEFAULT_PLAN);
     expect(challenge.valleyNight.setPlan({ extraVehicle: true, reach: 'transfer' })).toBe(true);
     expect(challenge.view()).toMatchObject({ spent: 330, remainingBudget: 178 });
-    // 已经选了车，再选货运机超预算，选择保持原样
+    // 已经选了车，再选货运无人机超预算，选择保持原样
     expect(challenge.valleyNight.setPlan({ reach: 'cargo' })).toBe(false);
     expect(challenge.valleyNight.plan()).toEqual({ ...VALLEY_NIGHT_DEFAULT_PLAN, extraVehicle: true, reach: 'transfer' });
-    // 货运机花光预算
+    // 货运无人机花光预算
     const cargo = createValleyNightChallenge();
     expect(cargo.valleyNight.setPlan({ reach: 'cargo' })).toBe(true);
     expect(cargo.view()).toMatchObject({ spent: 508, remainingBudget: 0 });
@@ -186,7 +186,7 @@ describe('开班前的选择', () => {
     expect(challenge.view()).toMatchObject({ spent: 0, remainingBudget: 508 });
   });
 
-  it('开班前只有计划，游戏里什么都没买：地面车、中转站和货运机都留到开班', () => {
+  it('开班前只有计划，游戏里什么都没买：配送车、充电站和货运无人机都留到开班', () => {
     const challenge = prepare({ station: 'far', extraVehicle: true, reach: 'transfer' });
     const { state } = challenge;
     expect([state.ground!.stations.length, state.ground!.vehicles.length, state.transfer!.stations.length, state.campaign!.spent]).toEqual([0, 0, 0, 0]);
@@ -208,7 +208,7 @@ describe('开班前的选择', () => {
 });
 
 describe('开班时落实选择', () => {
-  it('地面站和第一辆车是题面给的：建在选的路口，不花钱，车停在站里，载量 2，不能退', () => {
+  it('车库和第一辆车是题面给的：建在选的路口，不花钱，车停在站里，载量 2，不能退', () => {
     for (const station of ['near', 'far'] as const) {
       const challenge = prepare({ station });
       challenge.start();
@@ -223,7 +223,7 @@ describe('开班时落实选择', () => {
     }
   });
 
-  it('再买一辆车：放在同一座地面站，花 180', () => {
+  it('再买一辆车：放在同一座车库，花 180', () => {
     const challenge = prepare({ extraVehicle: true });
     challenge.start();
     const { state } = challenge;
@@ -234,7 +234,7 @@ describe('开班时落实选择', () => {
     expect(challenge.view()).toMatchObject({ spent: 180, remainingBudget: 328 });
   });
 
-  it('中转站建在谷地东北角的候选位置，花 150，借了站里的飞机不变', () => {
+  it('充电站建在谷地东北角的候选位置，花 150，借了站里的飞机不变', () => {
     const challenge = prepare({ reach: 'transfer' });
     challenge.start();
     const { state } = challenge;
@@ -247,7 +247,7 @@ describe('开班时落实选择', () => {
     expect(state.drones.filter((drone) => !drone.removed)).toHaveLength(4);
   });
 
-  it('货运机停在西坡站里，占两个停机位，花 508', () => {
+  it('货运无人机停在西坡站里，占两个停机位，花 508', () => {
     const challenge = prepare({ reach: 'cargo' });
     challenge.start();
     const { state } = challenge;
@@ -259,7 +259,7 @@ describe('开班时落实选择', () => {
     expect(challenge.view()).toMatchObject({ spent: 508, remainingBudget: 0 });
   });
 
-  it('派单方式写进状态，开班之后地面站的规则从状态里去掉，界面不再给建站和买车的价签', () => {
+  it('派单方式写进状态，开班之后车库的规则从状态里去掉，界面不再给建站和买车的价签', () => {
     const challenge = prepare({ mode: 'reserveDuringRestriction' });
     expect(challenge.state.ground!.mode).toBe('eta');
     challenge.start();
@@ -337,7 +337,7 @@ describe('订单表', () => {
     }
   });
 
-  it('夜宵单：谷地夜市外的店送往东坡的楼，其中 3 张西坡站的无人机满电送完回不了站，要中转站或货运机', () => {
+  it('夜宵单：谷地夜市外的店送往东坡的楼，其中 3 张西坡站的无人机满电送完回不了站，要充电站或货运无人机', () => {
     const east = VALLEY_NIGHT_TRAFFIC.filter((row) => groupOfRow(row) === 'east');
     expect(east.every(([, shop]) => state.world.merchants[shop]!.district === 1)).toBe(true);
     const lonely = east.filter(([, merchant, building]) => {
@@ -374,7 +374,7 @@ type Approach = { readonly name: string; readonly plan: ValleyNightPlan };
 const STATIONS = [['near', '南口'], ['far', '北口']] as const;
 const MODES = [['eta', '按预计送达'], ['reserveDuringRestriction', '留车']] as const;
 const BUYS = [
-  ['不买', false, 'none'], ['再买一辆车', true, 'none'], ['中转站', false, 'transfer'], ['车加中转站', true, 'transfer'], ['货运机', false, 'cargo'],
+  ['不买', false, 'none'], ['再买一辆车', true, 'none'], ['充电站', false, 'transfer'], ['车加充电站', true, 'transfer'], ['货运无人机', false, 'cargo'],
 ] as const;
 const APPROACHES: readonly Approach[] = STATIONS.flatMap(([station, stationName]) => MODES.flatMap(([mode, modeName]) =>
   BUYS.map(([buyName, extraVehicle, reach]) => ({ name: `${stationName}，${modeName}，${buyName}`, plan: { station, mode, extraVehicle, reach } }))));
@@ -403,24 +403,24 @@ function results(): Result[] {
 const EXPECTED: readonly (readonly [string, number, number, boolean, boolean, number])[] = [
   ['南口，按预计送达，不买', 8, 3, false, false, 0],
   ['南口，按预计送达，再买一辆车', 9, 4, false, false, 180],
-  ['南口，按预计送达，中转站', 7, 5, true, false, 150],
-  ['南口，按预计送达，车加中转站', 9, 6, true, false, 330],
-  ['南口，按预计送达，货运机', 8, 7, true, false, 508],
+  ['南口，按预计送达，充电站', 7, 5, true, false, 150],
+  ['南口，按预计送达，车加充电站', 9, 6, true, false, 330],
+  ['南口，按预计送达，货运无人机', 8, 7, true, false, 508],
   ['南口，留车，不买', 9, 3, false, false, 0],
   ['南口，留车，再买一辆车', 9, 3, false, false, 180],
-  ['南口，留车，中转站', 8, 5, true, false, 150],
-  ['南口，留车，车加中转站', 8, 6, true, false, 330],
-  ['南口，留车，货运机', 9, 7, true, true, 508],
+  ['南口，留车，充电站', 8, 5, true, false, 150],
+  ['南口，留车，车加充电站', 8, 6, true, false, 330],
+  ['南口，留车，货运无人机', 9, 7, true, true, 508],
   ['北口，按预计送达，不买', 6, 3, false, false, 0],
   ['北口，按预计送达，再买一辆车', 8, 4, false, false, 180],
-  ['北口，按预计送达，中转站', 6, 5, false, false, 150],
-  ['北口，按预计送达，车加中转站', 9, 5, true, false, 330],
-  ['北口，按预计送达，货运机', 6, 8, false, false, 508],
+  ['北口，按预计送达，充电站', 6, 5, false, false, 150],
+  ['北口，按预计送达，车加充电站', 9, 5, true, false, 330],
+  ['北口，按预计送达，货运无人机', 6, 8, false, false, 508],
   ['北口，留车，不买', 6, 3, false, false, 0],
   ['北口，留车，再买一辆车', 10, 3, false, false, 180],
-  ['北口，留车，中转站', 6, 4, false, false, 150],
-  ['北口，留车，车加中转站', 10, 6, true, false, 330],
-  ['北口，留车，货运机', 6, 6, false, false, 508],
+  ['北口，留车，充电站', 6, 4, false, false, 150],
+  ['北口，留车，车加充电站', 10, 6, true, false, 330],
+  ['北口，留车，货运无人机', 6, 6, false, false, 508],
 ];
 
 describe('20 种做法的结果，订单固定，结果确定', () => {
@@ -439,7 +439,7 @@ describe('20 种做法的结果，订单固定，结果确定', () => {
     expect(Math.ceil(8 * 80 / 100)).toBe(7);
   });
 
-  it('1. 什么都不买：无论地面站建在哪个路口、选哪种派单方式，都通不了关，夜宵单不到通关线', () => {
+  it('1. 什么都不买：无论车库建在哪个路口、选哪种派单方式，都通不了关，夜宵单不到通关线', () => {
     const bare = all.filter((result) => result.plan.reach === 'none' && !result.plan.extraVehicle);
     expect(bare).toHaveLength(4);
     for (const result of bare) {
@@ -448,18 +448,18 @@ describe('20 种做法的结果，订单固定，结果确定', () => {
     }
   });
 
-  it('2. 至少两种准备都能通关，长处不同：车加中转站的夜市内订单更好，货运机的夜宵单更好', () => {
+  it('2. 至少两种准备都能通关，长处不同：车加充电站的夜市内订单更好，货运无人机的夜宵单更好', () => {
     const buys = new Set(all.filter((result) => result.passed).map((result) => `${result.plan.extraVehicle}/${result.plan.reach}`));
     expect(buys).toEqual(new Set(['false/transfer', 'true/transfer', 'false/cargo']));
-    const transfer = byName.get('南口，按预计送达，车加中转站')!;
-    const cargo = byName.get('南口，按预计送达，货运机')!;
+    const transfer = byName.get('南口，按预计送达，车加充电站')!;
+    const cargo = byName.get('南口，按预计送达，货运无人机')!;
     expect(transfer.passed && cargo.passed).toBe(true);
     expect(transfer.inside).toBeGreaterThan(cargo.inside);
     expect(cargo.east).toBeGreaterThan(transfer.east);
   });
 
-  it('3. 至少一种做法进阶：南口、限飞时车留给夜市内订单、买货运机，别的都进不了阶', () => {
-    expect(all.filter((result) => result.stretch).map((result) => result.name)).toEqual(['南口，留车，货运机']);
+  it('3. 至少一种做法进阶：南口、限飞时只接夜市内订单、买货运无人机，别的都进不了阶', () => {
+    expect(all.filter((result) => result.stretch).map((result) => result.name)).toEqual(['南口，留车，货运无人机']);
   });
 
   it('4. 通关而没进阶的做法里，没有一种在两项目标上都不差于其余所有通关做法', () => {
@@ -467,12 +467,12 @@ describe('20 种做法的结果，订单固定，结果确定', () => {
     expect(plain).toHaveLength(7);
     const dominating = plain.filter((p) => plain.every((q) => p.inside >= q.inside && p.east >= q.east));
     expect(dominating).toEqual([]);
-    // 夜市内订单最多的是北口留车车加中转站（10），夜宵单最多的是南口预计货运机（7），互不压过
+    // 夜市内订单最多的是北口留车车加充电站（10），夜宵单最多的是南口预计货运无人机（7），互不压过
     expect(Math.max(...plain.map((result) => result.inside))).toBe(10);
     expect(Math.max(...plain.map((result) => result.east))).toBe(7);
   });
 
-  it('5. 中转站和货运机两条路各有长处：通关的做法里，中转站一类夜市内订单最好的比货运机多，货运机一类夜宵单最好的比中转站多', () => {
+  it('5. 充电站和货运无人机两条路各有长处：通关的做法里，充电站一类夜市内订单最好的比货运无人机多，货运无人机一类夜宵单最好的比充电站多', () => {
     const passed = all.filter((result) => result.passed);
     const best = (reach: string, pick: (result: Result) => number) => Math.max(...passed.filter((result) => result.plan.reach === reach).map(pick));
     expect(best('transfer', (result) => result.inside)).toBe(10);
@@ -481,7 +481,7 @@ describe('20 种做法的结果，订单固定，结果确定', () => {
     expect(best('cargo', (result) => result.east)).toBe(7);
   });
 
-  it('6. 派单方式有作用：限飞时车留给夜市内订单让夜市内订单多准时，按预计送达让夜宵单多准时', () => {
+  it('6. 派单方式有作用：限飞时只接夜市内订单让夜市内订单多准时，按预计送达让夜宵单多准时', () => {
     const pairs = all.filter((result) => result.plan.mode === 'eta').map((eta) => ({
       eta, reserve: byName.get(eta.name.replace('按预计送达', '留车'))!,
     }));
@@ -489,11 +489,11 @@ describe('20 种做法的结果，订单固定，结果确定', () => {
     expect(pairs.some(({ eta, reserve }) => eta.east > reserve.east)).toBe(true);
   });
 
-  it('7. 两个路口各有长处：南口让夜市内订单更好，北口在限飞时车留给夜市内订单并买了第二辆车时夜市内订单更多而夜宵单不少', () => {
+  it('7. 两个路口各有长处：南口让夜市内订单更好，北口在限飞时只接夜市内订单并买了第二辆车时夜市内订单更多而夜宵单不少', () => {
     const pairs = all.filter((result) => result.plan.station === 'near').map((near) => ({ near, far: byName.get(near.name.replace('南口', '北口'))! }));
     expect(pairs.some(({ near, far }) => near.inside > far.inside)).toBe(true);
     const better = pairs.filter(({ near, far }) => far.inside > near.inside && far.east >= near.east);
-    expect(better.map(({ far }) => far.name)).toEqual(['北口，留车，再买一辆车', '北口，留车，车加中转站']);
+    expect(better.map(({ far }) => far.name)).toEqual(['北口，留车，再买一辆车', '北口，留车，车加充电站']);
   });
 });
 
@@ -517,7 +517,7 @@ describe('订单的去向', () => {
     expect(during.every((order) => order.vehicle !== undefined)).toBe(true);
   });
 
-  it('限飞时车留给夜市内订单：限飞期间车一张夜市外的单也不接', () => {
+  it('限飞时只接夜市内订单：限飞期间车一张夜市外的单也不接', () => {
     const challenge = play({ mode: 'reserveDuringRestriction', extraVehicle: true, reach: 'transfer' });
     const { state } = challenge;
     const taken = state.orders.filter((order) => order.vehicle !== undefined && order.tAssign >= airspace.start && order.tAssign < airspace.end

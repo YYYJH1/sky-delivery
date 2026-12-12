@@ -1,4 +1,4 @@
-// 山城地图表：片区、店、楼、屋顶、谷地环路、夜市限飞区和中转站候选位置的一致性。
+// 山城地图表：片区、店、楼、屋顶、谷地环路、夜市限飞区和充电站候选位置的一致性。
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,7 @@ const inRect = (p: Point, r: { x0: number; x1: number; y0: number; y1: number })
 const count = <T extends { district: number }>(list: readonly T[], district: number): number => list.filter((e) => e.district === district).length;
 
 describe('山城地图：片区和数量', () => {
-  it('四个片区：西坡餐街、谷地广场、东坡住宅、山顶景区，版本号跟着内容表', () => {
+  it('四个片区：西坡餐街、谷地广场、东坡小区、山顶景区，版本号跟着内容表', () => {
     expect(MOUNTAIN_MAP.districts.map((d) => d.id)).toEqual(['westSlope', 'valleyPlaza', 'eastSlope', 'summit']);
     expect(MOUNTAIN_MAP.version).toBe(CONTENT_VERSION);
   });
@@ -145,7 +145,7 @@ describe('山城地图：位置', () => {
     }
   });
 
-  it('店、楼、屋顶和中转站候选两两相距不小于 60，离谷地的溪不小于 50', () => {
+  it('店、楼、屋顶和充电站候选两两相距不小于 60，离谷地的溪不小于 50', () => {
     let nearest = Infinity;
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) nearest = Math.min(nearest, dist(all[i]!, all[j]!));
@@ -257,7 +257,7 @@ describe('山城地图：谷地环路', () => {
     });
   });
 
-  it('所有节点都在谷地的矩形里，地面站只能建在环路的节点上', () => {
+  it('所有节点都在谷地的矩形里，车库只能建在环路的节点上', () => {
     for (const n of network.nodes) expect(inRect(n, MOUNTAIN_MAP.districts[VALLEY]!)).toBe(true);
     expect(MOUNTAIN_GROUND_STATION_NODES.length).toBeGreaterThan(0);
     for (const node of MOUNTAIN_GROUND_STATION_NODES) {
@@ -291,7 +291,7 @@ describe('山城地图：夜市限飞区', () => {
     expect((area.x0 + area.x1) / 2).toBe((valley.x0 + valley.x1) / 2);
   });
 
-  it('矩形在谷地里，里面是夜市的 3 家店和 3 栋楼，环路的节点、屋顶和中转站候选都在矩形外面', () => {
+  it('矩形在谷地里，里面是夜市的 3 家店和 3 栋楼，环路的节点、屋顶和充电站候选都在矩形外面', () => {
     const valley = MOUNTAIN_MAP.districts[VALLEY]!;
     expect(inRect({ x: area.x0, y: area.y0 }, valley)).toBe(true);
     expect(inRect({ x: area.x1, y: area.y1 }, valley)).toBe(true);
@@ -308,7 +308,7 @@ describe('山城地图：夜市限飞区', () => {
     for (const p of [...MOUNTAIN_MAP.shops, ...MOUNTAIN_MAP.buildings].filter((q) => q.district !== VALLEY)) expect(inRect(p, area)).toBe(false);
   });
 
-  it('矩形的边离每家店、每栋楼、每块屋顶和每个中转站候选不小于 15，限飞区里的店和楼都挂在环路的节点上', () => {
+  it('矩形的边离每家店、每栋楼、每块屋顶和每个充电站候选不小于 15，限飞区里的店和楼都挂在环路的节点上', () => {
     const edgeDistance = (p: Point): number => {
       const dx = Math.max(area.x0 - p.x, 0, p.x - area.x1);
       const dy = Math.max(area.y0 - p.y, 0, p.y - area.y1);
@@ -337,7 +337,7 @@ describe('山城地图：地面配送内容表', () => {
     expect(MOUNTAIN_GROUND_RULES.stationNodes).toBe(MOUNTAIN_GROUND_STATION_NODES);
   });
 
-  it('规则：地面站建在谷地，可建的路口都在环路的 8 个节点里，价格是非负整数，数量上限和载量是正整数', () => {
+  it('规则：车库建在谷地，可建的路口都在环路的 8 个节点里，价格是非负整数，数量上限和载量是正整数', () => {
     const rules = MOUNTAIN_GROUND_RULES;
     expect(rules.district).toBe(VALLEY);
     expect(rules.stationNodes.length).toBeGreaterThan(0);
@@ -359,7 +359,7 @@ describe('山城地图：地面配送内容表', () => {
   });
 });
 
-describe('山城地图：中转站候选位置', () => {
+describe('山城地图：充电站候选位置', () => {
   it('至少 3 处，都在谷地里，不在限飞矩形里，彼此相距不小于 60', () => {
     const valley = MOUNTAIN_MAP.districts[VALLEY]!;
     expect(MOUNTAIN_TRANSFER_SPOTS.length).toBeGreaterThanOrEqual(3);

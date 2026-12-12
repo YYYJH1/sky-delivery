@@ -1,5 +1,7 @@
+import { CLOSING, closingMap, runClosing } from '../app/index.ts';
+import type { ClosingGroup, ClosingRoof, ClosingSlot } from '../app/index.ts';
 import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
-import { DAY_STEPS, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, dayOf, isOriginalCity, southMarketFairNextDay, southMarketFairOffer } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, dayOf, isOriginalCity, mapForCity, southMarketFairNextDay, southMarketFairOffer } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
 
@@ -35,3 +37,25 @@ export function southFairView(state: SimState) {
 }
 
 export type SouthFairView = NonNullable<ReturnType<typeof southFairView>>;
+
+export type { ClosingGroup, ClosingRoof, ClosingSlot };
+
+const roofs = mapForCity('original').roofs;
+export const closingPlan = {
+  ...CLOSING,
+  roofs: { north: roofs[CLOSING.roofs.north]!, south: roofs[CLOSING.roofs.south]! },
+  fair: SOUTH_MARKET_FAIR,
+};
+
+/** 选址练习只接收这三项选择。画图和试送始终与当前经营局面分开。 */
+export function practiceMap(group: ClosingGroup) {
+  const map = closingMap(group);
+  return {
+    stalls: map.stalls.map(({ x, y }) => ({ x, y })),
+    homes: map.homes.map(({ id, label, x, y }) => ({ id, label, x, y })),
+  };
+}
+
+export function practiceResult(group: ClosingGroup, roof: ClosingRoof, slot: ClosingSlot) {
+  return runClosing(group, roof, slot);
+}

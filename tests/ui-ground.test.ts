@@ -1,5 +1,5 @@
-// 山城谷地环路上的地面站在界面上的样子：新建地面站的价签和选址，每座地面站的小卡（买车、退车、退站、派单方式），
-// 地图上点地面站的小标记和选址时点路口，部件里的文字和 data-part。数据由核心的 quoteCommand 给出，这里核对排版和原因。
+// 山城谷地环路上的车库在界面上的样子：新建车库的价签和选址，每座车库的小卡（买车、退车、退站、派单方式），
+// 地图上点车库的小标记和选址时点路口，部件里的文字和 data-part。数据由核心的 quoteCommand 给出，这里核对排版和原因。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +54,8 @@ const { GroundBuildMode, GroundCardView, GroundNodeTags } = (await import(/* @vi
   GroundNodeTags: () => unknown;
 };
 
-describe('地面站的界面数据：什么时候有', () => {
-  it('原城和水乡没有玩家能建的地面站，没有这份数据', () => {
+describe('车库的界面数据：什么时候有', () => {
+  it('原城和水乡没有玩家能建的车库，没有这份数据', () => {
     for (const city of ['original', 'waterTown'] as const) {
       const state = unlockAll(createState({ mode: 'campaign', seed: 2, city }));
       expect(groundView(state)).toBeNull();
@@ -76,7 +76,7 @@ describe('地面站的界面数据：什么时候有', () => {
   });
 });
 
-describe('新建地面站：价签和选址', () => {
+describe('新建车库：价签和选址', () => {
   it('价格、站数上限和路口取自内容表：8 个路口都空着，站数 0 座，最多 2 座', () => {
     const view = groundView(valley())!;
     expect(view.build.tag).toMatchObject({ price: MOUNTAIN_GROUND_RULES.stationPrice, ok: true, dim: false, reason: null });
@@ -106,7 +106,7 @@ describe('新建地面站：价签和选址', () => {
     expect(view.build.nodes).toHaveLength(MOUNTAIN_GROUND_RULES.stationNodes.length - 1);
   });
 
-  it('站数到了上限时不能进入选址，价签的原因是地面站已达上限', () => {
+  it('站数到了上限时不能进入选址，价签的原因是车库已达上限', () => {
     const state = valley();
     must(state, { type: 'buildGroundStation', node: 0 });
     must(state, { type: 'buildGroundStation', node: 4 });
@@ -127,19 +127,19 @@ describe('新建地面站：价签和选址', () => {
   });
 });
 
-describe('地面站的小卡', () => {
+describe('车库的小卡', () => {
   it('站号写成汉字，车位是已买的车数比每站的上限，当天建的站可以退', () => {
     const state = valley();
     must(state, { type: 'buildGroundStation', node: 5 });
     const card = groundView(state)!.stations[0]!;
     expect(card).toMatchObject({ id: 0, number: 1, node: 5, vehicles: 0, slots: MOUNTAIN_GROUND_RULES.vehicleSlots });
     expect(card.title).toBe(fmt(STR.hud.ground.title, { station: stationNumeral(1) }));
-    expect(card.title).toBe('一号地面站');
+    expect(card.title).toBe('一号车库');
     expect(card.refunds).toEqual([{
       what: 'station', command: { type: 'refundGroundStation', station: 0 }, amount: MOUNTAIN_GROUND_RULES.stationPrice,
       text: fmt(STR.hud.ground.refundStation, { refund: MOUNTAIN_GROUND_RULES.stationPrice }),
     }]);
-    expect(card.refunds[0]!.text).toBe(`当日新建的地面站可退还 ¥${MOUNTAIN_GROUND_RULES.stationPrice}。`);
+    expect(card.refunds[0]!.text).toBe(`当日新建的车库可退还 ¥${MOUNTAIN_GROUND_RULES.stationPrice}。`);
   });
 
   it('买车一项：价格取自内容表，下面一行说车只在谷地行驶、不受限飞和电量影响、每趟最多几份', () => {
@@ -172,7 +172,7 @@ describe('地面站的小卡', () => {
     expect(withVehicle.refunds.map((r) => r.what)).toEqual(['vehicle']);
     expect(withVehicle.refunds[0]).toMatchObject({ amount: MOUNTAIN_GROUND_RULES.vehiclePrice, text: fmt(STR.hud.ground.refundVehicle, { refund: MOUNTAIN_GROUND_RULES.vehiclePrice }) });
     // 退款一句写成一个分句：当日{购买或新建}的{对象}可退还 ¥{退款}。
-    expect(withVehicle.refunds[0]!.text).toBe(`当日购买的地面车可退还 ¥${MOUNTAIN_GROUND_RULES.vehiclePrice}。`);
+    expect(withVehicle.refunds[0]!.text).toBe(`当日购买的配送车可退还 ¥${MOUNTAIN_GROUND_RULES.vehiclePrice}。`);
     must(state, withVehicle.refunds[0]!.command);
     const after = groundView(state)!.stations[0]!;
     expect(after.vehicles).toBe(0);
@@ -204,7 +204,7 @@ describe('地面站的小卡', () => {
     must(state, { type: 'refundGroundStation', station: first });
     const cards = groundView(state)!.stations;
     expect(cards.map((c) => c.id)).toEqual([1]);
-    expect(cards[0]!.title).toBe('二号地面站');
+    expect(cards[0]!.title).toBe('二号车库');
   });
 });
 
@@ -215,7 +215,7 @@ describe('派单方式', () => {
     const view = groundView(state)!;
     expect(view.modes.map((m) => m.mode)).toEqual(['eta', 'reserveDuringRestriction']);
     expect(view.modes.map((m) => m.label)).toEqual([STR.challenge.valleyNight.modes.eta, STR.challenge.valleyNight.modes.reserveDuringRestriction]);
-    expect(view.modes.map((m) => m.label)).toEqual(['按预计送达派单', '限飞时车留给夜市内订单']);
+    expect(view.modes.map((m) => m.label)).toEqual(['按预计送达派单', '限飞时只接夜市内订单']);
     expect(view.mode).toBe('eta');
     must(state, { type: 'setGroundDispatchMode', mode: 'reserveDuringRestriction' });
     expect(groundView(state)!.mode).toBe('reserveDuringRestriction');
@@ -226,8 +226,8 @@ describe('派单方式', () => {
     expect(groundModeLabels('original')).toBe(STR.challenge.plazaGround.modes);
     expect(groundModeLabels('waterTown')).toBe(STR.challenge.plazaGround.modes);
     expect(groundModeLabels(undefined)).toBe(STR.challenge.plazaGround.modes);
-    expect(groundModeLabels('mountain').reserveDuringRestriction).toBe('限飞时车留给夜市内订单');
-    expect(groundModeLabels('original').reserveDuringRestriction).toBe('限飞时车留给广场内订单');
+    expect(groundModeLabels('mountain').reserveDuringRestriction).toBe('限飞时只接夜市内订单');
+    expect(groundModeLabels('original').reserveDuringRestriction).toBe('限飞时只接广场内订单');
     // 两个选项里「按预计送达派单」在两座城里是同一句
     expect(groundModeLabels('mountain').eta).toBe(groundModeLabels('original').eta);
   });
@@ -236,11 +236,11 @@ describe('派单方式', () => {
     const state = valley();
     must(state, { type: 'buildGroundStation', node: 5 });
     for (const { label } of groundView(state)!.modes) expect(label).not.toContain('广场');
-    expect(STR.challenge.plazaGround.modes.reserveDuringRestriction).toBe('限飞时车留给广场内订单');
+    expect(STR.challenge.plazaGround.modes.reserveDuringRestriction).toBe('限飞时只接广场内订单');
   });
 });
 
-describe('地图上点地面站和路口', () => {
+describe('地图上点车库和路口', () => {
   const board = makeBoard(1000, 800, { x: 500, y: 400 }, 0);
   const surface = { board, camera: { scale: 0.5, x: 10, y: 20 } };
   // 世界里的 (400, 300) 在窗口里是 (210, 170)
@@ -263,7 +263,7 @@ describe('地图上点地面站和路口', () => {
     expect(groundReach({ scale: 1.5, x: 0, y: 0 })).toBeGreaterThan(GROUND_REACH);
   });
 
-  it('站点屋顶和地面站的小标记重叠时先认地面站，没有地面站的目标时仍认站点', () => {
+  it('站点屋顶和车库的小标记重叠时先认车库，没有车库的目标时仍认站点', () => {
     const stations = [{ id: 7, rect: { x: 330, y: 250, w: 140, h: 100 } }];
     const targets = { stations, roofs: [], tickets: [], ground };
     expect(hitTest(surface, targets, 210, 170, false)).toEqual({ kind: 'ground', station: 3 });
@@ -277,11 +277,11 @@ describe('地图上点地面站和路口', () => {
     expect(hitTest(surface, targets, 210, 170, true)).toEqual({ kind: 'groundNode', node: 5 });
     expect(hitTest(surface, targets, 190, 150, true)).toEqual({ kind: 'roof', roof: 3 });
     expect(hitTest(surface, { ...targets, groundNodes: [] }, 210, 170, true)).toEqual({ kind: 'roof', roof: 3 });
-    // 选路口时地面站的小标记不拦着路口
+    // 选路口时车库的小标记不拦着路口
     expect(hitTest(surface, targets, 600, 600, true)).toBeNull();
   });
 
-  it('画面取数：地面站的小标记按编号给出位置，已退回的不给，节点上的位置取路边', () => {
+  it('画面取数：车库的小标记按编号给出位置，已退回的不给，节点上的位置取路边', () => {
     const state = valley();
     must(state, { type: 'buildGroundStation', node: 0 });
     const second = must(state, { type: 'buildGroundStation', node: 4 });
@@ -294,7 +294,7 @@ describe('地图上点地面站和路口', () => {
   });
 });
 
-describe('部件：选址提示、路口价签、地面站小卡', () => {
+describe('部件：选址提示、路口价签、车库小卡', () => {
   function uiOf(state: SimState) {
     const d = computeUiData(state);
     if (d === null) throw new Error('no ui data');
@@ -307,7 +307,7 @@ describe('部件：选址提示、路口价签、地面站小卡', () => {
     const { parts, texts } = read(GroundBuildMode({ d: uiOf(state) }));
     expect(parts).toEqual(expect.arrayContaining(['ground-build-mode', 'cancel-ground-build', 'ground-build-limit']));
     expect(texts).toContain(STR.hud.ground.prompt);
-    expect(STR.hud.ground.prompt).toBe('选择环路上的一个路口建地面站。');
+    expect(STR.hud.ground.prompt).toBe('选择环路上的一个路口建车库。');
     expect(texts).toContain(fmt(STR.hud.ground.limit, { count: 1, limit: MOUNTAIN_GROUND_RULES.maxStations }));
     expect(read(GroundBuildMode({ d: { ...uiOf(state), ground: null } })).parts).toEqual([]);
   });
@@ -318,7 +318,7 @@ describe('部件：选址提示、路口价签、地面站小卡', () => {
     groundNodeTags.value = [{ node: 2, x: 100, y: 200, price: 200, dim: false }, { node: 5, x: 300, y: 400, price: 200, dim: true }];
     const { parts, texts } = read(GroundNodeTags());
     expect(parts).toEqual(['ground-node-2', 'ground-node-5']);
-    expect(texts.join('')).toBe('建地面站 ¥200建地面站 ¥200');
+    expect(texts.join('')).toBe('建车库 ¥200建车库 ¥200');
     groundNodeTags.value = [];
   });
 
@@ -358,7 +358,7 @@ describe('部件：选址提示、路口价签、地面站小卡', () => {
       'ground-mode-reserveDuringRestriction', 'ground-card-buy', 'ground-buy-vehicle', 'ground-buy-spec',
     ]));
     expect(parts).not.toContain('ground-refund-station');
-    expect(texts).toContain('一号地面站');
+    expect(texts).toContain('一号车库');
     expect(texts).toContain(fmt(STR.hud.ground.slots, { count: 1, limit: MOUNTAIN_GROUND_RULES.vehicleSlots }));
     expect(texts).toContain(STR.hud.ground.mode);
     expect(texts).toContain(STR.challenge.valleyNight.modes.eta);
@@ -427,7 +427,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const code = (path: string): string => readFileSync(join(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 describe('页面和部件的接线', () => {
-  it('游戏页面：点击和悬停都带上点中地面站的距离，每帧把选中的地面站交给渲染器，地面站和路口的目标每帧换新', () => {
+  it('游戏页面：点击和悬停都带上点中车库的距离，每帧把选中的车库交给渲染器，车库和路口的目标每帧换新', () => {
     const game = code('ui/game.ts');
     expect(game.match(/ticketReach\(surface\.camera\), groundReach\(surface\.camera\)\)/g)).toHaveLength(2);
     expect(game).toContain('selectedGround: selectedGround.peek(),');
@@ -435,14 +435,14 @@ describe('页面和部件的接线', () => {
     expect(game).toContain('groundNodes: groundNodes.map(({ node, x, y }) => ({ key: node, x, y })),');
   });
 
-  it('游戏页面：取消选址、镜头移动、界面数据更新时都重排路口价签，选地面站的路口时地图上没有候选屋顶', () => {
+  it('游戏页面：取消选址、镜头移动、界面数据更新时都重排路口价签，选车库的路口时地图上没有候选屋顶', () => {
     const game = code('ui/game.ts');
     expect(game.match(/updateGroundNodeTags\(\);/g)!.length).toBeGreaterThanOrEqual(4);
     expect(game).toContain("if (kind === 'buildGroundStation' || kind === 'buildTransferStation') return [];");
     expect(game).toContain("if (type === 'buildGroundStation' || type === 'buildTransferStation') return;");
   });
 
-  it('游戏页面：建站和买货运机时标记新手提示已了解，限飞区的轮廓每帧按挑战或每天定时的限飞算', () => {
+  it('游戏页面：建站和买货运无人机时标记新手提示已了解，限飞区的轮廓每帧按挑战或每天定时的限飞算', () => {
     const game = code('ui/game.ts');
     expect(game).toContain("case 'buildGroundStation': finishTutorial('valleyGround'); break;");
     expect(game).toContain("case 'buyCargoDrone': finishTutorial('cargoDrone'); break;");
@@ -451,7 +451,7 @@ describe('页面和部件的接线', () => {
     expect(game).not.toContain('if (challenge !== null) updateAirspaceMap();');
   });
 
-  it('部件：价签行有「新建地面站」，经营模式里选址提示、路口价签和地面站小卡都画，挑战里不画', () => {
+  it('部件：价签行有「新建车库」，经营模式里选址提示、路口价签和车库小卡都画，挑战里不画', () => {
     const components = code('ui/components.tsx');
     expect(components).toContain('part="tag-ground"');
     expect(components).toContain("{career && buildMode.value && buildKind.value === 'buildGroundStation' ? <GroundBuildMode d={d} /> : null}");
@@ -459,7 +459,7 @@ describe('页面和部件的接线', () => {
     expect(components).toContain('{career ? <GroundCardView d={d} /> : null}');
   });
 
-  it('渲染器：选中的地面站先放外面的一圈，再放小标记，圈在标记下面', () => {
+  it('渲染器：选中的车库先放外面的一圈，再放小标记，圈在标记下面', () => {
     const renderer = code('render/map-renderer.ts');
     const ring = renderer.indexOf("this.atlas.get('groundSelect')");
     expect(ring).toBeGreaterThan(0);

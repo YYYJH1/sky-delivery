@@ -105,7 +105,7 @@ describe('活动纸条：这一片区最近 3 场', () => {
   it('东站的列车接驳记在东站的片区里', () => {
     const state = fiveDistrictCity();
     runActivity(state, 4, 'trainShared', ['onTime', 'onTime', 'late', 'onTime']);
-    expect(card(state, 4).recent.rows[0]).toMatchObject({ first: expect.stringContaining('用日常机队接驳'), batches: null });
+    expect(card(state, 4).recent.rows[0]).toMatchObject({ first: expect.stringContaining('用日常机队接驳'), batches: '首班准时 3/4　次班准时 3/4' });
     expect(card(state, 4).recent.rows[0]!.first).toContain(`准时 6/8`);
   });
 });

@@ -39,7 +39,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     ...rest,
     rules: { ...DEFAULT_CONFIG.rules, ...rules },
   };
-  // 城市自带的续航系数和货运机开放：调用方没给这两项时才补，给了（包括给 1 或 false）就按给的
+  // 城市自带的续航系数和货运无人机开放：调用方没给这两项时才补，给了（包括给 1 或 false）就按给的
   const own = cityConfigDefaults(config.city);
   if (config.rangeFactor === undefined && own.rangeFactor !== undefined) config.rangeFactor = own.rangeFactor;
   if (config.cargo === undefined && own.cargo !== undefined) config.cargo = own.cargo;

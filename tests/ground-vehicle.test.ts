@@ -15,7 +15,7 @@ const drop = (order: Order): RouteStop => ({ kind: 1, order: order.id });
 const stopsOf = (order: Order): RouteStop[] => [pick(order), drop(order)];
 
 describe('建立地面配送', () => {
-  it('车都停在各自的地面站上，空着，载量缺省是 2，派单方式缺省按预计送达选', () => {
+  it('车都停在各自的车库上，空着，载量缺省是 2，派单方式缺省按预计送达选', () => {
     const state = createState({ drones: 1 });
     expect('ground' in state).toBe(false);
     const ground = attachGround(state, { network: RECT, stations: [0, 3], vehicles: [{ station: 0 }, { station: 1, capacity: 1 }] });
@@ -40,8 +40,8 @@ describe('建立地面配送', () => {
     ['路网里标的楼不在这个世界里', () => attachGround(createState({ drones: 1 }), {
       network: createRoadNetwork({ nodes: [{ x: 0, y: 0, buildings: [999] }], edges: [] }), stations: [0], vehicles: [],
     })],
-    ['地面站不在路网的节点上', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [9], vehicles: [] })],
-    ['车归属的地面站不存在', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [0], vehicles: [{ station: 1 }] })],
+    ['车库不在路网的节点上', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [9], vehicles: [] })],
+    ['车归属的车库不存在', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [0], vehicles: [{ station: 1 }] })],
     ['车装不下一份', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [0], vehicles: [{ station: 0, capacity: 0 }] })],
     ['派单方式不认识', () => attachGround(createState({ drones: 1 }), { network: RECT, stations: [0], vehicles: [], mode: 'fastest' as never })],
   ])('数据不对就拒绝：%s', (_name, build) => {

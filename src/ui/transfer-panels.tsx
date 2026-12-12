@@ -1,4 +1,4 @@
-// 山城谷地四角的中转站的部件：选址时的提示条，每个空着的候选位置上的价签，选中一座中转站时旁边的小卡（充电位，排队，今日补电，退回）。
+// 山城谷地四角的充电站的部件：选址时的提示条，每个空着的候选位置上的价签，选中一座充电站时旁边的小卡（充电位，排队，今日充电，退回）。
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
 import { STR, fmt } from '../content/strings.zh.ts';
 import { cardPlacement } from './map-layout.ts';
@@ -21,7 +21,7 @@ export function TransferBuildMode({ d }: { d: UiData }) {
   );
 }
 
-/** 选址时每个空着的候选位置上的价签：点哪个就在哪个位置建中转站。位置由 game.ts 按镜头算好。 */
+/** 选址时每个空着的候选位置上的价签：点哪个就在哪个位置建充电站。位置由 game.ts 按镜头算好。 */
 export function TransferSpotTags() {
   const tags = transferSpotTags.value;
   const view = windowView.value;
@@ -46,8 +46,8 @@ function trackHeight(size: { readonly h: number }): void {
 }
 
 /**
- * 选中的中转站的小卡：站号，一句说明，充电位的占用，排队的无人机数（有才写），今日补电的次数，当日新建的可以退。
- * 现在退不了时（有无人机在用，或者有无人机在送远途订单、送完要来补电）退回一行变淡，下面写原因，点了也只是提示原因。
+ * 选中的充电站的小卡：站号，一句说明，充电位的占用，排队的无人机数（有才写），今日充电的次数，当日新建的可以退。
+ * 现在退不了时（有无人机在用，或者有无人机在送远途订单、送完要来充电）退回一行变淡，下面写原因，点了也只是提示原因。
  * 摆在平台旁边，和站点小卡同一种摆法。
  */
 export function TransferCardView({ d }: { d: UiData }) {

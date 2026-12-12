@@ -1,4 +1,4 @@
-// 航线回看的叠加层：一趟航线在某一刻画出多少，折线按总长度切到哪一段，虚线的段从自己的起点画起，小叉的笔画。
+// 航线回放的叠加层：一趟航线在某一刻画出多少，折线按总长度切到哪一段，虚线的段从自己的起点画起，小叉的笔画。
 import { describe, expect, it } from 'vitest';
 import { crossStrokes, revealFraction, revealRuns } from '../src/render/route-overlay.ts';
 

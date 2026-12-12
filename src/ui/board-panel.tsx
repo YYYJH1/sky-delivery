@@ -3,7 +3,7 @@
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 // 样式：白板白，铝框灰的边，圆角 6，标题和栏目名是手写体。磁贴圆角 3，选中的蓝黑实心配纸白手写字，没选中的白底细边，没开放的虚线边。
 // 底部用一段胶带贴着一张小票条，写上一场同类高峰的结果。
-// 每张磁贴上有「示意」按钮，点了翻到背面：磁贴下面多出一幅循环播放的小图，画这张卡的规则（card-demo.ts 的脚本，card-demo-draw.ts 的画法）。
+// 每张磁贴上有「演示」按钮，点了翻到背面：磁贴下面多出一幅循环播放的小图，画这张卡的规则（card-demo.ts 的脚本，card-demo-draw.ts 的画法）。
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { themeFor } from '../render/look.ts';
@@ -23,9 +23,9 @@ import type { UiData } from './view-model.ts';
 /** 小票条的文字是一句话，几段之间隔着全角空格。第一段（昨日的高峰）写一行，后面几段合在第二行，全角空格留在页面里但不占位置。 */
 const SPLIT = String.fromCodePoint(0x3000);
 
-/** 示意画在两倍分辨率的画布上，界面放大到两倍时仍然清楚。 */
+/** 演示画在两倍分辨率的画布上，界面放大到两倍时仍然清楚。 */
 const DEMO_RESOLUTION = 2;
-/** 示意画面用白天的色板，和地图上的画法一致，不跟着昼夜变。字体名同地图。 */
+/** 演示画面用白天的色板，和地图上的画法一致，不跟着昼夜变。字体名同地图。 */
 const DEMO_THEME = themeFor('day');
 const DEMO_FONTS = { hand: 'SkyHand', pixel: 'SkyPixel', serif: 'SkySerif' } as const;
 /** 翻面时卡从侧面转到正面用的时间，毫秒。 */
@@ -80,7 +80,7 @@ function DemoCanvas({ script, part }: { script: DemoScript; part: string }) {
 }
 
 /**
- * 「示意」按钮，翻到这张卡的背面，再点翻回正面。用原生按钮：Tab 能拿到焦点，回车和空格由浏览器当作点击。
+ * 「演示」按钮，翻到这张卡的背面，再点翻回正面。用原生按钮：Tab 能拿到焦点，回车和空格由浏览器当作点击。
  * 游戏的按键处理遇到按钮上的空格不暂停（game.ts），所以空格在这里只翻卡。点击不再往外传，免得同时点中磁贴所在的那一行。
  */
 function DemoToggle({ card, flipped, onFlip }: { card: BoardCard; flipped: boolean; onFlip: () => void }) {
@@ -130,7 +130,7 @@ function Picker({ board, info }: { board: BoardView; info: ForecastInfo | null }
 /**
  * 一张磁贴：名称在贴上，说明和取舍在贴下面。没开放的画虚线框，说明的位置写开放的条件。
  * 数据员到岗之后，可直接切换的磁贴右边有「推演」按钮，推演把这一栏改成这张卡。
- * 「示意」在磁贴上，在「推演」的左边。翻到背面：磁贴和说明之间多出一幅小图，说明和取舍仍然显示。
+ * 「演示」在磁贴上，在「推演」的左边。翻到背面：磁贴和说明之间多出一幅小图，说明和取舍仍然显示。
  * 翻面时整张卡从侧面转到正面，减少动态效果时直接换面。
  */
 function Magnet({ card, info, flipped, onFlip }: { card: BoardCard; info: ForecastInfo | null; flipped: boolean; onFlip: () => void }) {

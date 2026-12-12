@@ -1,5 +1,5 @@
-// 航线回看的界面：高峰小结底部的「回看本场航线」，地图上方的回看条（重放、收起、画到的时刻、各站的趟数和单数），
-// 配送数据里列出的最近几场高峰，以及 game.ts 里打开、重放、收起的接法。部件是 Preact 元素树，不开浏览器就能读。
+// 航线回放的界面：高峰小结底部的「航线回放」，地图上方的回放条（重播、关闭、画到的时刻、各站的趟数和单数），
+// 配送数据里列出的最近几场高峰，以及 game.ts 里打开、重播、关闭的接法。部件是 Preact 元素树，不开浏览器就能读。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,16 +72,16 @@ afterEach(() => {
   actions.closeRoutes = () => undefined;
 });
 
-describe('高峰小结底部的「回看本场航线」', () => {
-  it('小结的数据里有这个按钮的文字，点它打开这一场的回看，下标是这一场在小结记录里的位置', () => {
-    expect(data.summary).toMatchObject({ openRoutes: '回看本场航线', title: '午高峰小结' });
+describe('高峰小结底部的「航线回放」', () => {
+  it('小结的数据里有这个按钮的文字，点它打开这一场的回放，下标是这一场在小结记录里的位置', () => {
+    expect(data.summary).toMatchObject({ openRoutes: '航线回放', title: '午高峰小结' });
     summaryPhase.value = 'open';
     const opened: number[] = [];
     actions.openRoutes = (index) => opened.push(index);
     const { hosts, texts } = walkTree(SummaryTicket({ d: data }));
     const button = part(hosts, 'summary-routes');
     expect(button?.type).toBe('button');
-    expect(texts).toContain('回看本场航线');
+    expect(texts).toContain('航线回放');
     button?.props.onClick?.();
     expect(opened).toEqual([data.summary!.index]);
     // 按钮在底部的操作区，与「调度设置」「继续」并列，「继续」仍是主按钮
@@ -105,8 +105,8 @@ describe('高峰小结底部的「回看本场航线」', () => {
     const peaks = state.campaign!.peaks;
     const index = peaks.length - 1;
     expect(summaryTicket(peaks[index]!, index, true).openRoutes).toBeNull();
-    expect(summaryTicket(peaks[index]!, index, true, null, undefined, true).openRoutes).toBe('回看本场航线');
-    expect(latestSummary(state, true)?.openRoutes).toBe('回看本场航线');
+    expect(summaryTicket(peaks[index]!, index, true, null, undefined, true).openRoutes).toBe('航线回放');
+    expect(latestSummary(state, true)?.openRoutes).toBe('航线回放');
     // 把这场高峰前半段的订单移出，订单取不全
     const missing = structuredClone(state);
     const cut = missing.orders.findIndex((order) => order.tOrder >= 5 * DAY_STEPS + 700);
@@ -124,15 +124,15 @@ describe('高峰小结底部的「回看本场航线」', () => {
   });
 });
 
-describe('地图上方的回看条', () => {
+describe('地图上方的回放条', () => {
   const replay = routeReplay(state, state.campaign!.peaks.at(-1)!)!;
   const view = routeReplayView(replay);
 
-  it('没有回看时什么也不画', () => {
+  it('没有回放时什么也不画', () => {
     expect(RouteReplayStrip()).toBeNull();
   });
 
-  it('标题、画到的时刻、「重放」和「收起」两个按钮', () => {
+  it('标题、画到的时刻、「重播」和「关闭」两个按钮', () => {
     routeStrip.value = view;
     routeClock.value = '12:05';
     const { hosts, texts } = walkTree(RouteReplayStrip());
@@ -143,7 +143,7 @@ describe('地图上方的回看条', () => {
     const restart = part(hosts, 'route-restart');
     const close = part(hosts, 'route-close');
     expect([restart?.type, close?.type]).toEqual(['button', 'button']);
-    expect(texts).toEqual(expect.arrayContaining(['重放', '收起']));
+    expect(texts).toEqual(expect.arrayContaining(['重播', '关闭']));
     const calls: string[] = [];
     actions.replayRoutes = () => calls.push('replay');
     actions.closeRoutes = () => calls.push('close');
@@ -176,7 +176,7 @@ describe('地图上方的回看条', () => {
     const swatches = hosts.filter((host) => host.type === 'i');
     expect(swatches.map((host) => host.props.style?.background)).toEqual(view.stations.map((row) => row.color));
     expect(view.stations[0]!.color).toBe(BASE_COLORS.steel);
-    expect(texts).toContain('虚线表示超时。叉表示取消。');
+    expect(texts).toContain('虚线表示超时。叉号表示取消。');
     expect(part(hosts, 'route-legend')).toBeDefined();
   });
 
@@ -190,7 +190,7 @@ describe('地图上方的回看条', () => {
 });
 
 describe('配送数据里列出的最近几场高峰', () => {
-  it('界面数据里有最近还能回看的高峰，每一行写第几天、哪场、多少单，下标指向小结记录', () => {
+  it('界面数据里有最近还能回放的高峰，每一行写第几天、哪场、多少单，下标指向小结记录', () => {
     expect(data.routePeaks).toEqual(recentRoutePeaks(state));
     expect(data.routePeaks.length).toBeGreaterThan(0);
     const peaks = state.campaign!.peaks;
@@ -210,7 +210,7 @@ describe('配送数据里列出的最近几场高峰', () => {
     expect(early.routePeaks.map((entry) => entry.label)).not.toContain(`第 1 天午高峰${GAP}${peaks[0]!.orders} 单`);
   });
 
-  it('配送数据页的源码里有这一节：标题、每行的文字和「回看本场航线」，点它打开那一场', () => {
+  it('配送数据页的源码里有这一节：标题、每行的文字和「航线回放」，点它打开那一场', () => {
     const components = code('components.tsx');
     expect(components).toContain('STR.routes.recent');
     expect(components).toContain('d.routePeaks.map');
@@ -231,11 +231,11 @@ describe('配送数据里列出的最近几场高峰', () => {
   });
 });
 
-describe('game.ts：打开、重放、收起', () => {
+describe('game.ts：打开、重播、关闭', () => {
   const game = code('game.ts');
   const body = (from: string, to: string): string => game.slice(game.indexOf(from), game.indexOf(to));
 
-  it('打开回看：取这场高峰的航线，小结开着就收起，镜头回到全城，回看条出现，取不到订单或地图画不出来就什么也不做', () => {
+  it('打开回放：取这场高峰的航线，小结开着就收起，镜头回到全城，回放条出现，取不到订单或地图画不出来就什么也不做', () => {
     const open = body('actions.openRoutes = ', 'actions.replayRoutes = ');
     expect(open).toContain('game.campaign?.peaks[index]');
     expect(open).toContain('!mapView.drawn');
@@ -247,27 +247,27 @@ describe('game.ts：打开、重放、收起', () => {
     expect(open).toContain('routeStrip.value = routeReplayView(data)');
   });
 
-  it('打开回看不暂停游戏，也不改经营状态：函数里没有暂停、执行命令、推进和存档的调用', () => {
+  it('打开回放不暂停游戏，也不改经营状态：函数里没有暂停、执行命令、推进和存档的调用', () => {
     const open = body('actions.openRoutes = ', 'actions.openDayEnd = ');
     for (const forbidden of ['hold(', 'setPaused', 'execute(', 'play.command', 'play.step', 'advanceSteps', 'session.', 'applyCommand', 'loop.']) {
       expect(open, forbidden).not.toContain(forbidden);
     }
   });
 
-  it('收起：回看条消失，打开时拉回全城的镜头回到原来看着的片区，收起之前玩家自己换过镜头就不动', () => {
+  it('关闭：回放条消失，打开时拉回全城的镜头回到原来看着的片区，关闭之前玩家自己换过镜头就不动', () => {
     const close = body('actions.closeRoutes = ', 'actions.openDayEnd = ');
     expect(close).toContain('routeStrip.value = null');
     expect(close).toContain('mapView.focusedDistrict() === null');
     expect(close).toContain('mapView.focusDistrict(before)');
   });
 
-  it('重放：从头再画一遍，减少动态效果的设置每次重新读', () => {
+  it('重播：从头再画一遍，减少动态效果的设置每次重新读', () => {
     const again = body('actions.replayRoutes = ', 'actions.closeRoutes = ');
     expect(again).toContain('replay.startMs = null');
     expect(again).toContain('prefersReducedMotion()');
   });
 
-  it('每一帧按墙上的时间算回看画到哪里交给地图画，游戏暂停时也在走', () => {
+  it('每一帧按墙上的时间算回放画到哪里交给地图画，游戏暂停时也在走', () => {
     expect(game).toContain('function renderFrame(nowMs: number = performance.now()): void');
     expect(game).toContain('renderFrame(nowMs);');
     const frame = body('function renderFrame(', 'function onFrame(');
@@ -275,7 +275,7 @@ describe('game.ts：打开、重放、收起', () => {
     expect(frame).toMatch(/routes,\n\s*\}\);/);
   });
 
-  it('Esc 和右键收起回看，排在小结和日结之后、推演单之前', () => {
+  it('Esc 和右键关闭回放，排在小结和日结之后、推演单之前', () => {
     const cancel = body('function cancelOne(): void {', "canvas.addEventListener('contextmenu'");
     const at = (text: string): number => cancel.indexOf(text);
     expect(cancel).toContain('routeStrip.peek() !== null');
@@ -291,7 +291,7 @@ describe('game.ts：打开、重放、收起', () => {
     expect(helper).toContain('return false');
   });
 
-  it('回看条贴在日程纸条下面：和日程纸条放在上方正中的同一列里，按纸条实际的高度往下排，样式里没有写死纸条高度的上边距', () => {
+  it('回放条贴在日程纸条下面：和日程纸条放在上方正中的同一列里，按纸条实际的高度往下排，样式里没有写死纸条高度的上边距', () => {
     const css = readFileSync(join(UI, 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const column = /\.tc\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(column).toMatch(/display:\s*flex;/);
@@ -299,7 +299,7 @@ describe('game.ts：打开、重放、收起', () => {
     expect(column).toMatch(/align-items:\s*center;/);
     expect(css).not.toContain('route-corner');
     expect(css).not.toMatch(/padding-top:\s*108px/);
-    // 日程纸条的 children 是回看条，只在经营模式里放；回看条没有自己的定位外层，Hud 里只有这一处
+    // 日程纸条的 children 是回放条，只在经营模式里放；回放条没有自己的定位外层，Hud 里只有这一处
     const components = code('components.tsx');
     expect(components).toContain('<Schedule d={d}>{career ? <RouteReplayStrip /> : null}</Schedule>');
     expect(components.match(/<RouteReplayStrip \/>/g)).toHaveLength(1);

@@ -1,10 +1,10 @@
-// 站长手册：十二项可选目标的判定，和达成项数换来的屋顶装饰。
+// 成就：十二项可选目标的判定，和达成项数换来的屋顶装饰。
 // 每场高峰的小结生成之后判定三项（午高峰准时率、晚高峰准时率、一场高峰没有超时和取消），
 // 每次日结的记录生成之后判定其余九项。只读核心已有的高峰记录、日结记录和经营状态，结果写进 campaign.handbook：
 // 每项目标第一次达成的游戏日，和至今最好的一次。
-// 手册不进状态哈希，核心里没有任何模拟代码读它，判定不改变订单、无人机和资金，所以经营模式的逐步结果和没有手册时完全相同。
-// 读到旧存档时手册是空的，从下一场高峰和下一次日结起记录，第 8、10、12 项看的是当时的局面，读档后的第一次日结就判定。
-// 只有原城的经营档有手册，水乡的片区和业务不同，不判定。门槛在内容表 handbook_v1.ts。
+// 成就不进状态哈希，核心里没有任何模拟代码读它，判定不改变订单、无人机和资金，所以经营模式的逐步结果和没有成就时完全相同。
+// 读到旧存档时成就是空的，从下一场高峰和下一次日结起记录，第 8、10、12 项看的是当时的局面，读档后的第一次日结就判定。
+// 只有原城的经营档有成就，水乡的片区和业务不同，不判定。门槛在内容表 handbook_v1.ts。
 import { HANDBOOK_DECORATION_IDS, HANDBOOK_GOAL_IDS, HANDBOOK_V1 } from '../../content/handbook_v1.ts';
 import type { HandbookDecoration, HandbookGoalId } from '../../content/handbook_v1.ts';
 import { GROUP_MEAL_LINE } from '../../content/business_v1.ts';
@@ -17,7 +17,7 @@ import { MAX_ORDER_LIFE, pct } from './rating.ts';
 /** 团餐的结果在日结时可能还没出齐（订单跨过了零点），出齐之后补写在那一天的行里，所以每次日结连同前面两天一起看。 */
 const GROUP_MEAL_LOOKBACK = 3;
 
-/** 这个状态有没有手册：只有原城的经营档有。 */
+/** 这个状态有没有成就：只有原城的经营档有。 */
 export function handbookAvailable(state: SimState): boolean {
   return state.campaign !== null && (state.config.city ?? 'original') === 'original';
 }
@@ -120,7 +120,7 @@ function signedBusiness(campaign: CampaignState): { signed: number; atTier: numb
   return { signed: lines.length, atTier: lines.filter((line) => line.tier >= rule.tier).length };
 }
 
-/** 原城一共有几个片区，手册的第 12 项要它们都到五星。 */
+/** 原城一共有几个片区，成就的第 12 项要它们都到五星。 */
 export function handbookDistrictTotal(state: SimState): number {
   return mapForCity(state.config.city).districts.length;
 }
@@ -212,7 +212,7 @@ export function isHandbookDecoration(decoration: Decoration): decoration is Hand
 
 /**
  * 达成的项数换来的装饰：每满 goalsPerDecoration 项一种，按内容表里的次序，最多三种。
- * 没有手册的城市（水乡、山城）和沙盒没有这些装饰，存档里即使有手册的记录也不算。
+ * 没有成就的城市（水乡、山城）和沙盒没有这些装饰，存档里即使有成就的记录也不算。
  */
 export function handbookDecorationsUnlocked(state: SimState): HandbookDecoration[] {
   if (!handbookAvailable(state)) return [];

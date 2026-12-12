@@ -1,6 +1,6 @@
-import { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK, LARGE_ORDER_LINE, LATE_NIGHT_LINE, ORIGINAL_BUSINESS_LINES } from '../../content/business_v1.ts';
+import { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK, LARGE_ORDER_LINE, LATE_NIGHT_LINE, ORIGINAL_BUSINESS_LINES } from '../../content/business_v1.ts';
 import { MOUNTAIN_EXPRESS_HOSPITAL_SHARE, MOUNTAIN_EXPRESS_HOSPITAL_SHOPS } from '../../content/mountain_rules_v1.ts';
-import { orderPromiseSteps } from '../business-conditions.ts';
+import { eventSchedule, orderPromiseSteps } from '../business-conditions.ts';
 import { mapForCity } from '../cities.ts';
 import { DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PREP_MAX_SECONDS, PREP_MIN_SECONDS, STEPS_PER_SECOND } from '../constants.ts';
 import { fleetFlightSpeed } from '../equipment.ts';
@@ -119,7 +119,7 @@ export function businessSchedule(state: SimState, line: number): BusinessSchedul
   }
   const tier = rule.tiers[info.tier - 1];
   if (info.phase !== 'active' || (line === GROUP_MEAL_LINE && info.shop === null) || info.startDay === null || info.startDay > day || tier === undefined) return null;
-  const event = state.campaign?.business.expansion?.today;
+  const event = eventSchedule(state)?.today;
   const extra = event?.day === day && event.kind === 'businessSurge' && event.line === line
     ? Math.max(1, Math.round(tier.count * BUSINESS_EXPANSION_V1.surgeExtraShare)) : 0;
   const count = tier.count + extra;
@@ -164,21 +164,30 @@ function applyBusinessChange(state: SimState, info: BusinessLineState, line: num
   info.pending = null;
 }
 
-function nextBusinessEvent(state: SimState, day: number, expansion: BusinessExpansion): BusinessEvent | null {
-  const cycle = day - expansion.sinceDay - 1;
-  if (cycle < 0 || cycle % BUSINESS_EXPANSION_V1.eventInterval !== 0) return null;
+/** 事件的轮换顺序：下雨、店庆、业务突增。 */
+const EVENT_ORDER: readonly BusinessEvent['kind'][] = ['rain', 'festival', 'businessSurge'];
+
+/** 这一天可以被业务突增选中的业务：已签，没有安排暂停或解约，这一天已经开始出单。 */
+function surgeLines(state: SimState, day: number): number[] {
+  return state.campaign?.business.lines.flatMap((line, id) =>
+    line.phase === 'active' && line.pending?.paused !== true && line.pending?.end !== true && line.startDay !== null && line.startDay <= day ? [id] : [],
+  ) ?? [];
+}
+
+/**
+ * 某一天的一件事件。位置和对象只用种子和日期算，不占订单和业务的随机数流。
+ * 要排业务突增但这一天没有可选的业务时，排成店庆。
+ */
+function eventOfKind(state: SimState, day: number, kind: BusinessEvent['kind']): BusinessEvent | null {
   const rng = createRng(state.config.seed ^ Math.imul(day, 112358));
   const peak = nextInt(rng, 2) === 0 ? NOON_WINDOW : EVENING_WINDOW;
-  const kind = Math.floor(cycle / BUSINESS_EXPANSION_V1.eventInterval) % 3;
-  if (kind === 0) {
+  if (kind === 'rain') {
     const duration = BUSINESS_EXPANSION_V1.rainDuration;
     const start = peak.start + nextInt(rng, peak.end - peak.start - duration + 1);
     return { kind: 'rain', day, start, end: start + duration };
   }
-  if (kind === 2) {
-    const lines = state.campaign?.business.lines.flatMap((line, id) =>
-      line.phase === 'active' && line.pending?.paused !== true && line.pending?.end !== true && line.startDay !== null && line.startDay <= day ? [id] : [],
-    ) ?? [];
+  if (kind === 'businessSurge') {
+    const lines = surgeLines(state, day);
     const line = lines[nextInt(rng, Math.max(1, lines.length))];
     const rule = line === undefined ? undefined : BUSINESS_LINES[line];
     if (line !== undefined && rule !== undefined) {
@@ -190,12 +199,65 @@ function nextBusinessEvent(state: SimState, day: number, expansion: BusinessExpa
   return shop === undefined ? null : { kind: 'festival', day, start: peak.start, end: peak.end, shop };
 }
 
+/** 结局之后的事件：从结局后的第二天起，每 eventInterval 天一次，按轮换顺序排。 */
+function nextBusinessEvent(state: SimState, day: number, expansion: BusinessExpansion): BusinessEvent | null {
+  const cycle = day - expansion.sinceDay - 1;
+  if (cycle < 0 || cycle % BUSINESS_EXPANSION_V1.eventInterval !== 0) return null;
+  return eventOfKind(state, day, EVENT_ORDER[Math.floor(cycle / BUSINESS_EXPANSION_V1.eventInterval) % EVENT_ORDER.length] as BusinessEvent['kind']);
+}
+
+/** 结局之前的事件日：第二个片区开通的那天（opened）之后 firstAfterDays 天起，每 interval 天一次。 */
+export function isEarlyEventDay(opened: number, day: number): boolean {
+  const cycle = day - opened - BUSINESS_EVENTS_V1.firstAfterDays;
+  return cycle >= 0 && cycle % BUSINESS_EVENTS_V1.interval === 0;
+}
+
+/** 轮换里排在上一次事件（last）后面的一种。没有已签的业务时跳过业务突增。 */
+function nextEarlyKind(last: BusinessEvent['kind'] | undefined, surge: boolean): BusinessEvent['kind'] {
+  const first = last === undefined ? 0 : EVENT_ORDER.indexOf(last) + 1;
+  for (let i = 0; i < EVENT_ORDER.length; i++) {
+    const kind = EVENT_ORDER[(first + i) % EVENT_ORDER.length] as BusinessEvent['kind'];
+    if (kind !== 'businessSurge' || surge) return kind;
+  }
+  return 'rain';
+}
+
+/**
+ * 结局之前的事件日程，每天开始时滚动：昨天预报的事件今天生效，再为明天预报。
+ * 起点取第二个片区开通的日子（business.officeOpenedDay）。没有这条记录的局面不排事件：调试参数直接打开片区的局面，以及团餐上线前的旧档。
+ * 事件日程这一项在第一次要预报时才出现。旧档读入后没有这一项，从读档之后的下一个事件日起排。
+ */
+function earlyEventsDayStart(business: BusinessState, state: SimState, day: number): void {
+  const opened = business.officeOpenedDay;
+  if (opened === null || business.lines.length === 0) return;
+  const tomorrow = day + 1;
+  if (business.events === undefined && !isEarlyEventDay(opened, tomorrow)) return;
+  const events = (business.events ??= { today: null, tomorrow: null });
+  if (events.tomorrow?.day === day) events.today = events.tomorrow;
+  else if (events.today?.day !== day) events.today = null;
+  if (events.tomorrow?.day === tomorrow) return;
+  events.tomorrow = null;
+  if (!isEarlyEventDay(opened, tomorrow)) return;
+  const event = eventOfKind(state, tomorrow, nextEarlyKind(events.last, surgeLines(state, tomorrow).length > 0));
+  if (event === null) return;
+  events.tomorrow = event;
+  events.last = event.kind;
+}
+
 function businessExpansionDayStart(state: SimState, day: number): void {
   const campaign = state.campaign;
-  if (campaign?.ending == null) return;
+  if (campaign === null) return;
   const business = campaign.business;
   if (business.lines.length === 0) return;
-  business.expansion ??= { sinceDay: day, specialistHired: false, today: null, tomorrow: null, offer: null };
+  if (campaign.ending == null) {
+    earlyEventsDayStart(business, state, day);
+    return;
+  }
+  // 结局那一天已经预报的事件接到业务扩展里照常发生。结局之后的第一个事件顺延到它之后第 interval 天，免得连着两天有事件
+  const carried = business.events?.tomorrow?.day === day ? business.events.tomorrow : null;
+  const sinceDay = carried === null ? day : day + BUSINESS_EVENTS_V1.interval - 1;
+  business.expansion ??= { sinceDay, specialistHired: false, today: carried, tomorrow: null, offer: null };
+  delete business.events;
   while (business.lines.length < BUSINESS_LINES.length) business.lines.push(newBusinessLine(day));
   const expansion = business.expansion;
   if (expansion.tomorrow?.day === day) expansion.today = expansion.tomorrow;

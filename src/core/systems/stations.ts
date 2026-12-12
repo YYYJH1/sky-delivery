@@ -248,7 +248,7 @@ export function hasFreeBay(state: SimState, s: Station, units = 1): boolean {
 /**
  * 派单前的电量预测和真正降落用同一条合法的回站路径（Use the same legal return path for battery prediction and for real landing）。
  * 这架飞机自己占着或预约了的位置不算占用：派单时预约了的站，放行起飞前的路径预测里不会因为它自己的预约而显得满。
- * reachable：是否跳过电量飞不到的站，降落时缺省为真。能经中转站补电的飞机先问它想回的站，不管电量够不够直接飞到，所以传 false。
+ * reachable：是否跳过电量飞不到的站，降落时缺省为真。能经充电站充电的飞机先问它想回的站，不管电量够不够直接飞到，所以传 false。
  */
 export function restrictedReturn(
   state: SimState, drone: Pick<Drone, 'home' | 'battery' | 'kind' | 'station' | 'returning' | 'target' | 'reserve'>, from: FlightPoint, step: number, landing = false, reachable = landing,

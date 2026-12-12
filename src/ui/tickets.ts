@@ -4,13 +4,14 @@
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
 import { GOALS_V1 } from '../content/goals_v1.ts';
+import { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
 import { STR, districtName, fmt, peakName, placeName, ruleName, shopsOf, stationNumeral, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import { DAILY_REWARD_V1, DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isOriginalCity, isUnlocked, pct, peakStanding, selectedRewardIndex, starRule } from '../core/index.ts';
 import type { DailyRewardKind, DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
 import { isRuleId } from './board.ts';
-import { businessDayLines } from './business.ts';
+import { businessDayLines, eventStarsProtected } from './business.ts';
 import { wholeMoney } from './money.ts';
 import { routeReplayAvailable } from './route-replay.ts';
 import { peakClockRange } from './schedule.ts';
@@ -105,7 +106,7 @@ export interface CompareBlock {
   /** 开局策略用的两张卡的名称。 */
   readonly cards: string;
   readonly row: string;
-  /** 比开局策略多准时或少准时几单，差不为 0 而小于门槛时句末加「差别不明显」。订单不多于运力、两套策略准时单数相同时写一句说明。 */
+  /** 比开局策略多准时或少准时几单，差不为 0 而小于门槛时句末加「差别不明显」。订单不多于运力、两种策略准时单数相同时写一句说明。 */
   readonly gain: string;
   /** 比开局策略多准时的纪录，只在多准时并且句末没有加「差别不明显」的时候写。 */
   readonly record: RecordNote | null;
@@ -119,6 +120,7 @@ export interface SummaryView {
   readonly title: string;
   readonly period: string;
   readonly rows: readonly TicketRow[];
+  readonly campus?: readonly string[];
   readonly districtHeader: string;
   readonly districts: readonly SummaryDistrictLine[];
   /** 判过的片区全部达标并且没有退单时的标记，其余为 null。 */
@@ -219,7 +221,7 @@ export function compareThreshold(orders: number): number {
 /**
  * 小结里与开局策略的对照。这一场没有对照时为 null。
  * 比开局策略多准时或少准时几单，差的绝对值小于 compareThreshold(来单数) 时句末加「差别不明显」。
- * 两套策略准时的单数相同时，订单不多于运力就写一句说明，否则写相同。
+ * 两种策略准时的单数相同时，订单不多于运力就写一句说明，否则写相同。
  * 多准时的纪录小字只在句末没有加「差别不明显」时写：差别不明显的多准时不算纪录。核心里的纪录（peakStanding）不变，只是这里不显示。
  */
 export function compareBlock(record: PeakRecord, standing: PeakStanding | null, city?: CityId): CompareBlock | null {
@@ -299,6 +301,13 @@ export function summaryTicket(record: PeakRecord, index: number, hasBoard: boole
       row(STR.summary.rows.cancelled, record.cancelled),
       row(STR.summary.rows.revenue, money(record.revenue)),
     ],
+    ...(record.campusReview ? { campus: [
+      fmt(STR.summary.campus.local, { local: record.campusReview.local }),
+      fmt(STR.summary.campus.support, { total: record.campusReview.campus, count: record.campusReview.fromOffice }),
+      fmt(STR.summary.campus.office, { ...record.campusReview.office }),
+      STR.summary.campus.stagger,
+      ...(record.campusReview.local < LANDING_PADS_V1.bayLimit ? [STR.summary.campus.setup] : []),
+    ] } : {}),
     districtHeader: STR.summary.districtHeader,
     districts: summaryDistricts(record.districts, city),
     cleared: record.cleared === true ? STR.metrics.summary.cleared : null,
@@ -504,9 +513,9 @@ export function gainTotalLine(total: number, peaks: number): string | null {
 
 /**
  * 一次日结的小票。income 是今天的进账和之前各天的最好成绩，gain 是累计的对照，不给就不写纪录和累计。
- * 今天判过目标的高峰，写判了几场、其中几场全部达标。
+ * 今天判过目标的高峰，写判了几场、其中几场全部达标。starNote 为真时，明日事件预报的下面另起一行「不计入降星」的说明。
  */
-export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null, city?: CityId, campusUnlocked = false, reward: RewardView | null = null): DayEndView {
+export function dayEndTicket(record: DayRecord, index: number, income: Standing | null = null, gain: { total: number; peaks: number } | null = null, city?: CityId, campusUnlocked = false, reward: RewardView | null = null, starNote = false): DayEndView {
   const metrics: string[] = [];
   if (record.peaksJudged > 0) metrics.push(fmt(STR.metrics.dayEnd.goals, { judged: record.peaksJudged, cleared: record.peaksCleared }));
   const total = gain === null ? null : gainTotalLine(gain.total, gain.peaks);
@@ -526,7 +535,7 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
     ],
     lines: record.districts.flatMap((line) => dayLines(line, city)),
     officeReview: officeReview(record, city, campusUnlocked),
-    business: businessDayLines(record, city),
+    business: businessDayLines(record, city, starNote),
     effects: effectLines(record.effects),
     metrics,
     reward,
@@ -543,5 +552,5 @@ export function latestDayEnd(state: SimState): DayEndView | null {
   if (record === undefined) return null;
   // 奖励卡只放在最近一次日结的小票上：它管的是日结之后的这一天
   const reward = index === days.length - 1 ? rewardView(state) : null;
-  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(campaign?.peaks ?? []), state.config.city, isUnlocked(state, 'showCampus'), reward);
+  return dayEndTicket(record, index, incomeStanding(days, index), gainTotal(campaign?.peaks ?? []), state.config.city, isUnlocked(state, 'showCampus'), reward, eventStarsProtected(state));
 }

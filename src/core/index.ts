@@ -39,7 +39,7 @@ export type {
   SelectRule,
   ZoneRule,
 } from './dispatch/index.ts';
-// ---- 地面配送：路网、地面站和车，以及订单原因 ----
+// ---- 地面配送：路网、车库和车，以及订单原因 ----
 export {
   GROUND_CAPACITY, GROUND_SPEED_RATIO, GROUND_STEP_DIST, ROAD_MODES, VehicleState,
   attachGround, createRoadNetwork, edgeLength, isGroundDispatchMode, legSteps, nodeOfBuilding, nodeOfShop, orderReason, pathLength, predictVehicleRoute,
@@ -50,7 +50,7 @@ export type {
   RoadNetworkSpec, RoadNode, RoadNodeSpec, RoadPath, VehicleForecast,
 } from './ground/index.ts';
 export { attachCampaignGround, groundRulesOf, groundStationAt, groundStationCount, liveGroundStations, vehiclesOf } from './campaign/ground.ts';
-// ---- 中转站：回站电量不够的飞机先到这里补电 ----
+// ---- 充电站：回站电量不够的飞机先到这里充电 ----
 export { attachCampaignTransfer, transferRulesOf } from './campaign/transfer.ts';
 export { backReach, chargeTarget, expectedStation, hasTransfers, liveTransfers, orderNeedsTransfer, returnOption, routeNeedsTransfer, transferNeeded, transferReach, tripNeedsTransfer } from './transfer/plan.ts';
 export type { ReturnOption } from './transfer/plan.ts';
@@ -84,8 +84,8 @@ export { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
 export { isLandingPad, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, regularStationCount, regularStationSlots, stationBayCap } from './campaign/landing-pads.ts';
 export { AIR_PICKUP_PRICE, EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../content/postgame_upgrades_v1.ts';
 export { extensionRoof, nearbyRoof, roofExtensionPrice } from './campaign/roof-extensions.ts';
-export { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE } from '../content/business_v1.ts';
-export { activeBusinessEvent, orderPromiseSteps } from './business-conditions.ts';
+export { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE } from '../content/business_v1.ts';
+export { activeBusinessEvent, eventSchedule, orderPromiseSteps } from './business-conditions.ts';
 export { MAP_V1 } from '../content/map_v1.ts';
 export type { CityId } from '../content/cities_v1.ts';
 export { cityConfigDefaults, groundForCity, isCityId, isOriginalCity, mapForCity, transferForCity } from './cities.ts';
@@ -120,8 +120,8 @@ export { DAILY_REWARD_KINDS, DAILY_REWARD_V1 } from '../content/daily_reward_v1.
 export type { DailyRewardKind } from '../content/daily_reward_v1.ts';
 export { activeRewardKind, rewardAmountFactor, rewardHandlingFactor, rewardSpeedFactor } from './campaign/daily-reward-effects.ts';
 export { canChooseReward, chooseRewardCard, enableDailyRewards, lockDailyReward, mirrorDailyReward, offerDailyReward, retireLoans, rewardAvailable, selectedRewardIndex } from './campaign/daily-reward.ts';
-export { decideStar, districtNote, keepRule, meetsRule, pct, pickNoteKind, resultStep, starRule, tallyResults, windowOfDay } from './campaign/rating.ts';
-export type { DistrictNote, NoteKind, ResultCounts, StarDecision } from './campaign/rating.ts';
+export { decideStar, districtNote, keepRule, meetsRule, pct, pickNoteKind, protectedRanges, resultStep, starRule, tallyResults, windowOfDay } from './campaign/rating.ts';
+export type { DistrictNote, NoteKind, ResultCounts, StarDecision, StepRange } from './campaign/rating.ts';
 export { UNLOCK_KEYS, businessStarted, districtShown, isUnlocked, lockedUnlocks, refreshUnlocks, ruleLock, ruleOffered, ruleOpen, showKeyOf, unlock } from './campaign/unlocks.ts';
 export type { RuleLock } from './campaign/unlocks.ts';
 export { autoPoolAfterDoubleBox, ruleSetAt, ruleSetInForce, splitRuleSets, switchRuleSet } from './campaign/rulesets.ts';

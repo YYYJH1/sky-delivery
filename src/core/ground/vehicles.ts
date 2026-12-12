@@ -1,5 +1,5 @@
 // 地面配送车：创建、沿路网移动的状态机、接单和退单、预计送达。
-// 车的一趟和无人机相同：去店，等出餐，取餐，去送达点，送达，然后回地面站，
+// 车的一趟和无人机相同：去店，等出餐，取餐，去送达点，送达，然后回车库，
 // 路线上还有订单时直接去下一个点，不回站。车沿路网走，不受限飞影响。
 import { DROP_STEPS, OrderStatus, PICK_STEPS, StopKind } from '../constants.ts';
 import { orderById } from '../systems/orders.ts';
@@ -14,13 +14,13 @@ import type { GroundDispatchMode, GroundRules, GroundState, GroundVehicle } from
 
 export interface GroundSpec {
   network: RoadNetwork;
-  /** 地面站所在的路网节点，下标就是地面站的编号。 */
+  /** 车库所在的路网节点，下标就是车库的编号。 */
   stations: readonly number[];
-  /** 车：归属的地面站，以及最多装几份（缺省 GROUND_CAPACITY）。 */
+  /** 车：归属的车库，以及最多装几份（缺省 GROUND_CAPACITY）。 */
   vehicles: readonly { station: number; capacity?: number }[];
   /** 派单方式，缺省按预计送达的时刻选。 */
   mode?: GroundDispatchMode;
-  /** 经营模式里玩家建站和买车的规则，缺省没有：地面站和车都由题面给出。 */
+  /** 经营模式里玩家建站和买车的规则，缺省没有：车库和车都由题面给出。 */
   rules?: GroundRules;
 }
 
@@ -48,7 +48,7 @@ function checkedRules(rules: GroundRules, nodeCount: number): GroundRules {
   return { ...rules, stationNodes: [...rules.stationNodes] };
 }
 
-/** 按题面数据建地面配送的状态：车都停在各自的地面站上，空着。 */
+/** 按题面数据建地面配送的状态：车都停在各自的车库上，空着。 */
 export function createGround(spec: GroundSpec): GroundState {
   const { network } = spec;
   const mode = spec.mode ?? 'eta';
@@ -84,7 +84,7 @@ export function createGround(spec: GroundSpec): GroundState {
 /**
  * 给一个状态加上地面配送。路网里标的店和楼必须是这个状态的世界里有的。
  * 加上之后状态里才有 ground 字段。没有加过的状态不带这个字段，哈希和存档里都没有它。
- * 加过但是一辆车也没有时，状态的行为和没有加过相同，哈希也相同（存档里仍然写出路网和地面站）。
+ * 加过但是一辆车也没有时，状态的行为和没有加过相同，哈希也相同（存档里仍然写出路网和车库）。
  */
 export function attachGround(state: SimState, spec: GroundSpec): GroundState {
   if (state.ground !== undefined) throw new Error('the state already has ground delivery');
@@ -190,7 +190,7 @@ function beginPick(v: GroundVehicle, order: Order, t: number): void {
 function onArrive(state: SimState, v: GroundVehicle, t: number): void {
   const stop = v.route[0];
   if (stop === undefined) {
-    v.state = VehicleState.Idle; // 回到地面站
+    v.state = VehicleState.Idle; // 回到车库
     return;
   }
   const order = orderOf(state, stop.order);
@@ -215,7 +215,7 @@ function startLeg(state: SimState, ground: GroundState, v: GroundVehicle, now: n
   if (v.path.length === 0) onArrive(state, v, now);
 }
 
-/** 手上的任务做完：回地面站。回站的路上可以接新单。 */
+/** 手上的任务做完：回车库。回站的路上可以接新单。 */
 function finishMission(state: SimState, ground: GroundState, v: GroundVehicle, now: number): void {
   const home = (ground.stations[v.home] as { node: number }).node;
   const plan = planPath(ground.network, v, home);
@@ -336,7 +336,7 @@ export interface VehicleForecast {
   readonly deliveries: ReadonlyMap<number, number>;
   /** 路线上最后一次送达的步，路线是空的时为现在。 */
   readonly finish: number;
-  /** 回到地面站的步。 */
+  /** 回到车库的步。 */
   readonly back: number;
 }
 

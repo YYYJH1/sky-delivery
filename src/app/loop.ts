@@ -45,8 +45,11 @@ export type ResumeOutcome =
   | { kind: 'away'; hiddenMs: number; awaySeconds: number };
 
 export interface Loop {
-  /** 渲染帧调用一次，nowMs 是这一帧的单调时间戳（毫秒）。 */
-  frame(nowMs: number): FrameResult;
+  /**
+   * 渲染帧调用一次，nowMs 是这一帧的单调时间戳（毫秒）。
+   * maxSteps 给了就替代这一帧的步数上限：窗口在后台、几百毫秒才推进一次的定时器用它，免得每次都因为上限丢步。
+   */
+  frame(nowMs: number, maxSteps?: number): FrameResult;
   /** 窗口变为不可见。wallMs 是此刻的系统时间（毫秒）。重复调用只认第一次。 */
   hide(wallMs: number): void;
   /** 窗口恢复可见。不到 AWAY_AFTER_MS 就算出要补的步数，达到了就报告离开的秒数。 */
@@ -105,7 +108,7 @@ export function createLoop(options: LoopOptions = {}): Loop {
   }
 
   const loop: Loop = {
-    frame(nowMs: number): FrameResult {
+    frame(nowMs: number, stepLimit?: number): FrameResult {
       let dt = 0;
       if (Number.isFinite(nowMs)) {
         if (lastNow !== null) dt = Math.max(0, nowMs - lastNow);
@@ -116,7 +119,7 @@ export function createLoop(options: LoopOptions = {}): Loop {
       acc += dt * speed;
       const due = Math.floor(acc / STEP_MS);
       acc = Math.max(0, acc - due * STEP_MS);
-      const normal = Math.min(due, maxSteps);
+      const normal = Math.min(due, stepLimit ?? maxSteps);
       const catchUp = Math.min(debt, catchUpPerFrame);
       debt -= catchUp;
       return { steps: normal + catchUp, catchUpSteps: catchUp, alpha: alpha(), owedSteps: debt };

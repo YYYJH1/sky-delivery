@@ -24,7 +24,7 @@ function slotName(slot: ManualSaveSlot): string {
 
 function slotTitle(slot: SavePanelSlot): string {
   if (slot.details !== null) return slot.details.name || slotName(slot.slot);
-  return slot.damaged === true ? COPY.damaged : COPY.empty;
+  return slot.newer === true ? COPY.newer : slot.damaged === true ? COPY.damaged : COPY.empty;
 }
 
 function careerName(slot: CareerSlot, name = ''): string {
@@ -136,9 +136,10 @@ function AutoSave({ view, rename }: { view: SavePanelView; rename: (career: Care
   const selected = view.careers.find(({ slot }) => slot === view.selectedCareer);
   const auto = view.auto;
   const step = active ? view.liveStep : auto?.step;
+  const newer = selected?.newer === true;
   const savedAt = auto === null ? null : fmt(COPY.savedAt, { time: formatSavedAt(auto.savedAt) });
   const status = view.loading ? COPY.reading : view.status === 'saving' ? COPY.saving : view.status === 'failed' ? COPY.failed
-    : savedAt ?? (active ? COPY.notSaved : COPY.noAuto);
+    : savedAt ?? (active ? COPY.notSaved : newer ? COPY.newer : COPY.noAuto);
   return (
     <div class="save-auto" data-part="save-auto">
       <div>
@@ -153,7 +154,7 @@ function AutoSave({ view, rename }: { view: SavePanelView; rename: (career: Care
         {auto?.recovered === true ? <p class="save-info">{COPY.recovered}</p> : null}
       </div>
       <div class="save-actions">
-        {selected?.occupied === true ? <button type="button" class="save-button save-quiet" data-part="save-career-rename"
+        {selected?.occupied === true && !newer ? <button type="button" class="save-button save-quiet" data-part="save-career-rename"
           disabled={view.busy || view.loading} onClick={() => rename(selected)}>{COPY.career.rename}</button> : null}
         {active ? (
           <button type="button" class="save-button save-primary" data-part="save-now" disabled={view.busy || view.loading || view.status === 'saving'}
@@ -167,10 +168,12 @@ function AutoSave({ view, rename }: { view: SavePanelView; rename: (career: Care
   );
 }
 
-function SlotRow({ slot, active, disabled, expanded, toggleMore, begin }: {
+function SlotRow({ slot, active, disabled, loadable, expanded, toggleMore, begin }: {
   slot: SavePanelSlot;
   active: boolean;
   disabled: boolean;
+  /** 读档会写这一档的主存档。主存档由更新的版本写成时不能读档。 */
+  loadable: boolean;
   expanded: boolean;
   toggleMore: () => void;
   begin: (draft: Draft) => void;
@@ -193,10 +196,10 @@ function SlotRow({ slot, active, disabled, expanded, toggleMore, begin }: {
         <div class="save-actions">
           {details !== null ? <>
             <button type="button" class="save-button" data-part={`save-slot-load-${number}`} onClick={() => begin({ type: 'restore', slot })}
-              disabled={disabled}>{COPY.restore}</button>
+              disabled={disabled || !loadable}>{COPY.restore}</button>
             <button type="button" class="save-button save-quiet" data-part={`save-slot-more-${number}`} aria-expanded={expanded}
               aria-label={fmt(COPY.slotMore, { slot: label })} onClick={toggleMore} disabled={disabled}>{COPY.more}</button>
-          </> : active ? (
+          </> : active && slot.newer !== true ? (
             <button type="button" class="save-button" data-part={`save-slot-write-${number}`} onClick={() => begin({ type: 'write', slot })}
               disabled={disabled}>{slot.damaged === true ? COPY.overwrite : COPY.write}</button>
           ) : null}
@@ -233,7 +236,7 @@ function ImportForm({ view, cancel, target, setTarget, selectSlot }: {
     if (preview === null) area.current?.focus();
     else targetSelect.current?.focus();
   }, [preview === null]);
-  const destination = preview?.slots.find((slot) => slot.slot === (target ?? preview.defaultSlot));
+  const destination = preview?.slots.find((slot) => slot.slot === (target ?? preview.defaultSlot) && slot.newer !== true);
   const text = view.message;
   return (
     <form class="save-form" data-part="save-import-form" onSubmit={(event) => {
@@ -275,7 +278,7 @@ function ImportForm({ view, cancel, target, setTarget, selectSlot }: {
             <select ref={targetSelect} data-part="save-import-target" value={destination?.slot ?? ''} disabled={view.busy}
               onChange={(event) => setTarget(Number(event.currentTarget.value))}>
               <option value="" disabled>{COPY.chooseSlot}</option>
-              {preview.slots.map((slot) => <option key={slot.slot} value={slot.slot}>
+              {preview.slots.map((slot) => <option key={slot.slot} value={slot.slot} disabled={slot.newer === true}>
                 {fmt(COPY.importOption, { slot: slotName(slot.slot), name: slotTitle(slot) })}
               </option>)}
             </select>
@@ -328,10 +331,11 @@ function SaveCities({ view, selectedRef, select }: {
   );
 }
 
+/** empty 选空位开新局。existing 选已有的经营档查看。replace 选要替换的经营档。存档由更新的版本写成的那一档不能选。 */
 function CareerChoices({ view, chosen, mode, select }: {
   view: SavePanelView;
   chosen: CareerSlot | null;
-  mode: 'empty' | 'existing';
+  mode: 'empty' | 'existing' | 'replace';
   select: (slot: CareerSlot) => void;
 }) {
   return (
@@ -340,8 +344,8 @@ function CareerChoices({ view, chosen, mode, select }: {
         const current = view.current === view.selected && view.currentCareer === card.slot;
         const name = careerName(card.slot, card.name);
         const step = current ? view.liveStep : card.step;
-        const details = step !== null ? progress(step) : card.damaged ? COPY.damaged : card.occupied ? COPY.noAuto : COPY.career.empty;
-        const unavailable = mode === 'empty' ? card.occupied : !card.occupied;
+        const details = card.newer === true ? COPY.newer : step !== null ? progress(step) : card.damaged ? COPY.damaged : card.occupied ? COPY.noAuto : COPY.career.empty;
+        const unavailable = mode === 'empty' ? card.occupied : !card.occupied || (mode === 'replace' && card.newer === true);
         return <button key={card.slot} type="button" class="save-button save-career-choice" data-part={`save-career-${card.slot}`}
           disabled={view.loading || view.busy || unavailable} aria-pressed={chosen === card.slot} onClick={() => select(card.slot)}>
           <strong data-part={`save-career-name-${card.slot}`} title={name}>{name}</strong>
@@ -366,7 +370,7 @@ function AffectedSaves({ view, disabled }: { view: SavePanelView; disabled: bool
           {step === undefined ? null : <button type="button" class="save-button save-quiet" data-part="new-game-export-auto"
             disabled={disabled} onClick={() => actions.runSavePanel({ type: 'export' })}>{NEW.exportAuto}</button>}
         </li>
-        {view.slots.filter(({ details, damaged }) => details !== null || damaged === true).map((slot) => (
+        {view.slots.filter(({ details, damaged, newer }) => details !== null || damaged === true || newer === true).map((slot) => (
           <li key={slot.slot}>
             <div><strong>{slotTitle(slot)}</strong>
               <p class="save-info">{slotName(slot.slot)}{slot.details === null ? null : <> · {progress(slot.details.step)}</>}</p>
@@ -388,7 +392,7 @@ function NewGame({ view, cityButton }: { view: SavePanelView; cityButton: Ref<HT
   const picked = view.careers.find(({ slot }) => slot === view.selectedCareer);
   const full = view.careers.length > 0 && view.careers.every(({ occupied }) => occupied);
   const reviewing = review !== null && review.slot === picked?.slot;
-  const replacing = full && managing && picked?.slot === replacement && picked?.occupied === true;
+  const replacing = full && managing && picked?.slot === replacement && picked?.occupied === true && picked.newer !== true;
   const preservesCurrent = !replacing || !activeCareer(view);
   const replacementHeading = useRef<HTMLHeadingElement>(null);
   const replacementPrompt = useRef<HTMLParagraphElement>(null);
@@ -428,7 +432,7 @@ function NewGame({ view, cityButton }: { view: SavePanelView; cityButton: Ref<HT
         {full && managing ? <>
           {reviewing ? null : <>
             <p ref={replacementPrompt} tabIndex={-1}>{NEW.choose}</p>
-            <CareerChoices view={view} chosen={replacement} mode="existing" select={(slot) => {
+            <CareerChoices view={view} chosen={replacement} mode="replace" select={(slot) => {
               setReplacement(slot);
               actions.runSavePanel({ type: 'career', slot });
             }} />
@@ -484,6 +488,7 @@ export function SavePanel({ view }: { view: SavePanelView }) {
   }, [mode]);
   const disabled = view.loading || view.busy;
   const active = activeCareer(view);
+  const loadable = view.careers.find(({ slot }) => slot === view.selectedCareer)?.newer !== true;
   const begin = (next: Draft): void => {
     if (next.type === 'rename' || next.type === 'write') setName(next.slot.details?.name || slotName(next.slot.slot));
     else if (next.type === 'careerRename') setName(careerName(next.career.slot, next.career.name));
@@ -540,7 +545,7 @@ export function SavePanel({ view }: { view: SavePanelView }) {
               <h3 class="save-manual-title">{COPY.manual}</h3>
               {view.loading ? <p class="save-info" role="status">{COPY.reading}</p> : (
                 <ol class="save-slot-list">
-                  {view.slots.map((slot) => <SlotRow key={slot.slot} slot={slot} active={active} disabled={disabled}
+                  {view.slots.map((slot) => <SlotRow key={slot.slot} slot={slot} active={active} disabled={disabled} loadable={loadable}
                     expanded={moreSlot === slot.slot} toggleMore={() => setMoreSlot(moreSlot === slot.slot ? null : slot.slot)} begin={begin} />)}
                 </ol>
               )}
@@ -554,7 +559,7 @@ export function SavePanel({ view }: { view: SavePanelView }) {
                         onClick={() => { actions.runSavePanel({ type: 'cancelImport' }); setImportTarget(null); setImporting(true); }}>{COPY.import}</button>
                       {active || view.auto !== null ? <button type="button" class="save-button" data-part="save-export" disabled={disabled}
                         onClick={() => actions.runSavePanel({ type: 'export' })}>{active ? COPY.exportCurrent : COPY.exportAuto}</button> : null}
-                      {view.undo === null ? null : <button type="button" class="save-button" data-part="save-undo" disabled={disabled}
+                      {view.undo === null ? null : <button type="button" class="save-button" data-part="save-undo" disabled={disabled || !loadable}
                         onClick={() => begin({ type: 'undo', details: view.undo! })}>{COPY.undo}</button>}
                     </div>
                     <p class="save-info" data-part="save-storage-hint">{storageHint(desktopShell.value)}</p>

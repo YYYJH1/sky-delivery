@@ -1,4 +1,4 @@
-// 山城谷地环路上的地面站：左下角的「新建地面站」价签、选址时每个路口上的价签、每座地面站的小卡（买车、退车、退站、派单方式）。
+// 山城谷地环路上的车库：左下角的「新建车库」价签、选址时每个路口上的价签、每座车库的小卡（买车、退车、退站、派单方式）。
 // 价格和能不能买都由核心的 quoteCommand 给出，这里只排版：每一行写什么，不能买时写什么原因。
 // 纯函数，不改状态，不碰 DOM。界面每秒最多算十次，所以保持便宜。
 import type { CityId } from '../content/cities_v1.ts';
@@ -14,11 +14,11 @@ export interface GroundNodeOption {
   readonly node: number;
   readonly x: number;
   readonly y: number;
-  /** 路口上已经有地面站，不能再建。 */
+  /** 路口上已经有车库，不能再建。 */
   readonly taken: boolean;
 }
 
-/** 「新建地面站」：价签的状态，选址时每个路口一个价签，已建几座、最多几座。 */
+/** 「新建车库」：价签的状态，选址时每个路口一个价签，已建几座、最多几座。 */
 export interface GroundBuildView {
   readonly tag: TagState;
   /** 能进入选址：站数没到上限，并且还有空着的路口。 */
@@ -44,9 +44,9 @@ export interface GroundRefund {
   readonly text: string;
 }
 
-/** 一座地面站的小卡。 */
+/** 一座车库的小卡。 */
 export interface GroundStationCard {
-  /** 地面站的编号，状态里 ground.stations 的下标。 */
+  /** 车库的编号，状态里 ground.stations 的下标。 */
   readonly id: number;
   /** 站号，从 1 起，退回的站的编号不回收。 */
   readonly number: number;
@@ -74,8 +74,8 @@ export interface GroundView {
 }
 
 /**
- * 派单方式两个选项的名称，按城市取。山城的限飞区是夜市，取谷地夜市的词表（限飞时车留给夜市内订单），
- * 别的城市取广场地面配送的词表（限飞时车留给广场内订单）。两张词表的写法一样，只有限飞区的名称不同。
+ * 派单方式两个选项的名称，按城市取。山城的限飞区是夜市，取谷地夜市的词表（限飞时只接夜市内订单），
+ * 别的城市取广场地面配送的词表（限飞时只接广场内订单）。两张词表的写法一样，只有限飞区的名称不同。
  */
 export function groundModeLabels(city: CityId | undefined): Readonly<Record<GroundDispatchMode, string>> {
   return city === 'mountain' ? STR.challenge.valleyNight.modes : STR.challenge.plazaGround.modes;
@@ -90,7 +90,7 @@ function nonMoneyReason(state: SimState, command: Command, tag: TagState): strin
 }
 
 /**
- * 这座城市里地面站的全部界面数据。城市没有玩家能建的地面站，或者地面站所在的片区还没开通时没有。
+ * 这座城市里车库的全部界面数据。城市没有玩家能建的车库，或者车库所在的片区还没开通时没有。
  * 不看价签有没有开放：价签开放之前整排价签不出现，由部件按 tagsShown 决定。
  */
 export function groundView(state: SimState): GroundView | null {
@@ -105,7 +105,7 @@ export function groundView(state: SimState): GroundView | null {
     return at === undefined ? [] : [{ node, x: at.x, y: at.y, taken: groundStationAt(ground, node) >= 0 }];
   });
   const free = nodes.filter((option) => !option.taken);
-  // 价签参照第一个空着的路口，没有空路口时参照第一个路口，报「该路口已有地面站」
+  // 价签参照第一个空着的路口，没有空路口时参照第一个路口，报「该路口已有车库」
   const probe: Command = { type: 'buildGroundStation', node: (free[0] ?? nodes[0])?.node ?? 0 };
   const tag = tagFromQuote(quoteCommand(state, probe), money);
   const stations: GroundStationCard[] = [];

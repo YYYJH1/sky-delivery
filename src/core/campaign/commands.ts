@@ -1,5 +1,5 @@
-// 经营模式里玩家的命令：建站、添飞机（普通无人机和货运机）、加停机位、升级起降口、双层货箱、就近降落（买下，以及买下之后的开关）、开通片区、
-// 换策略卡、点击订单插队、便签标记已读、数据员的推演（扣一次推演次数），地面配送（建地面站、买车、换派单方式），建中转站，以及当天原价退回。
+// 经营模式里玩家的命令：建站、添飞机（普通无人机和货运无人机）、加停机位、升级起降口、双层货箱、就近降落（买下，以及买下之后的开关）、开通片区、
+// 换策略卡、点击订单插队、便签标记已读、数据员的推演（扣一次推演次数），地面配送（建车库、买车、换派单方式），建充电站，以及当天原价退回。
 // 起降口升级、双层货箱、就近降落三种购买成功时，另记一条效果跟踪（effects.ts），购买之后的日结里写这项改装的指标现在的数值和不购买时的数值。
 // 不购买时的数来自会话层里的副本（src/app/twins.ts），核心只记跟踪。
 // 命令在两步之间生效。每个命令先检查条件，不满足时不执行，状态一点不变，返回一个英文的原因代码，界面按代码查词表。
@@ -57,20 +57,20 @@ export type Command =
   | { type: 'buildLandingPad'; roof: number }
   | { type: 'extendStation'; station: number; roof: number }
   | { type: 'buyDrone'; station: number }
-  | { type: 'buyCargoDrone'; station: number } // 货运机：占两个停机位，航程长、载量大、速度慢，开放与否见 cargoAvailable
+  | { type: 'buyCargoDrone'; station: number } // 货运无人机：占两个停机位，航程长、载量大、速度慢，开放与否见 cargoAvailable
   | { type: 'buyBay'; station: number }
   | { type: 'upgradeGate'; station: number }
   | { type: 'buyDoubleBox' }
   | { type: 'buyTripleBox' }
   | { type: 'buyAirPickup' } // 结局之后的改装：送完单的无人机在回站路上也能接单
-  | { type: 'setAirPickup'; on: boolean } // 买下空中接单之后，随时免费开启或关闭
+  | { type: 'setAirPickup'; on: boolean } // 买下返程接单之后，随时免费开启或关闭
   | { type: 'buyNearestLanding' }
   | { type: 'setNearestLanding'; on: boolean } // 买下就近降落之后，随时免费开启或关闭
   | { type: 'openDistrict'; district: number }
-  | { type: 'buildGroundStation'; node: number } // 在地面路网的路口建地面站，路口取自城市内容表里的可建路口
-  | { type: 'buyVehicle'; station: number } // 给一座地面站买一辆车，station 是地面站的编号
+  | { type: 'buildGroundStation'; node: number } // 在地面路网的路口建车库，路口取自城市内容表里的可建路口
+  | { type: 'buyVehicle'; station: number } // 给一座车库买一辆车，station 是车库的编号
   | { type: 'setGroundDispatchMode'; mode: GroundDispatchMode } // 车和无人机的派单方式，免费，随时可换
-  | { type: 'buildTransferStation'; spot: number } // 在中转站的候选位置建一座中转站，spot 是候选位置的下标（城市内容表 transfer.spots）
+  | { type: 'buildTransferStation'; spot: number } // 在充电站的候选位置建一座充电站，spot 是候选位置的下标（城市内容表 transfer.spots）
   | { type: 'setRules'; rules: Partial<RuleSet>; peak?: PeakName } // 开通写字楼区之后，peak 指定改午高峰还是晚高峰的一套，不写就改现在生效的那一套
   | { type: 'prioritizeOrder'; order: number }
   | { type: 'readTip'; tip: TipId; step?: number }
@@ -125,7 +125,7 @@ export type CommandFailure =
   | 'fleetFull' // 这座站的飞机数已等于停机位数
   | 'noFreeBay' // 这座站没有空着的停机位（占用的和预约降落的已经占满）
   | 'bayTotalFull' // 全城的飞机占的停机位数加上这架要占的已经超过停机位总数。开过就近降落时，这座站自己有空位也可能碰到
-  | 'cargoUnavailable' // 这座城市还没有开放货运机
+  | 'cargoUnavailable' // 这座城市还没有开放货运无人机
   | 'bayLimit' // 停机位数已到屋顶的上限
   | 'gateMax' // 起降口已是最高级
   | 'alreadyOwned' // 双层货箱或就近降落已经买过，就近降落关着时也算买过
@@ -139,15 +139,15 @@ export type CommandFailure =
   | 'droneBusy' // 飞机不在停机位上，或手上有任务
   | 'baysInUse' // 退回之后停机位数会小于飞机数或占用数，或者停机位总数会小于飞机总数
   | 'stationNotEmpty' // 这座站还有飞机，先把飞机退掉
-  | 'groundNodeTaken' // 这个路口已经有地面站
-  | 'groundStationLimit' // 地面站数已到上限
-  | 'vehicleSlotsFull' // 这座地面站的车位已满
+  | 'groundNodeTaken' // 这个路口已经有车库
+  | 'groundStationLimit' // 车库数已到上限
+  | 'vehicleSlotsFull' // 这座车库的车位已满
   | 'vehicleBusy' // 车不在站里，或手上有任务
-  | 'groundStationHasVehicles' // 这座地面站还有车，先把车退掉
-  | 'transferSpotTaken' // 这个候选位置已经有中转站
-  | 'transferStationLimit' // 中转站数已到上限
-  | 'transferBusy' // 有飞机正在飞往、排队或补电，这座中转站现在退不了
-  | 'transferNeeded' // 有飞机在送远途的路线，送完要靠这座中转站补电，现在退不了
+  | 'groundStationHasVehicles' // 这座车库还有车，先把车退掉
+  | 'transferSpotTaken' // 这个候选位置已经有充电站
+  | 'transferStationLimit' // 充电站数已到上限
+  | 'transferBusy' // 有飞机正在飞往、排队或充电，这座充电站现在退不了
+  | 'transferNeeded' // 有飞机在送远途的路线，送完要靠这座充电站充电，现在退不了
   | 'notEnoughMoney' // 余额不够
   | 'priceTagsLocked' // 价签还没开放：第一次日结之后余额达到内容表里的数才开放
   | 'doubleBoxLocked' // 双层货箱还没开放：它随价签开放，价签没开放时先报 priceTagsLocked，所以只有状态被外部改过之后才会遇到
@@ -367,7 +367,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const price = cargoPrice(fleetOf(state, s.id) + 1, state.config.city);
       if (!cargoAvailable(state)) return fail('cargoUnavailable', 'buy', price);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
-      // 货运机占两个停机位：自己的机队、这座站的占用和预约、全城的停机位总数，三处都要放得下这两个
+      // 货运无人机占两个停机位：自己的机队、这座站的占用和预约、全城的停机位总数，三处都要放得下这两个
       const units = CARGO_V1.bayUnits;
       if (fleetBayUnits(state, s.id) + units > s.bays) return fail('fleetFull', 'buy', price);
       if (s.occupied + inboundTo(state, s.id) + units > s.bays) return fail('noFreeBay', 'buy', price);
@@ -379,7 +379,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
         s.occupied += units;
         campaign.drones.push({ day: today, paid: price });
         spend(campaign, price);
-        // 买第一架货运机时「合单策略」一栏开放，同双层货箱：这一栏自动从「单独配送」换成「顺路合并」，否则货运机的载量用不上。
+        // 买第一架货运无人机时「合单策略」一栏开放，同双层货箱：这一栏自动从「单独配送」换成「顺路合并」，否则货运无人机的载量用不上。
         // 栏已经开放（先买了双层货箱）时不动玩家选好的卡
         if (unlock(state, 'poolColumn')) autoPoolAfterDoubleBox(state);
         return id;
@@ -629,7 +629,10 @@ function evaluate(state: SimState, command: Command): Evaluation {
       return plan('buy', price, () => {
         district.open = true; // 星级不变，开通的这一步只是让片区开始用
         if (k === DISTRICT_OFFICE) campaign.business.officeOpenedDay = today;
-        if (k === DISTRICT_CAMPUS) delete state.procurement.reserveCampus;
+        if (k === DISTRICT_CAMPUS) {
+          if (original) campaign.campusOpenedAt = state.step;
+          delete state.procurement.reserveCampus;
+        }
         spend(campaign, price);
         refreshShops(state);
         return k;
@@ -1156,9 +1159,9 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (station.removed === true) return fail('alreadyRefunded', 'refund');
       const built = station.built;
       if (built === undefined || built.day !== today) return fail('notBoughtToday', 'refund');
-      // 有飞机正飞来、在旁边排队或正在补电时退不了：飞机的路线和回站的预约都指着这座站
+      // 有飞机正飞来、在旁边排队或正在充电时退不了：飞机的路线和回站的预约都指着这座站
       if (transferUsers(state, station.id) > 0) return fail('transferBusy', 'refund', built.paid);
-      // 还在送远途订单的飞机送完要来这座站补电：退掉以后它送完单找不到补电的地方，电量不够回站
+      // 还在送远途订单的飞机送完要来这座站充电：退掉以后它送完单找不到充电的地方，电量不够回站
       if (transferNeeded(state, station.id)) return fail('transferNeeded', 'refund', built.paid);
       return plan('refund', built.paid, () => {
         station.removed = true;

@@ -8,7 +8,7 @@ import { createState, districtShown, hashState, isCityId, mapForCity, refreshSho
 import type { SimState } from '../src/core/index.ts';
 import { groundDropMarks, groundRoads } from '../src/render/ground.ts';
 import { LABEL_METRICS } from '../src/render/city.ts';
-import { generateMapCity } from '../src/render/map-spec.ts';
+import { MOUNTAIN_LABEL_CHARS, generateMapCity } from '../src/render/map-spec.ts';
 import { districtModes, roofsByIndex } from '../src/render/scene.ts';
 import { transferSize } from '../src/render/transfer.ts';
 import {
@@ -268,14 +268,16 @@ describe('山城的开放条件', () => {
 });
 
 describe('山城的名称', () => {
-  it('片区名：西坡餐街、谷地广场、东坡住宅、山顶景区，原城和水乡的名字不变', () => {
+  it('片区名：西坡餐街、谷地广场、东坡小区、山顶景区，原城和水乡的名字不变', () => {
     expect([0, 1, 2, 3].map((k) => districtName(k as 0 | 1 | 2 | 3, 'mountain'))).toEqual([...MOUNTAIN_DISTRICTS]);
     expect(districtName(1, 'waterTown')).toBe(STR.city.waterMarket);
     expect(districtName(1)).toBe('写字楼区');
     expect(districtName(3)).toBe(DISTRICTS[3]);
     expect(() => districtName(4, 'mountain')).toThrow(RangeError);
     expect(STR.city.mountain).toBe('山城');
-    expect(MOUNTAIN_DISTRICTS.map((name) => MOUNTAIN_MAP.districts.length === 4 && name.length)).toEqual([4, 4, 4, 4]);
+    // 片区名按字数留排版宽度，名称改字数时 map-spec.ts 的 MOUNTAIN_LABEL_CHARS 要同步
+    expect(MOUNTAIN_DISTRICTS.map((name) => MOUNTAIN_MAP.districts.length === 4 && [...name].length)).toEqual([4, 4, 4, 4]);
+    expect(MOUNTAIN_DISTRICTS.map((name) => [...name].length)).toEqual([...MOUNTAIN_LABEL_CHARS]);
   });
 
   it('店名表：山城一份，33 家，名字互不相同也不与原城重名，片区和菜品类别与地图表一致', () => {
@@ -305,7 +307,7 @@ describe('山城的名称', () => {
     const names = buildingNames(MOUNTAIN_MAP.buildings);
     const hospital = MOUNTAIN_MAP.buildings.findIndex((b) => b.kind === 'hospital');
     expect(names[hospital]).toBe('医院');
-    expect(placeOfBuilding(hospital, 'mountain')).toBe('东坡住宅 医院');
+    expect(placeOfBuilding(hospital, 'mountain')).toBe('东坡小区 医院');
     expect(placeOfBuilding(0, 'mountain')).toBe('西坡餐街 1 号院');
     const firstValley = MOUNTAIN_MAP.buildings.findIndex((b) => b.district === VALLEY);
     expect(placeOfBuilding(firstValley, 'mountain')).toBe('谷地广场 A 座');
@@ -348,9 +350,9 @@ describe('山城的界面文字', () => {
   });
 
   it('开通失败的原因写山城的片区名：需要上一个片区三星，片区还没显示，片区还没开通', () => {
-    expect(failureText('needStars', { district: SUMMIT, city: 'mountain' })).toBe('需要东坡住宅达到三星');
+    expect(failureText('needStars', { district: SUMMIT, city: 'mountain' })).toBe('需要东坡小区达到三星');
     expect(failureText('needStars', { district: VALLEY, city: 'mountain' })).toBe('需要西坡餐街达到三星');
-    expect(failureText('districtHidden', { district: SUMMIT, city: 'mountain' })).toBe('东坡住宅达到三星后显示');
+    expect(failureText('districtHidden', { district: SUMMIT, city: 'mountain' })).toBe('东坡小区达到三星后显示');
     expect(failureText('districtHidden', { district: EAST, city: 'mountain' })).toBe('谷地广场达到四星后显示');
     expect(failureText('districtClosed', { district: SUMMIT, city: 'mountain' })).toContain('山顶景区');
     const state = createState({ mode: 'campaign', seed: 2, city: 'mountain' });
@@ -358,7 +360,7 @@ describe('山城的界面文字', () => {
     expect(failureContext(createState({ mode: 'campaign', seed: 2 }), { type: 'openDistrict', district: 2 }, 'needStars')).toEqual({ district: 2 });
   });
 
-  it('谷地还没开通就建地面站：原因写谷地广场，原城的同一条命令仍写原城的片区名', () => {
+  it('谷地还没开通就建车库：原因写谷地广场，原城的同一条命令仍写原城的片区名', () => {
     const command = { type: 'buildGroundStation', node: 0 } as const;
     const context = failureContext(createState({ mode: 'campaign', seed: 2, city: 'mountain' }), command, 'districtClosed');
     expect(context).toEqual({ district: VALLEY, city: 'mountain' });
@@ -436,12 +438,14 @@ describe('山城的画面', () => {
     expect(layout.districts).toHaveLength(4);
   });
 
-  it('中转站的四个候选位置：平台（四周留 6）不压片区名，也不压街区里的楼', () => {
+  it('充电站的四个候选位置：平台（四周留 6）不压片区名，也不压街区里的楼', () => {
     const city = generateMapCity(MOUNTAIN_MAP, layout.region);
     const { w, h } = transferSize(MOUNTAIN_TRANSFER.slots);
-    const chars = 4;
-    const labelWidth = chars * LABEL_METRICS.font + (chars - 1) * LABEL_METRICS.spacing + 12;
-    const labels = city.labels.map((label) => ({ district: label.district, x: label.x - labelWidth / 2, y: label.y - 18, w: labelWidth, h: 36 }));
+    const labels = city.labels.map((label) => {
+      const chars = MOUNTAIN_LABEL_CHARS[label.district] ?? 4;
+      const labelWidth = chars * LABEL_METRICS.font + (chars - 1) * LABEL_METRICS.spacing + 12;
+      return { district: label.district, x: label.x - labelWidth / 2, y: label.y - 18, w: labelWidth, h: 36 };
+    });
     const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean =>
       a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     expect(MOUNTAIN_TRANSFER_SPOTS).toHaveLength(4);

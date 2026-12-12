@@ -30,7 +30,7 @@ import type { RngState } from '../../src/core/index.ts';
 import type { RoadNetworkSpec } from '../../src/core/ground/network.ts';
 import type { BuildingKind, MapBuildingV1, MapDistrictV1, MapPointV1, MapRoofV1, MapShopV1, MapV1, RoofSize } from '../../src/content/table_types.ts';
 import { LABEL_METRICS } from '../../src/render/city.ts';
-import { generateMapCity, mapRegion } from '../../src/render/map-spec.ts';
+import { MOUNTAIN_LABEL_CHARS, generateMapCity, mapRegion } from '../../src/render/map-spec.ts';
 import { transferSize } from '../../src/render/transfer.ts';
 
 export const MIN_GAP = 60;
@@ -578,16 +578,18 @@ const SPOT_SEARCH_REACH = 400;
 const SPOT_MARKET_MARGIN = 25;
 
 /**
- * 画面上要避开的东西：片区名的字框（宽度取 render/city.ts 的字号和字距，山城每个片区名 4 个字）、街区里的楼、树。
+ * 画面上要避开的东西：片区名的字框（宽度取 render/city.ts 的字号和字距，字数取 MOUNTAIN_LABEL_CHARS）、街区里的楼、树。
  * 它们由地图生成，只看店、楼、屋顶和片区，不看候选位置。
  */
 function pictureObstacles(map: MapV1): { labels: Box[]; buildings: Box[]; trees: Box[] } {
   const rects = map.districts.map((d) => ({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 }));
   const city = generateMapCity(map, mapRegion(rects));
-  const chars = 4;
-  const width = chars * LABEL_METRICS.font + (chars - 1) * LABEL_METRICS.spacing + 12;
   return {
-    labels: city.labels.map((label) => ({ x: label.x - width / 2, y: label.y - 18, w: width, h: 36 })),
+    labels: city.labels.map((label) => {
+      const chars = MOUNTAIN_LABEL_CHARS[label.district] ?? 4;
+      const width = chars * LABEL_METRICS.font + (chars - 1) * LABEL_METRICS.spacing + 12;
+      return { x: label.x - width / 2, y: label.y - 18, w: width, h: 36 };
+    }),
     buildings: city.buildings.map((building) => building.rect),
     trees: city.trees.map((tree) => ({ x: tree.x - tree.r, y: tree.y - tree.r, w: 2 * tree.r, h: 2 * tree.r })),
   };
@@ -777,7 +779,7 @@ export function renderMountainTable(layout: MountainLayout): string {
     return `{ ${parts.join(', ')} }`;
   };
   const rules = MOUNTAIN_GROUND_RULES;
-  lines.push('// 山城地图：两侧台地夹一条谷地。西坡餐街（片区 0）店多楼少，谷地广场（片区 1）店和楼都有，东坡住宅（片区 2）楼多店少，其中一栋是医院，');
+  lines.push('// 山城地图：两侧台地夹一条谷地。西坡餐街（片区 0）店多楼少，谷地广场（片区 1）店和楼都有，东坡小区（片区 2）楼多店少，其中一栋是医院，');
   lines.push('// 山顶景区（片区 3）有店、民宿和两块候选屋顶。店在每个片区内按热度从高到低排，nameIndex 与下标相同，店名在词表里按山城自己的一份取。');
   lines.push('// 本文件由 tools/content/make_mountain_v1.ts 生成，不要手改，要改就改脚本再重新生成。生成的做法写在 tools/content/mountain-layout.ts 的开头。');
   lines.push("import type { RoadNetworkSpec } from '../core/ground/network.ts';");

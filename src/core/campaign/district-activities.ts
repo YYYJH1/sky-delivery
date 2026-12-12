@@ -1,3 +1,4 @@
+import { deliveryCount, peakOrdinary } from './delivery-review.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
 import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER_SECOND } from '../constants.ts';
@@ -5,7 +6,7 @@ import { createRng, nextInt, nextRange } from '../rng.ts';
 import { addOrder, orderById } from '../systems/orders.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { DistrictActivity, DistrictActivityBatch, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityRecord, Order, PeakRecord, SimState } from '../types.ts';
-import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
+import { DISTRICT_SOUTH_MARKET, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
 import { shopDishKind } from './city-rules.ts';
 import { resultStep } from './rating.ts';
 
@@ -175,7 +176,12 @@ export function districtActivityRecords(state: SimState): readonly DistrictActiv
  */
 export function recordDistrictActivityPeaks(state: SimState, day: number, evening: PeakRecord | null): void {
   for (const record of state.campaign?.districtActivityLog ?? []) {
-    if (record.day === day) record.peakPct = evening?.districts.find((row) => row.district === record.peakDistrict)?.pct ?? null;
+    if (record.day !== day) continue;
+    record.peakPct = evening?.districts.find((row) => row.district === record.peakDistrict)?.pct ?? null;
+    if (evening && record.district === DISTRICT_EAST_STATION) {
+      const south = deliveryCount(peakOrdinary(state, day, 'evening', DISTRICT_SOUTH_MARKET));
+      if (south.total) record.southEvening = south;
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-// 换一套订单：编号 0 逐张不变，别的编号由关卡的种子和编号派生出稳定的订单，固定的部分不变，每个统计时段里的订单数不变，
+// 更换订单组：编号 0 逐张不变，别的编号由关卡的种子和编号派生出稳定的订单，固定的部分不变，每个统计时段里的订单数不变，
 // 可用编号的表和两条跳过规则（太容易的跳过，太难的跳过）。
 import { describe, expect, it } from 'vitest';
 import {
@@ -324,7 +324,7 @@ describe('可用编号的表', () => {
     }
   });
 
-  it('换一套订单取表里的下一个编号，到头回到第一个，当前编号不在表里取第一个', () => {
+  it('更换订单组取表里的下一个编号，到头回到第一个，当前编号不在表里取第一个', () => {
     const table = CHALLENGE_ORDER_NUMBERS['double-peak']!;
     expect(nextOrderNumber('double-peak', 0)).toBe(table[0]);
     expect(nextOrderNumber('double-peak', 1)).toBe(table[0]);

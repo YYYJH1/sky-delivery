@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DAY_STEPS, NOON_WINDOW, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK,
+  AFTERNOON_TEA_LINE, DAY_STEPS, NOON_WINDOW, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK,
   activeWeekSupport, addOrder, advance, buildRound, dispatchRound, hashState,
   operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay,
   operatingWeekSupportEditDay, operatingWeekSupportPlan, peakWindow, refreshShops, settleDay,
 } from '../src/core/index.ts';
+import { fiveDistrictCity } from './staff-helpers.ts';
+import { settleOperatingWeekDay } from '../src/core/campaign/operating-week.ts';
 import { parseSave, serializeSave } from '../src/save/index.ts';
 import { campaignOf, expectRejected, must, outcomeOrder, quietState, roofWhere, withMoney } from './campaign-helpers.ts';
 
@@ -19,6 +21,33 @@ function completedCity() {
 }
 
 describe('经营周', () => {
+  it('留存支援站片区、赶集、下午茶和南岸普通单的独立分母。活动不计入周目标', () => {
+    const s = fiveDistrictCity();
+    must(s, { type: 'startOperatingWeek' });
+    const week = s.campaign!.operatingWeek!;
+    const day = week.startDay + 1;
+    must(s, { type: 'bookSouthMarketFair', day, slot: 'early' });
+    settleOperatingWeekDay(s, day - 1, []);
+    s.step = day * DAY_STEPS;
+    const focus = operatingWeekFocus(s, day)!;
+    must(s, { type: 'setWeekSupport', ...focus, station: 0, count: 1 });
+    const { start } = peakWindow(day, 'evening');
+    const add = (d: number, t: number, delay = 40) => outcomeOrder(s, { district: d, tOrder: t, delivered: t + delay });
+    add(3, s.step + 1550).southMarketFair = true;
+    add(3, s.step + 1650).line = AFTERNOON_TEA_LINE;
+    add(0, start);
+    add(0, start, 500);
+    add(3, start);
+    add(3, start).districtActivity = 4;
+    add(1, start).weekSupport = true;
+    settleOperatingWeekDay(s, day, []);
+    expect(week.days[1]).toMatchObject({
+      total: 1, otherTotal: 3, supportTotal: 1,
+      donor: { district: 0, ordinary: { onTime: 1, total: 2 } },
+      fair: { slot: 'early', market: { onTime: 1, total: 1 }, tea: { onTime: 1, total: 1 }, south: { onTime: 1, total: 1 } },
+    });
+  });
+
   it('仅在原城结局后自愿参加，11:10 前从当天开始，之后从明天开始', () => {
     expectRejected(quietState(), { type: 'startOperatingWeek' }, 'operatingWeekUnavailable');
     const water = quietState({ city: 'waterTown' });

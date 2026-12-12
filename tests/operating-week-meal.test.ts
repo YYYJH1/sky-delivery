@@ -41,6 +41,7 @@ describe('经营周团餐分批', () => {
   it('两批发单保留同一份合同与订单内容，读档后继续发第二批并归入同一场午高峰', () => {
     const concentrated = signedMeal(3);
     let split = structuredClone(concentrated);
+    split.step += firstTick; // 签约日的午餐已开始，经营周从合同生效当日开始。
     must(split, { type: 'startOperatingWeek' });
     must(split, { type: 'setWeekMealPlan', mode: 'split' });
     for (const state of [concentrated, split]) {
@@ -83,6 +84,13 @@ describe('经营周团餐分批', () => {
     expect(settleDay(split, firstWeekDay).business).toEqual([
       { line: GROUP_MEAL_LINE, tier: 3, total: 16, onTime: 16, event: null, eventTier: null },
     ]);
+    const expected = [{ onTime: 8, total: 8 }, { onTime: 8, total: 8 }];
+    expect(split.campaign!.operatingWeek!.days[0]!.mealBatches).toEqual(expected);
+    const packed = serializeSave(split, 0);
+    if (!packed.ok) throw new Error(packed.reason.message);
+    const reopened = parseSave(packed.text);
+    if (!reopened.ok) throw new Error(reopened.reason.message);
+    expect(reopened.state.campaign!.operatingWeek!.days[0]!.mealBatches).toEqual(expected);
   });
 
   it('团餐临时加量为奇数时，第一批多装一份，总份数与合同日程相符', () => {

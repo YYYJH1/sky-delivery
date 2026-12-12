@@ -12,8 +12,8 @@ export {
   unpackSaveText,
 } from './code.ts';
 export type { CodeOptions, DecodeTextResult, EncodeResult } from './code.ts';
-export { CAREER_SLOTS, CareerError, careerSlotOptions, lastCareerSlot, readCareerCatalog, readCareerProgress, rememberCareer, renameCareer, startCareer } from './careers.ts';
-export type { CareerCatalog, CareerProgress, CareerSlot, CareerSummary, StartCareerOptions } from './careers.ts';
+export { CAREER_SLOTS, CareerError, careerSlotOptions, inspectCareer, lastCareerSlot, readCareerCatalog, readCareerEvidence, readCareerProgress, rememberCareer, renameCareer, startCareer } from './careers.ts';
+export type { CareerCatalog, CareerInspection, CareerProgress, CareerSlot, CareerSummary, StartCareerOptions } from './careers.ts';
 export { CHECKPOINT_NAME_LIMIT, CHECKPOINT_SLOTS, CheckpointError, listCheckpoints, readCheckpoint, renameCheckpoint, rollbackCheckpoint, writeCheckpoint } from './checkpoints.ts';
 export type { CheckpointKey, CheckpointRead, CheckpointSlot, CheckpointSummary, ReadyCheckpoint, WriteCheckpointOptions } from './checkpoints.ts';
 export { crc32 } from './bytes.ts';

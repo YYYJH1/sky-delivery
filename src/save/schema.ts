@@ -237,6 +237,7 @@ const BUSINESS: Check = obj({ officeOpenedDay: nullable(natural), lines: arr(BUS
     tomorrow: nullable(BUSINESS_EVENT),
     offer: nullable(LARGE_OFFER),
   }),
+  events: obj({ today: nullable(BUSINESS_EVENT), tomorrow: nullable(BUSINESS_EVENT) }, { last: oneOf(['rain', 'festival', 'businessSurge']) }),
 });
 
 const DAY_RECORD: Check = obj({
@@ -280,6 +281,7 @@ const PEAK_STATION_ROW: Check = obj({
   fleet: nullable(PEAK_FLEET),
 });
 
+const DELIVERY_COUNT = obj(fields({ natural: 'onTime total' }));
 const PEAK_RECORD: Check = obj({
   ...fields({ int: 'day step orders onTime late lateOpen cancelled', num: 'revenue', str: 'peak select', bool: 'changedMidPeak' }),
   districts: arr(
@@ -302,7 +304,10 @@ const PEAK_RECORD: Check = obj({
   roadSeconds: nullable(num),
   handlingSeconds: nullable(num),
   stations: arr(PEAK_STATION_ROW),
-}, { merchantWait: arr(obj(fields({ natural: 'steps orders' }))) });
+}, {
+  merchantWait: arr(obj(fields({ natural: 'steps orders' }))),
+  campusReview: obj({ ...fields({ natural: 'local fromOffice campus' }), office: DELIVERY_COUNT }),
+});
 
 /** 最近一场高峰各片区的目标。 */
 const PEAK_GOALS: Check = obj({
@@ -363,6 +368,10 @@ const WEEK_MEAL_MODE = oneOf(['concentrated', 'split']);
 const WEEK_DAY = obj({
   ...WEEK_FOCUS,
   ...fields({ natural: 'onTime total otherOnTime otherTotal supportOnTime supportTotal mealOnTime mealTotal', bool: 'met' }),
+}, {
+  donor: obj({ district: DISTRICT_ID, ordinary: DELIVERY_COUNT }),
+  mealBatches: arr(DELIVERY_COUNT),
+  fair: obj({ slot: oneOf(['early', 'late']), market: DELIVERY_COUNT, tea: DELIVERY_COUNT, south: DELIVERY_COUNT }),
 });
 const WEEK_SUPPORT = obj({
   ...WEEK_FOCUS, station: natural,
@@ -465,7 +474,7 @@ const ACTIVITY_RECORD_SHAPE: Check = obj({
   batches: arr(ACTIVITY_BATCH),
   peakDistrict: DISTRICT_ID,
   peakPct: nullable(boundedInt(0, 100)),
-});
+}, { southEvening: DELIVERY_COUNT });
 
 /** 活动记录：查类型、范围和有没有抽调。不查各项加起来是不是活动的单数，内容表改了单数之后旧记录照样能读。 */
 const ACTIVITY_RECORD: Check = (value, ctx) => {
@@ -494,8 +503,8 @@ const DAILY_REWARD: Check = (value, ctx) => {
   }
 };
 /**
- * 站长手册：每项目标第一次达成的游戏日和至今最好的一次，键是目标编号。键的名单会随内容增减，所以不写死，
- * 只要求每一项都是非负整数。可以没有，没有就是手册还是空的。
+ * 成就：每项目标第一次达成的游戏日和至今最好的一次，键是目标编号。键的名单会随内容增减，所以不写死，
+ * 只要求每一项都是非负整数。可以没有，没有就是成就还是空的。
  */
 const HANDBOOK: Check = obj({ done: recordOf(natural), best: recordOf(natural) });
 
@@ -530,6 +539,7 @@ const CAMPAIGN: Check = obj({
   progress: SERVICE_PROGRESS,
 }, {
   dispatcher: DISPATCHER,
+  campusOpenedAt: natural,
   operatingWeek: OPERATING_WEEK,
   southMarketFair: FAIR,
   districtActivity: DISTRICT_ACTIVITY,
@@ -641,10 +651,10 @@ const GROUND: Check = (value, ctx) => {
   if (!isGroundDispatchMode(ground.mode)) bad(['mode'], 'unknown ground dispatch mode');
 };
 
-// ---- 中转站（state.transfer）----
-// 没有建过中转站的状态没有这个字段，所以它是可选的顶层字段，不在 SIM_STATE_SHAPE 里。
-// 它和飞机互相指着：飞机的 transfer 指向一座中转站，中转站的排队名单里是在旁边排队的飞机。这些关联放在 STATE_CHECK 里检查，
-// 免得读进来一份坏档之后，飞机去了一座不存在的中转站，或者排队的飞机永远没人放行。
+// ---- 充电站（state.transfer）----
+// 没有建过充电站的状态没有这个字段，所以它是可选的顶层字段，不在 SIM_STATE_SHAPE 里。
+// 它和飞机互相指着：飞机的 transfer 指向一座充电站，充电站的排队名单里是在旁边排队的飞机。这些关联放在 STATE_CHECK 里检查，
+// 免得读进来一份坏档之后，飞机去了一座不存在的充电站，或者排队的飞机永远没人放行。
 
 const TRANSFER_SHAPE: Check = obj({
   stations: arr(obj({ ...fields({ natural: 'id', int: 'slots', num: 'x y' }), queue: arr(natural) }, { spot: natural, built: PURCHASE, removed: bool, visits: obj(fields({ natural: 'day count' })) })),
@@ -657,7 +667,7 @@ const TRANSFER_SHAPE: Check = obj({
 
 const TRANSFER_DRONE_STATES: readonly number[] = [DroneState.Fly, DroneState.TransferQueue, DroneState.Charge];
 
-/** 中转站和飞机的关联。形状已经通过之后才调用。 */
+/** 充电站和飞机的关联。形状已经通过之后才调用。 */
 function checkTransferLinks(state: Record<string, unknown>, ctx: Ctx): void {
   const transfer = state.transfer as TransferState | undefined;
   const drones = state.drones as Drone[];

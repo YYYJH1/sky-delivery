@@ -1,5 +1,5 @@
-// 中转站的画法：一块带充电位的小平台，补电的标记，选址时候选位置上的虚影，选中的圈。
-// 中转站不是站点：平台是平的，没有站号，没有起降圈和风向袋，也没有站点的颜色，只用纸白和蓝黑。充电位是平台上的方格，不停放飞机，飞机补电时才落上去。
+// 充电站的画法：一块带充电位的小平台，充电的标记，选址时候选位置上的虚影，选中的圈。
+// 充电站不是站点：平台是平的，没有站号，没有起降圈和风向袋，也没有站点的颜色，只用纸白和蓝黑。充电位是平台上的方格，不停放飞机，飞机充电时才落上去。
 // 每个函数画在局部坐标的原点附近，原点在平台中心，调用者负责平移和旋转。纹理按需画（textures.ts），运行时只是精灵。
 // 颜色只用传进来的色板，淡色靠降低不透明度得到。
 import type { Theme } from '../look.ts';
@@ -15,7 +15,7 @@ export const PLATFORM_PAD = 6;
 export const SELECT_GAP = 5;
 export const SELECT_PAD = 11;
 
-/** 闪电的轮廓，原点在中心，高约 11。补电的标记和空充电位上淡淡的印记用它。 */
+/** 闪电的轮廓，原点在中心，高约 11。充电的标记和空充电位上淡淡的印记用它。 */
 const BOLT: readonly (readonly [number, number])[] = [
   [1.8, -5.6],
   [-2.8, 0.6],
@@ -54,7 +54,7 @@ export function platformTexture(slots: number): { readonly w: number; readonly h
 }
 
 /**
- * 中转站的小平台：纸白的平板，蓝黑描边，右下方一块 45° 的排线阴影，板上两圈线表示台面，四角各一个小桩。
+ * 充电站的小平台：纸白的平板，蓝黑描边，右下方一块 45° 的排线阴影，板上两圈线表示台面，四角各一个小桩。
  * 台面上是充电位：每个一个纸白的方格，蓝黑的四个角标，格里一个淡淡的闪电。原点在平台中心。
  */
 export function drawTransferPlatform(ctx: Ctx, theme: Theme, slots: number): void {
@@ -106,7 +106,7 @@ export function drawTransferGhost(ctx: Ctx, theme: Theme, slots: number, hovered
   for (const cx of slotOffsets(slots)) slotCorners(ctx, theme, cx, hovered ? 0.9 : 0.55);
 }
 
-/** 补电的标记：一个蓝黑的闪电，外面一圈纸白衬边，压在平台和地图上也看得清。原点在闪电中心。 */
+/** 充电的标记：一个蓝黑的闪电，外面一圈纸白衬边，压在平台和地图上也看得清。原点在闪电中心。 */
 export function drawChargeMark(ctx: Ctx, theme: Theme): void {
   const { pal } = theme;
   const bolt = BOLT.map(([bx, by]) => [bx * 1.15, by * 1.15] as const);
@@ -118,7 +118,7 @@ export function drawChargeMark(ctx: Ctx, theme: Theme): void {
   strokeWith(ctx, pal.ink, 0.8);
 }
 
-/** 选中的中转站：平台外面一圈蓝黑的粗框，框外衬一圈纸白，四角再加折角，和选中站点屋顶的做法一样，只是小一号。原点在平台中心。 */
+/** 选中的充电站：平台外面一圈蓝黑的粗框，框外衬一圈纸白，四角再加折角，和选中站点屋顶的做法一样，只是小一号。原点在平台中心。 */
 export function drawTransferSelection(ctx: Ctx, theme: Theme, slots: number): void {
   const { pal } = theme;
   const { w, h } = transferSize(slots);
@@ -157,5 +157,5 @@ export function selectionTexture(slots: number): { readonly w: number; readonly 
   return { w: Math.ceil(w + 2 * extent), h: Math.ceil(h + 2 * extent), ox: Math.ceil(w / 2 + extent), oy: Math.ceil(h / 2 + extent) };
 }
 
-/** 补电标记的纹理大小。 */
+/** 充电标记的纹理大小。 */
 export const CHARGE_MARK_TEXTURE = { w: 16, h: 18, ox: 8, oy: 9 } as const;

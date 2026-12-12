@@ -18,11 +18,11 @@ export const GROUND_CAPACITY = 2;
  * 到了店，等订单出餐完成（order.prepDone）再取，取餐用 PICK_STEPS 步；到了送达点，送达用 DROP_STEPS 步。
  */
 export const VehicleState = {
-  Idle: 0, // 停在地面站上，可以接单
+  Idle: 0, // 停在车库上，可以接单
   ToShop: 1, // 沿路去店里取餐
   Prep: 2, // 到了店里，等出餐
   Pick: 3, // 取餐动作
   ToDoor: 4, // 沿路去送达点
   Drop: 5, // 送达动作
-  Return: 6, // 手上没有任务，沿路回地面站。回站的路上可以接新单，直接改道去取
+  Return: 6, // 手上没有任务，沿路回车库。回站的路上可以接新单，直接改道去取
 } as const;

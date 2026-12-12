@@ -1,4 +1,4 @@
-// 货运机：第二种机型。速度乘 0.8，航程乘 1.6，一趟最多装 3 份，占 2 个停机位，价格是同一座站下一架普通无人机的 2.5 倍。
+// 货运无人机：第二种机型。速度乘 0.8，航程乘 1.6，一趟最多装 3 份，占 2 个停机位，价格是同一座站下一架普通无人机的 2.5 倍。
 // 买卖命令、停机位按数目算、派单时每架飞机按自己的速度、航程和载量算、混编机队的合单不超过各自的载量、存档。
 import { describe, expect, it } from 'vitest';
 import { createPlay, twinCommand } from '../src/app/index.ts';
@@ -20,7 +20,7 @@ import { customWorld } from './helpers.ts';
 
 // ---- 内容表和开放 ----
 
-describe('货运机：内容表和开放', () => {
+describe('货运无人机：内容表和开放', () => {
   it('内容表的数：速度 0.8，航程 1.6，载量 3，占 2 个停机位，价格 2.5 倍', () => {
     expect(CARGO_V1).toEqual({ speedFactor: 0.8, rangeFactor: 1.6, capacity: 3, bayUnits: 2, priceFactor: 2.5 });
   });
@@ -30,7 +30,7 @@ describe('货运机：内容表和开放', () => {
     expect(cargoPrice(3)).toBe(188);
   });
 
-  it('原城和水乡的经营档里货运机不开放，买货运机报 cargoUnavailable，状态一点不变', () => {
+  it('原城和水乡的经营档里货运无人机不开放，买货运无人机报 cargoUnavailable，状态一点不变', () => {
     for (const city of [undefined, 'original', 'waterTown'] as const) {
       const state = withMoney(quietState(city === undefined ? {} : { city }));
       expect(cargoAvailable(state)).toBe(false);
@@ -58,15 +58,15 @@ describe('货运机：内容表和开放', () => {
 
 // ---- 命令：买、卖、停机位 ----
 
-/** 山城式的经营档：续航系数 0.6，货运机开放，两个开局的普通无人机，两个停机位。加两个停机位让货运机放得下。 */
+/** 山城式的经营档：续航系数 0.6，货运无人机开放，两个开局的普通无人机，两个停机位。加两个停机位让货运无人机放得下。 */
 function cargoCampaign(extraBays = 2): SimState {
   const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6 }));
   for (let i = 0; i < extraBays; i++) must(state, { type: 'buyBay', station: 0 });
   return state;
 }
 
-describe('货运机：买卖和停机位', () => {
-  it('在有两个空停机位的站买一架：价格是下一架普通无人机的 2.5 倍，占 2 个停机位，满电 6720，机型是货运机', () => {
+describe('货运无人机：买卖和停机位', () => {
+  it('在有两个空停机位的站买一架：价格是下一架普通无人机的 2.5 倍，占 2 个停机位，满电 6720，机型是货运无人机', () => {
     const state = cargoCampaign();
     const campaign = campaignOf(state);
     const before = campaign.money;
@@ -89,10 +89,10 @@ describe('货运机：买卖和停机位', () => {
   it('站里放不下就买不了：自己的机队占满报 fleetFull，占用和预约占满报 noFreeBay，余额不够报 notEnoughMoney', () => {
     const state = cargoCampaign();
     must(state, { type: 'buyCargoDrone', station: 0 });
-    // 4 个停机位，机队占了 2 + 2，再放不下一架货运机，也放不下一架普通无人机
+    // 4 个停机位，机队占了 2 + 2，再放不下一架货运无人机，也放不下一架普通无人机
     expectRejected(state, { type: 'buyCargoDrone', station: 0 }, 'fleetFull');
     expectRejected(state, { type: 'buyDrone', station: 0 }, 'fleetFull');
-    // 只剩 1 个空位时，货运机放不下，普通无人机放得下
+    // 只剩 1 个空位时，货运无人机放不下，普通无人机放得下
     const half = cargoCampaign(1);
     expect(half.stations[0]!.bays).toBe(3);
     expectRejected(half, { type: 'buyCargoDrone', station: 0 }, 'fleetFull');
@@ -106,17 +106,17 @@ describe('货运机：买卖和停机位', () => {
     expectRejected(poor, { type: 'buyCargoDrone', station: 0 }, 'notEnoughMoney');
   });
 
-  it('全城的停机位总数按数目算：别的站归属超员占着停机位时，货运机放不下报 bayTotalFull', () => {
+  it('全城的停机位总数按数目算：别的站归属超员占着停机位时，货运无人机放不下报 bayTotalFull', () => {
     const state = cargoCampaign();
     // 站 1 自己有 4 个停机位、没有飞机，但站 0 的两架飞机和一架外来的飞机已经占了全城 6 个停机位里的 4 个，再加上一架普通无人机占 1 个
     must(state, { type: 'buildStation', roof: 1 });
     must(state, { type: 'buyBay', station: 1 });
     must(state, { type: 'buyBay', station: 1 });
     expect(bayCount(state)).toBe(8);
-    // 把站 0 的两架飞机和全部停机位占满：再放两架货运机（4 个停机位）和一架普通无人机
+    // 把站 0 的两架飞机和全部停机位占满：再放两架货运无人机（4 个停机位）和一架普通无人机
     must(state, { type: 'buyCargoDrone', station: 0 });
     expect(droneBayUnits(state)).toBe(4);
-    // 站 1 的货运机：自己的机队 0 + 2 不超过 4，全城 4 + 2 不超过 8，买得下
+    // 站 1 的货运无人机：自己的机队 0 + 2 不超过 4，全城 4 + 2 不超过 8，买得下
     must(state, { type: 'buyCargoDrone', station: 1 });
     must(state, { type: 'buyCargoDrone', station: 1 });
     expect(droneBayUnits(state)).toBe(8);
@@ -132,7 +132,7 @@ describe('货运机：买卖和停机位', () => {
     expectRejected(state, { type: 'buyCargoDrone', station: 2 }, 'fleetFull');
   });
 
-  it('当天买的货运机可以原价退：退回 2 个停机位，余额回到买之前，飞机记为已退回', () => {
+  it('当天买的货运无人机可以原价退：退回 2 个停机位，余额回到买之前，飞机记为已退回', () => {
     const state = cargoCampaign();
     const campaign = campaignOf(state);
     const before = campaign.money;
@@ -156,7 +156,7 @@ describe('货运机：买卖和停机位', () => {
     expectRejected(state, { type: 'refundDrone', drone: id }, 'notBoughtToday');
   });
 
-  it('退停机位和退站点按占的停机位数算：机队占着的停机位不能退，货运机退掉之后才能退', () => {
+  it('退停机位和退站点按占的停机位数算：机队占着的停机位不能退，货运无人机退掉之后才能退', () => {
     const state = cargoCampaign();
     must(state, { type: 'buyCargoDrone', station: 0 });
     // 4 个停机位全被机队占着（2 + 2）：当天买的停机位也退不了
@@ -164,11 +164,11 @@ describe('货运机：买卖和停机位', () => {
     must(state, { type: 'refundDrone', drone: 2 });
     must(state, { type: 'refundBay', station: 0 });
     expect(state.stations[0]!.bays).toBe(3);
-    // 3 个停机位里机队占 2，货运机放不下了
+    // 3 个停机位里机队占 2，货运无人机放不下了
     expectRejected(state, { type: 'buyCargoDrone', station: 0 }, 'fleetFull');
   });
 
-  it('买了就近降落的局面里，全城的数目还是按占的停机位数算：另一座站的飞机落进来占着停机位，货运机放不下', () => {
+  it('买了就近降落的局面里，全城的数目还是按占的停机位数算：另一座站的飞机落进来占着停机位，货运无人机放不下', () => {
     const state = cargoCampaign();
     must(state, { type: 'buildStation', roof: 1 });
     must(state, { type: 'buyBay', station: 1 });
@@ -187,7 +187,7 @@ describe('货运机：买卖和停机位', () => {
 
 // ---- 停机位的占用和预约按数目算 ----
 
-/** 沙盒：自定义的店、楼和站。每座站有 normal 架普通无人机、cargo 架货运机，停机位数 bays。订单自己放，沙盒自己的来单关掉。 */
+/** 沙盒：自定义的店、楼和站。每座站有 normal 架普通无人机、cargo 架货运无人机，停机位数 bays。订单自己放，沙盒自己的来单关掉。 */
 function fleetState(
   overrides: ConfigOverrides,
   shops: [number, number][],
@@ -211,7 +211,7 @@ function fleetState(
   return state;
 }
 
-describe('货运机：停机位的占用和预约', () => {
+describe('货运无人机：停机位的占用和预约', () => {
   it('起飞时空出 2 个停机位，降落开始时占回 2 个，回站路上预约 2 个', () => {
     const state = fleetState({}, [[300, 0]], [[600, 0]], [{ x: 0, y: 0, bays: 3, normal: 0, cargo: 1 }]);
     const station = state.stations[0]!;
@@ -239,11 +239,11 @@ describe('货运机：停机位的占用和预约', () => {
     expect([flew, reserved, landed]).toEqual([true, 2, true]);
   });
 
-  it('降落要放得下 2 个停机位：只剩 1 个空位时货运机在上空等，空出第 2 个之后才降落', () => {
+  it('降落要放得下 2 个停机位：只剩 1 个空位时货运无人机在上空等，空出第 2 个之后才降落', () => {
     const state = fleetState({}, [[300, 0]], [[600, 0]], [{ x: 0, y: 0, bays: 3, normal: 2, cargo: 1 }]);
     const station = state.stations[0]!;
     const cargo = state.drones[2] as Drone;
-    // 货运机在上空等降落，两架普通无人机在停机位上：占用 2，停机位 3，只剩 1 个
+    // 货运无人机在上空等降落，两架普通无人机在停机位上：占用 2，停机位 3，只剩 1 个
     station.occupied = 2;
     Object.assign(cargo, { state: DroneState.LandQueue, station: 0, returning: true, target: 0, battery: 2000 });
     station.queue.push(cargo.id);
@@ -271,7 +271,7 @@ describe('货运机：停机位的占用和预约', () => {
     expect(hasFreeBay(state, station)).toBe(false);
   });
 
-  it('就近降落选站：货运机跳过只剩 1 个空位的近站，去有 2 个空位的远站，普通无人机落近站', () => {
+  it('就近降落选站：货运无人机跳过只剩 1 个空位的近站，去有 2 个空位的远站，普通无人机落近站', () => {
     const state = fleetState({}, [[300, 0]], [[600, 0]], [
       { x: 0, y: 0, bays: 3, normal: 2, cargo: 0 },
       { x: 1000, y: 0, bays: 3, normal: 0, cargo: 0 },
@@ -310,7 +310,7 @@ function stepLengths(kind: 'cargo' | undefined, config: ConfigOverrides = {}): n
   return out;
 }
 
-describe('货运机：速度', () => {
+describe('货运无人机：速度', () => {
   it('每步飞行距离是普通无人机的 0.8 倍', () => {
     for (const config of [{}, { rangeFactor: 0.6 }] as ConfigOverrides[]) {
       const normal = stepLengths(undefined, config);
@@ -320,14 +320,14 @@ describe('货运机：速度', () => {
     }
   });
 
-  it('机型提速、天气和日结加速照常乘上去：提速一级之后货运机的每步距离是 1.05 × 0.8', () => {
+  it('机型提速、天气和日结加速照常乘上去：提速一级之后货运无人机的每步距离是 1.05 × 0.8', () => {
     const state = fleetState({}, [[3000, 0]], [[3300, 0]], [{ x: 0, y: 0, bays: 4, normal: 1, cargo: 1 }]);
     state.equipment.speedFactor = 1.05;
     expect(droneStepDistance(state, state.drones[0] as Drone)).toBeCloseTo(STEP_DIST * 1.05, 9);
     expect(droneStepDistance(state, state.drones[1] as Drone)).toBeCloseTo(STEP_DIST * 1.05 * 0.8, 9);
   });
 
-  it('派单时飞到店的用时按各自的速度算：同一家店，货运机的用时是普通无人机的 1.25 倍', () => {
+  it('派单时飞到店的用时按各自的速度算：同一家店，货运无人机的用时是普通无人机的 1.25 倍', () => {
     const state = fleetState({}, [[2000, 0]], [[2200, 0]], [
       { x: 0, y: 0, bays: 3, normal: 1, cargo: 0 },
       { x: 0, y: 0, bays: 3, normal: 0, cargo: 1 },
@@ -336,7 +336,7 @@ describe('货运机：速度', () => {
     const round = buildRound(state);
     expect(round.free.map((d) => d.kind)).toEqual([undefined, 'cargo']);
     expect(round.speeds[1]! / round.speeds[0]!).toBeCloseTo(0.8, 12);
-    // 派单名单里最快的是普通无人机，货运机慢，派单选普通无人机
+    // 派单名单里最快的是普通无人机，货运无人机慢，派单选普通无人机
     expect(round.ctx.flyTime[0]).toBeCloseTo(2000 / round.speeds[0]!, 9);
     expect(round.ctx.legSpeed?.[0]).toBe(round.speeds[0]);
     dispatchRound(state);
@@ -344,7 +344,7 @@ describe('货运机：速度', () => {
   });
 });
 
-describe('货运机：限飞空域里的预测', () => {
+describe('货运无人机：限飞空域里的预测', () => {
   it('预测一趟的用时按各自的速度算：到店的时刻是起飞用时加距离除以自己的每步飞行距离，向上取整', () => {
     // 限飞区在很远的地方，不挡路，但状态有限飞，派单和预测走限飞的那一套
     const far = { x0: 9000, y0: 9000, x1: 9100, y1: 9100, start: 100_000, end: 100_100 };
@@ -356,12 +356,12 @@ describe('货运机：限飞空域里的预测', () => {
     expect(a.firstArrival).toBe(TAKEOFF_STEPS + Math.ceil(1500 / STEP_DIST));
     expect(b.firstArrival).toBe(TAKEOFF_STEPS + Math.ceil(1500 / (0.8 * STEP_DIST)));
     expect(b.finish).toBeGreaterThan(a.finish);
-    // 货运机满电航程 11200，保留的电量 1120：一趟的耗电加悬停余量和保留的电量
+    // 货运无人机满电航程 11200，保留的电量 1120：一趟的耗电加悬停余量和保留的电量
     expect(a.energy).toBeCloseTo(1500 + 200 + 1700 + 150 + 700, 6);
     expect(b.energy).toBeCloseTo(1500 + 200 + 1700 + 150 + 1120, 6);
   });
 
-  it('限飞时段里派单：货运机载量 3，合单不超自己的载量，普通无人机载量 1 插不进去', () => {
+  it('限飞时段里派单：货运无人机载量 3，合单不超自己的载量，普通无人机载量 1 插不进去', () => {
     const far = { x0: 9000, y0: 9000, x1: 9100, y1: 9100, start: 100_000, end: 100_100 };
     const state = fleetState(
       { flightRestriction: far, capacity: 1, rules: { select: 'fifo', zone: 'global', pool: 'any' } },
@@ -375,7 +375,7 @@ describe('货运机：限飞空域里的预测', () => {
   });
 });
 
-describe('货运机：航程', () => {
+describe('货运无人机：航程', () => {
   it('满电航程是普通无人机的 1.6 倍：没有系数时 11200，系数 0.6 时 6720，长续航电池再乘 1.25', () => {
     const plain = fleetState({}, [[300, 0]], [[600, 0]], [{ x: 0, y: 0, bays: 4, normal: 1, cargo: 1 }]);
     expect(plain.drones.map((d) => d.battery)).toEqual([RANGE, 1.6 * RANGE]);
@@ -385,7 +385,7 @@ describe('货运机：航程', () => {
     expect(hill.drones.map((d) => droneBatteryCapacity(hill, d))).toEqual([5250, 8400]);
   });
 
-  it('只有货运机满电飞得回来的订单：普通无人机的电量检查不通过，货运机通过，订单派给货运机', () => {
+  it('只有货运无人机满电飞得回来的订单：普通无人机的电量检查不通过，货运无人机通过，订单派给货运无人机', () => {
     // 系数 0.6：普通 4200，货运 6720。楼在 2400，往返 4800 加 150 和保留的电量：普通 5370 超过 4200，货运 4800 + 150 + 420 × 1.6 = 5622 不超过 6720
     const state = fleetState({ rangeFactor: 0.6 }, [[1000, 0]], [[2400, 0]], [{ x: 0, y: 0, bays: 4, normal: 1, cargo: 1 }]);
     const o = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 10 });
@@ -398,7 +398,7 @@ describe('货运机：航程', () => {
     expect(state.drones[o.drone]!.kind).toBe('cargo');
   });
 
-  it('电量检查的边界按货运机自己的航程和保留的电量算：保留的电量是 420 × 1.6', () => {
+  it('电量检查的边界按货运无人机自己的航程和保留的电量算：保留的电量是 420 × 1.6', () => {
     // 往返 2 × 楼的 x 坐标，加 150 和 672：6720 刚好够的楼坐标是 (6720 - 822) / 2 = 2949
     for (const [buildingX, expected] of [[2948, true], [2950, false]] as const) {
       const state = fleetState({ rangeFactor: 0.6 }, [[1000, 0]], [[buildingX, 0]], [{ x: 0, y: 0, bays: 3, normal: 0, cargo: 1 }]);
@@ -407,7 +407,7 @@ describe('货运机：航程', () => {
     }
   });
 
-  it('充电：货运机从空电充满也是 140 步，每步充的是自己的基础航程除以 140', () => {
+  it('充电：货运无人机从空电充满也是 140 步，每步充的是自己的基础航程除以 140', () => {
     const state = fleetState({ rangeFactor: 0.6 }, [[300, 0]], [[600, 0]], [{ x: 0, y: 0, bays: 4, normal: 1, cargo: 1 }]);
     const [normal, cargo] = state.drones as [Drone, Drone];
     normal.battery = 0;
@@ -420,7 +420,7 @@ describe('货运机：航程', () => {
     expect(cargo.battery).toBe(6720);
   });
 
-  it('飞一趟之后电量不耗尽：远单由货运机送完回站', () => {
+  it('飞一趟之后电量不耗尽：远单由货运无人机送完回站', () => {
     const state = fleetState({ rangeFactor: 0.6 }, [[1000, 0]], [[2600, 0]], [{ x: 0, y: 0, bays: 3, normal: 0, cargo: 1 }]);
     const o = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 10 });
     for (let i = 0; i < 2000 && !(o.status === OrderStatus.Delivered && (state.drones[0] as Drone).state === DroneState.Dock); i++) step(state);
@@ -430,7 +430,7 @@ describe('货运机：航程', () => {
   });
 });
 
-describe('货运机：载量和合单', () => {
+describe('货运无人机：载量和合单', () => {
   /** 三家店挨着，三栋楼挨着，同时下三单。 */
   function triple(config: ConfigOverrides, fleet: { normal: number; cargo: number }): SimState {
     const state = fleetState(
@@ -443,7 +443,7 @@ describe('货运机：载量和合单', () => {
     return state;
   }
 
-  it('载量 1 的局面里，普通无人机一趟只装一份，一架货运机一趟装三份', () => {
+  it('载量 1 的局面里，普通无人机一趟只装一份，一架货运无人机一趟装三份', () => {
     const cargoOnly = triple({ capacity: 1 }, { normal: 0, cargo: 1 });
     expect(droneCapacity(cargoOnly, cargoOnly.drones[0] as Drone)).toBe(3);
     expect(canPool(cargoOnly)).toBe(true);
@@ -457,7 +457,7 @@ describe('货运机：载量和合单', () => {
     expect((normalOnly.drones[0] as Drone).route.length).toBe(2);
   });
 
-  it('货运机装满三份之后第四单装不进去', () => {
+  it('货运无人机装满三份之后第四单装不进去', () => {
     const state = triple({ capacity: 1 }, { normal: 0, cargo: 1 });
     addOrder(state, { merchant: 3, building: 3, portion: 1, prepSteps: 20 });
     dispatchRound(state);
@@ -474,7 +474,7 @@ describe('货运机：载量和合单', () => {
     expect(peak).toBe(3);
   });
 
-  it('大单的份量按各自的载量算：份量 2 的订单在载量 1 的普通无人机上算 1 份，在货运机上算 2 份', () => {
+  it('大单的份量按各自的载量算：份量 2 的订单在载量 1 的普通无人机上算 1 份，在货运无人机上算 2 份', () => {
     const state = fleetState({ rules: { select: 'fifo', zone: 'global', pool: 'any' } }, [[400, 0]], [[900, 0]], [
       { x: 0, y: 0, bays: 3, normal: 1, cargo: 0 },
       { x: 0, y: 0, bays: 3, normal: 0, cargo: 1 },
@@ -490,7 +490,7 @@ describe('货运机：载量和合单', () => {
     expect(b.units).toBe(2);
   });
 
-  it('混编机队里每架飞机的机上份量都不超过自己的载量：载量 2 的普通无人机最多装 2 份，货运机最多装 3 份', () => {
+  it('混编机队里每架飞机的机上份量都不超过自己的载量：载量 2 的普通无人机最多装 2 份，货运无人机最多装 3 份', () => {
     const state = fleetState(
       { capacity: 2, rules: { select: 'deadline', zone: 'global', pool: 'any' }, peakRate: 0 },
       [[400, 0], [420, 0], [440, 0], [460, 0], [480, 0], [500, 0]],
@@ -527,7 +527,7 @@ function mountainWorld(): World {
   };
 }
 
-describe('货运机：山城的混编机队', () => {
+describe('货运无人机：山城的混编机队', () => {
   /** 每步核对两件事。站的占用数等于停着、排队起飞、起飞中、降落中的飞机各占的停机位数之和，不超过停机位数。每架飞机的机上份量不超过载量。 */
   function runMixed(config: ConfigOverrides, seed: number, perMinute: number): SimState {
     const world = mountainWorld();
@@ -564,7 +564,7 @@ describe('货运机：山城的混编机队', () => {
     return state;
   }
 
-  it('载量 1、单独配送：货运机送的单都在电量之内，没有耗尽，货运机送了单', () => {
+  it('载量 1、单独配送：货运无人机送的单都在电量之内，没有耗尽，货运无人机送了单', () => {
     const state = runMixed({ capacity: 1 }, 21, 22);
     expect(state.stats.stranded).toBe(0);
     const bySort = state.orders.filter((o) => o.status === OrderStatus.Delivered && state.drones[o.drone]!.kind === 'cargo');
@@ -578,7 +578,7 @@ describe('货运机：山城的混编机队', () => {
     expect(state.orders.some((o) => o.status === OrderStatus.Delivered && state.drones[o.drone]!.kind === 'cargo')).toBe(true);
   }, 120_000);
 
-  it('载量 2、顺路合并：同样不超载，货运机装过三份，没有耗尽', () => {
+  it('载量 2、顺路合并：同样不超载，货运无人机装过三份，没有耗尽', () => {
     const state = runMixed({ capacity: 2, rules: { select: 'deadline', zone: 'global', pool: 'any' } }, 22, 40);
     expect(state.stats.stranded).toBe(0);
     expect(state.orders.filter((o) => o.shared).length).toBeGreaterThan(0);
@@ -598,8 +598,8 @@ describe('货运机：山城的混编机队', () => {
 
 // ---- 经营档里随机买卖 ----
 
-describe('货运机：经营档里随机的命令', () => {
-  /** 货运机开放、续航系数 0.6 的经营档，自己有订单，余额很多。 */
+describe('货运无人机：经营档里随机的命令', () => {
+  /** 货运无人机开放、续航系数 0.6 的经营档，自己有订单，余额很多。 */
   function running(seed: number): SimState {
     const state = campaignState({ seed, cargo: true, rangeFactor: 0.6 });
     const campaign = campaignOf(state);
@@ -626,7 +626,7 @@ describe('货运机：经营档里随机的命令', () => {
     }
   }
 
-  it.each([1, 2, 3])('种子 %i：随机买货运机、普通无人机、停机位、站点，随机退，每一步的停机位数目都对得上，没有耗尽', (seed) => {
+  it.each([1, 2, 3])('种子 %i：随机买货运无人机、普通无人机、停机位、站点，随机退，每一步的停机位数目都对得上，没有耗尽', (seed) => {
     const state = running(seed);
     const rng = createRng(seed * 7919);
     let boughtCargo = 0;
@@ -656,15 +656,15 @@ describe('货运机：经营档里随机的命令', () => {
     }
     expect(boughtCargo).toBeGreaterThan(0);
     expect(state.stats.stranded).toBe(0);
-    // 买过货运机的局里，货运机也送了单
+    // 买过货运无人机的局里，货运无人机也送了单
     if (boughtCargo > refundedCargo) expect(state.orders.some((o) => o.drone >= 0 && state.drones[o.drone]?.kind === 'cargo')).toBe(true);
   }, 180_000);
 });
 
 // ---- 副本 ----
 
-describe('货运机：做给副本', () => {
-  it('小结对照的副本也买货运机：命令在做给副本的名单里，副本里买成，机队占的停机位与主状态一致', () => {
+describe('货运无人机：做给副本', () => {
+  it('小结对照的副本也买货运无人机：命令在做给副本的名单里，副本里买成，机队占的停机位与主状态一致', () => {
     expect(isForwarded({ type: 'buyCargoDrone', station: 0 })).toBe(true);
     const main = cargoCampaign();
     main.step = 600;
@@ -677,14 +677,14 @@ describe('货运机：做给副本', () => {
     expect(droneBayUnits(shadow.state)).toBe(droneBayUnits(main));
   });
 
-  it('起降点的效果副本里，为起降点买的货运机省去，别的命令照常做：twinCommand 返回空，其余站返回原命令', () => {
+  it('起降点的效果副本里，为起降点买的货运无人机省去，别的命令照常做：twinCommand 返回空，其余站返回原命令', () => {
     const own = { type: 'buyCargoDrone', station: 2 } as const;
     expect(twinCommand({ kind: 'landingPad', station: 2 }, own)).toBeNull();
     expect(twinCommand({ kind: 'landingPad', station: 2 }, { type: 'buyCargoDrone', station: 1 })).toEqual({ type: 'buyCargoDrone', station: 1 });
     expect(twinCommand({ kind: 'gate', station: 2 }, own)).toEqual(own);
   });
 
-  it('起降点的效果副本里，为起降点买货运机之后飞机的编号仍对得上：之后买、退普通无人机，副本没有因此作废', () => {
+  it('起降点的效果副本里，为起降点买货运无人机之后飞机的编号仍对得上：之后买、退普通无人机，副本没有因此作废', () => {
     const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6 }));
     for (const roof of [1, 2, 3]) must(state, { type: 'buildStation', roof });
     const play = createPlay(state);
@@ -714,8 +714,8 @@ describe('货运机：做给副本', () => {
 
 // ---- 存档 ----
 
-describe('货运机：存档', () => {
-  it('有货运机和续航系数的经营档存档往返之后哈希相同，往下运行也相同', () => {
+describe('货运无人机：存档', () => {
+  it('有货运无人机和续航系数的经营档存档往返之后哈希相同，往下运行也相同', () => {
     const state = withMoney(quietState({ cargo: true, rangeFactor: 0.6 }));
     must(state, { type: 'buyBay', station: 0 });
     must(state, { type: 'buyBay', station: 0 });
@@ -742,7 +742,7 @@ describe('货运机：存档', () => {
     if (saved.ok) expect(parseSave(saved.text).ok).toBe(false);
   });
 
-  it('没有货运机、没有系数的状态：配置和飞机里没有新字段，哈希与加这两项之前的写法一样（飞机没有 kind 键）', () => {
+  it('没有货运无人机、没有系数的状态：配置和飞机里没有新字段，哈希与加这两项之前的写法一样（飞机没有 kind 键）', () => {
     const state = quietState();
     expect(Object.hasOwn(state.config, 'rangeFactor')).toBe(false);
     expect(Object.hasOwn(state.config, 'cargo')).toBe(false);

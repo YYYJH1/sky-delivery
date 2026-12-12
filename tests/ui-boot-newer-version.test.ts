@@ -38,7 +38,7 @@ function asNewer(json: string): string {
 describe('提示的文字', () => {
   it('说明存档来自较新的版本，这个版本读不了，开了新游戏，这一局不保存，请用较新版本打开存档；不说损坏', () => {
     const text = STR.system.saveNewerVersion;
-    expect(text).toBe('存档来自较新的版本，无法读取。已开始新游戏。本局不会保存。请用较新版本打开存档。');
+    expect(text).toBe('存档来自较新的版本，无法读取。已开始新游戏。本局无法保存。请用较新版本打开存档。');
     // 提示条一行放得下：版面上一行能排 41 个全角字符（正文宽 912，字号 22），这里按不超过 40 个字留出余量
     expect(Array.from(text).length).toBeLessThanOrEqual(40);
     expect(text).not.toContain('损坏');

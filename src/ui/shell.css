@@ -405,9 +405,10 @@
    一本小册子：纸样式沿用设置页。面板自己不滚动（overflow 改回 visible，原因同制作人员页），只有下面的清单滚动，
    清单的最大高度按窗口高度留出标题。每项一行：左边是目标，右边是达成的游戏日或最好的一次，达成的一项右端盖一个章。
    少量站点一项的目标写出三个片区的名称，在 860 宽的面板里占两行，所以每行上下内边距收到 5，十二项加上多出的一行，
-   在 1080 高的窗口里手册的底边仍在下面的片区纸条之上。 */
+   在 1080 高的窗口里手册的底边仍在下面的片区纸条之上。
+   面板的顶边在日程纸条下面。纸条带两条预告行（事件和它的说明）时底边在 152 左右，所以上边距取 160。清单的最大高度相应少 20。 */
 .handbook-corner {
-  padding-top: 140px;
+  padding-top: 160px;
 }
 
 .handbook-panel {
@@ -418,7 +419,7 @@
 
 .handbook-body {
   box-sizing: border-box;
-  max-height: max(260px, calc(max(100vh, 720px) / var(--s) - 270px));
+  max-height: max(260px, calc(max(100vh, 720px) / var(--s) - 290px));
   padding: 14px 26px 18px;
   overflow-y: auto;
   overscroll-behavior: contain;

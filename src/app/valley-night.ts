@@ -1,10 +1,10 @@
-// 谷地夜市：山城的短关。开班前的城市布局、地面站可选的两个路口、订单分组，以及开班前的选择
-// （地面站建在哪个路口、派单方式、准备预算买什么）。
+// 谷地夜市：山城的短关。开班前的城市布局、车库可选的两个路口、订单分组，以及开班前的选择
+// （车库建在哪个路口、派单方式、准备预算买什么）。
 //
-// 地图是山城，开西坡餐街、谷地广场和东坡住宅三个片区，只有西坡屋顶 0 上的一座站。谷地的夜市每天定时限飞，
-// 限飞区和时段取自山城的内容表，限飞期间无人机进不了夜市，只有地面车能把单送进夜市里的楼。
-// 地面站和第一辆车是题面给的，站建在哪个路口由玩家选。准备预算可以再买一辆车，在谷地建一座中转站，或者买一架货运机，
-// 货运机花光预算，中转站和车加起来用不完。中转站和货运机让西坡站的无人机送得了跨谷的夜宵单，各有长短。
+// 地图是山城，开西坡餐街、谷地广场和东坡小区三个片区，只有西坡屋顶 0 上的一座站。谷地的夜市每天定时限飞，
+// 限飞区和时段取自山城的内容表，限飞期间无人机进不了夜市，只有配送车能把单送进夜市里的楼。
+// 车库和第一辆车是题面给的，站建在哪个路口由玩家选。准备预算可以再买一辆车，在谷地建一座充电站，或者买一架货运无人机，
+// 货运无人机花光预算，充电站和车加起来用不完。充电站和货运无人机让西坡站的无人机送得了跨谷的夜宵单，各有长短。
 import {
   VehicleState, applyCommand, cargoPrice, createState, fleetOf, groundForCity, refreshShops, setGroundDispatchMode, setRules, touchesRestrictedArea, unlock,
 } from '../core/index.ts';
@@ -13,19 +13,19 @@ import type { Command, FlightRestriction, GroundDispatchMode, GroundRules, Order
 /** 订单分在哪一组：夜市限飞期间下单、取餐点或送达点在限飞区里的是夜市内订单，送往东坡的是夜宵单，其余订单不计分。 */
 export type ValleyNightGroup = 'inside' | 'east' | 'other';
 
-/** 地面站可以建在的两个路口：南口挨着夜市里最热的店，北口在环路的另一侧。数是谷地环路的节点编号。 */
+/** 车库可以建在的两个路口：南口挨着夜市里最热的店，北口在环路的另一侧。数是谷地环路的节点编号。 */
 export const VALLEY_NIGHT_NODES = { near: 5, far: 1 } as const;
 export type ValleyNightStation = keyof typeof VALLEY_NIGHT_NODES;
 
-/** 准备预算买的远途手段：中转站和货运机至多选一样，也可以什么都不买。再买一辆车另算。 */
+/** 准备预算买的远途手段：充电站和货运无人机至多选一样，也可以什么都不买。再买一辆车另算。 */
 export type ValleyNightReach = 'none' | 'transfer' | 'cargo';
 
 /** 开班前的选择。 */
 export interface ValleyNightPlan {
   readonly station: ValleyNightStation;
-  /** eta：按预计送达派单。reserveDuringRestriction：限飞时车留给夜市内订单。 */
+  /** eta：按预计送达派单。reserveDuringRestriction：限飞时只接夜市内订单。 */
   readonly mode: GroundDispatchMode;
-  /** 准备预算再买一辆车，放在同一座地面站里。 */
+  /** 准备预算再买一辆车，放在同一座车库里。 */
   readonly extraVehicle: boolean;
   readonly reach: ValleyNightReach;
 }
@@ -35,21 +35,21 @@ export const VALLEY_NIGHT_DEFAULT_PLAN: ValleyNightPlan = { station: 'near', mod
 /** 西坡站的编号：山城开局自带的那一座。 */
 export const VALLEY_NIGHT_WEST_STATION = 0;
 
-/** 中转站建在内容表候选位置的第几处：谷地东北角的空地，离东坡的楼近。 */
+/** 充电站建在内容表候选位置的第几处：谷地东北角的空地，离东坡的楼近。 */
 export const VALLEY_NIGHT_TRANSFER_SPOT = 0;
 
 export const VALLEY_NIGHT_LAYOUT = {
   city: 'mountain' as const, seed: 811,
   // 西坡和东坡四星，谷地五星：夜市里的店 28 要五星才开张，谷地五星时订单表里每家店都营业。
   stars: [4, 5, 4] as const,
-  // 无人机这边的策略固定：先到先送，只有一座站，所以协同策略不起作用。合单卡是顺路合并：车一趟装两份，货运机一趟装三份，
+  // 无人机这边的策略固定：先到先送，只有一座站，所以协同策略不起作用。合单卡是顺路合并：车一趟装两份，货运无人机一趟装三份，
   // 普通无人机不买双层货箱，一次只送一份。
   rules: { select: 'fifo', zone: 'global', pool: 'any' } as const,
   west: { roof: 0, bays: 6, drones: 4 },
   startStep: 2300,
 };
 
-/** 开班前的预算：刚好够买一架货运机，它是这座站的第 5 架飞机。 */
+/** 开班前的预算：刚好够买一架货运无人机，它是这座站的第 5 架飞机。 */
 export const VALLEY_NIGHT_BUDGET = cargoPrice(VALLEY_NIGHT_LAYOUT.west.drones + 1, VALLEY_NIGHT_LAYOUT.city);
 
 function nightMarket(): FlightRestriction {
@@ -77,7 +77,7 @@ function station(state: SimState, id: number): SimState['stations'][number] {
 }
 
 /**
- * 山城的开班前状态：西坡、谷地和东坡开通，西坡站有 6 个停机位、4 架飞机。地面站和车、中转站、货运机都留到开班时按选择安排。
+ * 山城的开班前状态：西坡、谷地和东坡开通，西坡站有 6 个停机位、4 架飞机。车库和车、充电站、货运无人机都留到开班时按选择安排。
  * 飞机和停机位在预备阶段买下，预算从开班时才开始算。
  */
 export function prepareValleyNightState(layout: typeof VALLEY_NIGHT_LAYOUT): SimState {
@@ -122,9 +122,9 @@ export interface ValleyNightSupport {
   setPlan(change: Partial<ValleyNightPlan>): boolean;
   /** 现在这套选择要花多少钱。 */
   cost(plan?: ValleyNightPlan): number;
-  /** 各项要花多少钱：再买一辆车，建中转站，买货运机。 */
+  /** 各项要花多少钱：再买一辆车，建充电站，买货运无人机。 */
   prices(): { readonly vehicle: number; readonly transfer: number; readonly cargo: number };
-  /** 开班时落实选择：设派单方式，建地面站和第一辆车，再按选择买车、建中转站或买货运机。 */
+  /** 开班时落实选择：设派单方式，建车库和第一辆车，再按选择买车、建充电站或买货运无人机。 */
   begin(): void;
 }
 
@@ -141,7 +141,7 @@ function rulesOf(state: SimState): { readonly ground: GroundRules; readonly tran
 export function createValleyNightSupport(state: SimState): ValleyNightSupport {
   const campaign = state.campaign!;
   let current: ValleyNightPlan = VALLEY_NIGHT_DEFAULT_PLAN;
-  // 价格取开班前的：开班时地面站和车的规则从状态里去掉，买了货运机以后飞机数也变了
+  // 价格取开班前的：开班时车库和车的规则从状态里去掉，买了货运无人机以后飞机数也变了
   const rules = rulesOf(state);
   const price = { vehicle: rules.ground.vehiclePrice, transfer: rules.transfer.price, cargo: cargoPrice(fleetOf(state, VALLEY_NIGHT_WEST_STATION) + 1, state.config.city) };
   const prices = (): ReturnType<ValleyNightSupport['prices']> => price;
@@ -161,7 +161,7 @@ export function createValleyNightSupport(state: SimState): ValleyNightSupport {
     begin() {
       const ground = state.ground!;
       setGroundDispatchMode(state, current.mode);
-      // 题面给的地面站和第一辆车：不花钱，也不能退
+      // 题面给的车库和第一辆车：不花钱，也不能退
       const node = VALLEY_NIGHT_NODES[current.station];
       ground.stations.push({ node });
       ground.vehicles.push({
@@ -176,7 +176,7 @@ export function createValleyNightSupport(state: SimState): ValleyNightSupport {
       if (current.reach === 'cargo') buy({ type: 'buyCargoDrone', station: VALLEY_NIGHT_WEST_STATION });
       // 买东西的命令会触发解锁检查，把午晚两套策略补回来，这一关全程只用一套。
       campaign.ruleSets = null;
-      // 开班之后不再有建站和买车，界面不给地面站的价签和小卡
+      // 开班之后不再有建站和买车，界面不给车库的价签和小卡
       delete ground.rules;
     },
   };

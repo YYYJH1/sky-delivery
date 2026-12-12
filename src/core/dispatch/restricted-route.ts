@@ -59,7 +59,7 @@ export interface TimedContext {
   readonly takeoffSteps: number;
   readonly pickSteps: number;
   readonly dropSteps: number;
-  /** 状态里有没有没退回的中转站（hasTransfers）。有的话回站的一段还要看能不能经中转站补电 */
+  /** 状态里有没有没退回的充电站（hasTransfers）。有的话回站的一段还要看能不能经充电站充电 */
   readonly transfers: boolean;
   /** 各站现在占着或预约了的停机位数（committedBays），第一次用到时才算 */
   taken: readonly number[] | undefined;
@@ -336,7 +336,7 @@ export interface TimedTable {
   readonly done: number[];
   /** 路线完成的时刻：最后一个点做完动作，还没有回站 */
   finish: number;
-  /** 这条路线可以借中转站：有中转站，并且飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单 */
+  /** 这条路线可以借充电站：有充电站，并且飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单 */
   far: boolean;
 }
 
@@ -422,9 +422,9 @@ function walkRoute(ctx: TimedContext, drone: Drone, route: readonly RouteStop[],
   }
   const back = returnLeg(ctx, drone, w.at, w.time, flown);
   if (back === null) return null;
-  // 回站的一段：直接飞回站。有中转站，路线可以借中转站（飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单），
-  // 并且送完最后一站剩下的电不够直接飞回站时，先飞到中转站补电再回站（与 systems/drones.ts 的 finishMission 是同一套办法），
-  // 需要的电量只算到中转站，回站的时刻加上补电的时间。做预测表时只要知道路线走不走得通，不用算这一段
+  // 回站的一段：直接飞回站。有充电站，路线可以借充电站（飞机这一趟已经是远途，或者路线上有满电也直接回不了站的订单），
+  // 并且送完最后一站剩下的电不够直接飞回站时，先飞到充电站充电再回站（与 systems/drones.ts 的 finishMission 是同一套办法），
+  // 需要的电量只算到充电站，回站的时刻加上充电的时间。做预测表时只要知道路线走不走得通，不用算这一段
   let tail = flown.distance;
   let backArrival = flown.arrival;
   if (ctx.transfers && table === null) {

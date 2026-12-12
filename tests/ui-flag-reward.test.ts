@@ -344,7 +344,7 @@ describe('站点小卡里的屋顶装饰选项', () => {
     expect(view?.choices.find(({ id }) => id === 'plants')?.locked).toBe(fmt(STR.cityLife.decorationGate, { star: starNumeral(3) }));
     campaignOf(state).districts[0]!.star = 5;
     const choices = decorationView(state, 0, true)?.choices ?? [];
-    // 站长手册换来的三种装饰另看达成的项数，没有达成时锁着
+    // 成就换来的三种装饰另看达成的项数，没有达成时锁着
     expect(choices.filter(({ locked }) => locked !== null).map(({ id }) => id)).toEqual(['windsock', 'dovecote', 'clothesline']);
     // 星级够了，信号旗还是要看成绩
     expect(decorationView(state, 0, false)?.choices.filter(({ locked }) => locked !== null).map(({ id }) => id)).toEqual(['flag', 'windsock', 'dovecote', 'clothesline']);

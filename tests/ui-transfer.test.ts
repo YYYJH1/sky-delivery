@@ -1,5 +1,5 @@
-// 山城谷地四角的中转站在界面上的样子：新建中转站的价签和选址，每座中转站的小卡（充电位的占用、排队、今日补电的次数、当日建的退回），
-// 现在退不了时的原因，地图上点平台和选址时点候选位置，部件里的文字和 data-part，新手提示，核心里四个中转站原因的文字。
+// 山城谷地四角的充电站在界面上的样子：新建充电站的价签和选址，每座充电站的小卡（充电位的占用、排队、今日充电的次数、当日建的退回），
+// 现在退不了时的原因，地图上点平台和选址时点候选位置，部件里的文字和 data-part，新手提示，核心里四个充电站原因的文字。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,8 +61,8 @@ function uiOf(state: SimState) {
   return d;
 }
 
-describe('中转站的界面数据：什么时候有', () => {
-  it('原城和水乡没有中转站的内容表，没有这份数据', () => {
+describe('充电站的界面数据：什么时候有', () => {
+  it('原城和水乡没有充电站的内容表，没有这份数据', () => {
     for (const city of ['original', 'waterTown'] as const) {
       const state = unlockAll(createState({ mode: 'campaign', seed: 2, city }));
       expect(transferView(state)).toBeNull();
@@ -83,7 +83,7 @@ describe('中转站的界面数据：什么时候有', () => {
   });
 });
 
-describe('新建中转站：价签和选址', () => {
+describe('新建充电站：价签和选址', () => {
   it('价格、站数上限和候选位置取自内容表：4 个位置都空着，站数 0 座，最多 4 座', () => {
     const view = transferView(valley())!;
     expect(view.build.tag).toMatchObject({ price: MOUNTAIN_TRANSFER.price, ok: true, dim: false, reason: null });
@@ -108,13 +108,13 @@ describe('新建中转站：价签和选址', () => {
     expect(view.build.spots.map((s) => s.spot)).toEqual([0, 1, 3]);
   });
 
-  it('四个位置都建了：不能进入选址，价签的原因是中转站已达上限，不是该位置已有中转站', () => {
+  it('四个位置都建了：不能进入选址，价签的原因是充电站已达上限，不是该位置已有充电站', () => {
     const state = valley();
     for (const spot of [0, 1, 2, 3]) must(state, { type: 'buildTransferStation', spot });
     const view = transferView(state)!;
     expect(view.build).toMatchObject({ canEnter: false, count: 4, spots: [] });
     expect(view.build.tag.reason).toBe('transferStationLimit');
-    expect(failureText(view.build.tag.reason!)).toBe('中转站已达上限');
+    expect(failureText(view.build.tag.reason!)).toBe('充电站已达上限');
     expect(view.stations).toHaveLength(4);
   });
 
@@ -129,20 +129,20 @@ describe('新建中转站：价签和选址', () => {
   });
 });
 
-describe('中转站的小卡', () => {
-  it('站号写成汉字，充电位几个在补电，排队几架，今日补电几次，当日新建的可以退', () => {
+describe('充电站的小卡', () => {
+  it('站号写成汉字，充电位几个在充电，排队几架，今日充电几次，当日新建的可以退', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 3 });
     const card = transferView(state)!.stations[0]!;
     expect(card).toMatchObject({ id: 0, number: 1, spot: 3, charging: 0, slots: MOUNTAIN_TRANSFER.slots, queue: 0, visits: 0 });
     expect(card.title).toBe(fmt(STR.hud.transfer.title, { station: stationNumeral(1) }));
-    expect(card.title).toBe('一号中转站');
+    expect(card.title).toBe('一号充电站');
     expect(card.refund).toEqual({
       command: { type: 'refundTransferStation', station: 0 }, amount: MOUNTAIN_TRANSFER.price, text: fmt(STR.hud.transfer.refund, { refund: MOUNTAIN_TRANSFER.price }), dim: false, reason: null,
     });
   });
 
-  it('充电位的占用、排队的架数和今日补电的次数跟着状态：两架补电，一架排队，来了三次', () => {
+  it('充电位的占用、排队的架数和今日充电的次数跟着状态：两架充电，一架排队，来了三次', () => {
     const state = valley();
     must(state, { type: 'buyBay', station: 0 });
     must(state, { type: 'buyDrone', station: 0 });
@@ -158,7 +158,7 @@ describe('中转站的小卡', () => {
     expect(card).toMatchObject({ charging: 2, slots: 2, queue: 1, visits: 3 });
   });
 
-  it('过了一天，今日补电的次数清零，当日建的退回也不再列出', () => {
+  it('过了一天，今日充电的次数清零，当日建的退回也不再列出', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 0 });
     state.transfer!.stations[0]!.visits = { day: 0, count: 5 };
@@ -175,12 +175,12 @@ describe('中转站的小卡', () => {
     must(state, { type: 'refundTransferStation', station: first });
     const cards = transferView(state)!.stations;
     expect(cards.map((c) => c.id)).toEqual([1]);
-    expect(cards[0]!.title).toBe('二号中转站');
+    expect(cards[0]!.title).toBe('二号充电站');
   });
 });
 
 describe('现在退不了：退回一行变淡，下面写原因', () => {
-  /** 西坡的店送东坡的楼，满电也直接回不了站，要借谷地的中转站。 */
+  /** 西坡的店送东坡的楼，满电也直接回不了站，要借谷地的充电站。 */
   function farTripState(): { state: SimState; id: number } {
     const state = quietState({ city: 'mountain' });
     withMoney(state, 100_000);
@@ -191,22 +191,22 @@ describe('现在退不了：退回一行变淡，下面写原因', () => {
     return { state, id };
   }
 
-  it('有无人机在送远途订单：写有远途订单的无人机需要在此补电，变淡', () => {
+  it('有无人机在送远途订单：写送远途订单的无人机需要在此充电，变淡', () => {
     const { state } = farTripState();
     const refund = transferView(state)!.stations[0]!.refund!;
     expect(refund).toMatchObject({ dim: true, reason: STR.reasons.transferNeeded, amount: MOUNTAIN_TRANSFER.price });
-    expect(refund.reason).toBe('有远途订单的无人机需要在此补电');
+    expect(refund.reason).toBe('送远途订单的无人机需要在此充电');
     expect(refund.text).toBe(fmt(STR.hud.transfer.refund, { refund: MOUNTAIN_TRANSFER.price }));
   });
 
-  it('无人机送完单飞往中转站、补电：写需要先等无人机离开中转站；飞走之后又能退，不再变淡', () => {
+  it('无人机送完单飞往充电站、充电：写充电站正在使用；飞走之后又能退，不再变淡', () => {
     const { state } = farTripState();
     const far = state.drones.find((d) => d.farTrip === true)!;
     for (let i = 0; i < 1500 && far.transfer === undefined; i++) step(state);
     expect(far.transfer).toBe(0);
     const during = transferView(state)!.stations[0]!.refund!;
     expect(during).toMatchObject({ dim: true, reason: STR.reasons.transferBusy });
-    expect(during.reason).toBe('需要先等无人机离开中转站');
+    expect(during.reason).toBe('充电站正在使用');
     for (let i = 0; i < 1500 && (far.transfer !== undefined || far.farTrip !== undefined); i++) step(state);
     const after = transferView(state)!.stations[0]!.refund!;
     expect(after).toMatchObject({ dim: false, reason: null });
@@ -221,7 +221,7 @@ describe('现在退不了：退回一行变淡，下面写原因', () => {
   });
 });
 
-describe('地图上点中转站的平台和选址时点候选位置', () => {
+describe('地图上点充电站的平台和选址时点候选位置', () => {
   const board = makeBoard(1000, 800, { x: 500, y: 400 }, 0);
   const surface = { board, camera: { scale: 0.5, x: 10, y: 20 } };
   // 世界里的 (400, 300) 在窗口里是 (210, 170)；平台 62 乘 38，窗口里 31 乘 19
@@ -237,7 +237,7 @@ describe('地图上点中转站的平台和选址时点候选位置', () => {
     expect(pickTransfer(surface, two, 210, 170)).toBe(2);
   });
 
-  it('平时先认地面站的小标记，再认中转站，再认站点；选址时认候选位置，没有候选位置的目标时只认屋顶', () => {
+  it('平时先认车库的小标记，再认充电站，再认站点；选址时认候选位置，没有候选位置的目标时只认屋顶', () => {
     const stations = [{ id: 7, rect: { x: 330, y: 250, w: 140, h: 100 } }];
     const ground = [{ key: 3, x: 400, y: 300 }];
     const transfers = [{ key: 5, rect }];
@@ -261,7 +261,7 @@ describe('地图上点中转站的平台和选址时点候选位置', () => {
   });
 });
 
-describe('部件：选址提示、候选位置价签、中转站小卡', () => {
+describe('部件：选址提示、候选位置价签、充电站小卡', () => {
   it('选址提示条：提示、取消、已建几座最多几座', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 0 });
@@ -278,7 +278,7 @@ describe('部件：选址提示、候选位置价签、中转站小卡', () => {
     transferSpotTags.value = [{ spot: 0, x: 100, y: 200, price: 90, dim: false }, { spot: 3, x: 300, y: 400, price: 90, dim: true }];
     const { parts, texts } = read(TransferSpotTags());
     expect(parts).toEqual(['transfer-spot-0', 'transfer-spot-3']);
-    expect(texts.join('')).toBe('建中转站 ¥90建中转站 ¥90');
+    expect(texts.join('')).toBe('建充电站 ¥90建充电站 ¥90');
     transferSpotTags.value = [];
   });
 
@@ -304,7 +304,7 @@ describe('部件：选址提示、候选位置价签、中转站小卡', () => {
     transferAnchor.value = null;
   });
 
-  it('小卡的内容：站号，一句说明，充电位，今日补电，当日建的退回；没有排队时不写排队，没有退回时没有退回一行', () => {
+  it('小卡的内容：站号，一句说明，充电位，今日充电，当日建的退回；没有排队时不写排队，没有退回时没有退回一行', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 0 });
     selectedTransfer.value = 0;
@@ -315,7 +315,7 @@ describe('部件：选址提示、候选位置价签、中转站小卡', () => {
     expect(parts).toEqual(expect.arrayContaining(['transfer-card', 'transfer-card-close', 'transfer-card-desc', 'transfer-card-slots', 'transfer-card-visits', 'transfer-refund']));
     expect(parts).not.toContain('transfer-card-queue');
     expect(parts).not.toContain('transfer-refund-reason');
-    expect(texts).toContain('一号中转站');
+    expect(texts).toContain('一号充电站');
     expect(texts).toContain(STR.hud.transfer.desc);
     expect(texts).toContain(fmt(STR.hud.transfer.slots, { count: 0, limit: 2 }));
     expect(texts).toContain(fmt(STR.hud.transfer.visits, { count: 0 }));
@@ -327,7 +327,7 @@ describe('部件：选址提示、候选位置价签、中转站小卡', () => {
     transferAnchor.value = null;
   });
 
-  it('有人排队，有人补电：写排队几架，充电位占 2/2，今日补电写次数', () => {
+  it('有人排队，有人充电：写排队几架，充电位占 2/2，今日充电写次数', () => {
     const state = valley();
     must(state, { type: 'buyBay', station: 0 });
     must(state, { type: 'buyDrone', station: 0 });
@@ -412,17 +412,17 @@ describe('文字：新加的玩家文字照命名规范和语言规范', () => {
   ];
 
   it('逐条是预期的文字', () => {
-    expect(STR.hud.price.buildTransferStation).toBe('新建中转站 ¥{price}');
-    expect(T.spotTag).toBe('建中转站 ¥{price}');
-    expect(T.title).toBe('{station}号中转站');
-    expect(T.prompt).toBe('选择谷地的一处候选位置建中转站。');
-    expect(T.desc).toBe('为送远途订单的无人机补电');
+    expect(STR.hud.price.buildTransferStation).toBe('新建充电站 ¥{price}');
+    expect(T.spotTag).toBe('建充电站 ¥{price}');
+    expect(T.title).toBe('{station}号充电站');
+    expect(T.prompt).toBe('选择谷地四角的一处空地建充电站。');
+    expect(T.desc).toBe('为送远途订单的无人机充电');
     expect(T.slots).toBe('充电位 {count}/{limit}');
-    expect(T.queue).toBe('排队 {count} 架');
-    expect(T.visits).toBe('今日补电 {count} 次');
-    expect(T.refund).toBe('当日新建的中转站可退还 ¥{refund}。');
-    expect(STR.reasons.transferSpotTaken).toBe('该位置已有中转站');
-    expect(STR.reasons.transferStationLimit).toBe('中转站已达上限');
+    expect(T.queue).toBe('{count} 架等待充电');
+    expect(T.visits).toBe('今日充电 {count} 次');
+    expect(T.refund).toBe('当日新建的充电站可退还 ¥{refund}。');
+    expect(STR.reasons.transferSpotTaken).toBe('该位置已有充电站');
+    expect(STR.reasons.transferStationLimit).toBe('充电站已达上限');
   });
 
   it('不用分号、破折号、「不是……而是」「而不是」「并非」「而非」，不用称呼「飞机」，不出现内部名称', () => {
@@ -436,11 +436,11 @@ describe('文字：新加的玩家文字照命名规范和语言规范', () => {
     for (const text of [T.prompt, T.desc, T.refund]) expect(text).not.toContain('，');
   });
 
-  it('玩家看到的名称是「中转站」「充电位」「补电」，价签和小卡用同一个名称', () => {
-    for (const text of [T.prompt, T.limit, T.spotTag, T.title, STR.hud.price.buildTransferStation, T.refund]) expect(text).toContain('中转站');
+  it('玩家看到的名称是「充电站」「充电位」「充电」，价签和小卡用同一个名称', () => {
+    for (const text of [T.prompt, T.limit, T.spotTag, T.title, STR.hud.price.buildTransferStation, T.refund]) expect(text).toContain('充电站');
     expect(T.slots).toContain('充电位');
-    expect(T.visits).toContain('补电');
-    expect(T.desc).toContain('补电');
+    expect(T.visits).toContain('充电');
+    expect(T.desc).toContain('充电');
   });
 
   it('失败原因是短语，不加句号，四条各不相同，也不是通用提示', () => {
@@ -453,18 +453,18 @@ describe('文字：新加的玩家文字照命名规范和语言规范', () => {
   });
 });
 
-describe('新手提示：谷地建中转站', () => {
+describe('新手提示：谷地建充电站', () => {
   const TEXT = STR.tutorial.topics.transferStation;
 
-  it('文字讲中转站的用处和做法：远途订单送完电量可能不够回站，点新建中转站，先到中转站补电再飞回站，三句', () => {
-    expect(TEXT.body.split('。').filter((sentence) => sentence !== '')).toHaveLength(3);
+  it('文字讲充电站的做法和用处：点新建充电站，远途订单送达后无人机在此充电再回站，两句', () => {
+    expect(TEXT.body.split('。').filter((sentence) => sentence !== '')).toHaveLength(2);
     expect(TEXT.body.endsWith('。')).toBe(true);
     expect(TEXT.body).not.toMatch(/\d/);
     expect(TEXT.title.length).toBeLessThanOrEqual(8);
-    expect(TEXT.title).toBe('谷地建中转站');
+    expect(TEXT.title).toBe('在谷地建充电站');
     expect(TEXT.body).toContain('远途订单');
-    expect(TEXT.body).toContain('「新建中转站」');
-    expect(TEXT.body).toContain('补电');
+    expect(TEXT.body).toContain('「新建充电站」');
+    expect(TEXT.body).toContain('充电');
     expect(TEXT.body).toContain('回站');
     expect(TEXT.when).toBe('谷地广场开通后');
   });
@@ -475,7 +475,7 @@ describe('新手提示：谷地建中转站', () => {
     expect((tipWidth(TEXT.body) - 40) / 22).toBeGreaterThanOrEqual(Math.max(...TEXT.body.split(/(?<=[，。])/u).map((part) => [...part].length)));
   });
 
-  it('山城的新手指南里有这一条，排在地面站后面、货运机前面；谷地开通之前不列出，开通之后可以使用', () => {
+  it('山城的新手指南里有这一条，排在车库后面、货运无人机前面；谷地开通之前不列出，开通之后可以使用', () => {
     const state = valley();
     const progress = { enabled: true, completed: [] } as const;
     expect(createTutorialView(state, progress, null, []).topics.map(({ id }) => id)).not.toContain('transferStation');
@@ -494,7 +494,7 @@ describe('新手提示：谷地建中转站', () => {
     expect(tipTarget('transferStation')).toEqual({ kind: 'part', part: 'transfer-build-mode' });
   });
 
-  it('建了中转站就标记为已了解', () => {
+  it('建了充电站就标记为已了解', () => {
     const game = code('ui/game.ts');
     expect(game).toContain("case 'buildTransferStation': finishTutorial('transferStation'); break;");
     expect(game).toContain("case 'transferStation': if (!buildMode.peek() || buildKind.peek() !== 'buildTransferStation') focusedTopic = null; break;");
@@ -508,7 +508,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const code = (path: string): string => readFileSync(join(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 describe('页面和部件的接线', () => {
-  it('部件：价签行有「新建中转站」，经营模式里选址提示、候选位置价签和小卡都画，挑战里不画', () => {
+  it('部件：价签行有「新建充电站」，经营模式里选址提示、候选位置价签和小卡都画，挑战里不画', () => {
     const components = code('ui/components.tsx');
     expect(components).toContain('part="tag-transfer"');
     expect(components).toContain('{challenge !== null || d.transfer === null ? null : (');
@@ -526,7 +526,7 @@ describe('页面和部件的接线', () => {
     expect(game).toContain("if (kind === 'buildGroundStation' || kind === 'buildTransferStation') return [];");
   });
 
-  it('游戏页面：地面站、中转站和普通站点一次只选中一个，退掉的站的小卡收起，取消、镜头移动和界面数据更新时都重排价签和小卡的位置', () => {
+  it('游戏页面：车库、充电站和普通站点一次只选中一个，退掉的站的小卡收起，取消、镜头移动和界面数据更新时都重排价签和小卡的位置', () => {
     const game = code('ui/game.ts');
     expect(game.match(/selectedTransfer\.value = null;/g)!.length).toBeGreaterThanOrEqual(3);
     expect(game.match(/updateTransferSpotTags\(\);/g)!.length).toBeGreaterThanOrEqual(4);
@@ -535,7 +535,7 @@ describe('页面和部件的接线', () => {
     expect(game).toContain('else if (selectedTransfer.peek() !== null) actions.closeTransfer();');
   });
 
-  it('游戏页面：点新建中转站价签时，站数到上限或谷地没开通就弹出原因，不进选址', () => {
+  it('游戏页面：点新建充电站价签时，站数到上限或谷地没开通就弹出原因，不进选址', () => {
     const game = code('ui/game.ts');
     expect(game).toContain("} else if (kind === 'buildTransferStation') {");
     expect(game).toContain("failureContext(game, { type: 'buildTransferStation', spot: transfer?.build.spots[0]?.spot ?? 0 }, code)");

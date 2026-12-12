@@ -2,10 +2,10 @@
 // 高峰小结生成时从右侧送出，只露出标题和时段，不打断游戏。点一下展开并暂停，「继续」恢复，十几秒不点就收起，
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
-// 小结底部的「看这场的航线」收起小结，在地图上叠这场高峰的航线，地图上方的回看条（RouteReplayStrip）在这里，游戏照常走。
+// 小结底部的「看这场的航线」收起小结，在地图上叠这场高峰的航线，地图上方的回放条（RouteReplayStrip）在这里，游戏照常走。
 import { STR } from '../content/strings.zh.ts';
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
-import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, mapFailed, routeClock, routeStrip, summaryPhase } from './state.ts';
+import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, lunchOffer, mapFailed, routeClock, routeStrip, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
 import type { CompareBlock, FleetBlock, RecordNote, RewardView, SummaryDistrictLine, TicketRow } from './tickets.ts';
 import type { UiData } from './view-model.ts';
@@ -244,6 +244,10 @@ export function SummaryTicket({ d }: { d: UiData }) {
         </div>
         <div class="ticket-scroll" data-part="summary-scroll" tabIndex={0} aria-label={s.title}>
           <Rows rows={s.rows} />
+          {s.campus ? <section class="review-section" data-part="summary-campus">
+            <h3>{STR.summary.campus.title}</h3>
+            {s.campus.map(line => <div key={line}>{line}</div>)}
+          </section> : null}
           <section class="review-section">
             <h3>{s.districtHeader}</h3>
             <p class="review-hint">{STR.summary.districtExplain}</p>
@@ -294,7 +298,7 @@ export function SummaryTicket({ d }: { d: UiData }) {
 }
 
 /**
- * 航线回看条：地图上叠着一场高峰的航线时，贴在日程纸条下面，和它放在上方正中的同一列里（Schedule 的 children），
+ * 航线回放条：地图上叠着一场高峰的航线时，贴在日程纸条下面，和它放在上方正中的同一列里（Schedule 的 children），
  * 所以总在纸条实际的底边下面，纸条下面有没有预告行都不压。上一行是标题、画到的游戏时刻、「重放」和「收起」，
  * 下一行是各站的趟数和单数，站名前的色块是这座站的航线的颜色，末尾一句图例。回看时游戏照常走，所以这条纸只占上方正中，不压右边的小票。
  */
@@ -433,6 +437,9 @@ export function DayEndTicket({ d }: { d: UiData }) {
             <button type="button" class="link" data-part="dayend-first-shift" onClick={() => actions.clickDayEndFirstShift()}>
               {STR.challenge.firstShiftEntry}
             </button>
+          ) : null}
+          {lunchOffer.value && !e.officeReview ? (
+            <button type="button" class="link" data-part="dayend-lunch" onClick={actions.openLunch}>{STR.challenge.lunch.title}</button>
           ) : null}
           <button type="button" class="link" data-part="dayend-continue" onClick={actions.clickDayEndContinue}>
             {e.next}

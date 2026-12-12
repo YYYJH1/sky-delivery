@@ -1,4 +1,4 @@
-// 谷地夜市在界面上的几件事：开班纸条上的选择（地面站的路口、派单方式、准备预算买什么），值班纸条和结算纸条上写出的所选做法，
+// 谷地夜市在界面上的几件事：开班纸条上的选择（车库的路口、派单方式、准备预算买什么），值班纸条和结算纸条上写出的所选做法，
 // 地图册预览要画的环路。纯函数，只读关卡给出的计划和价格，选择交给关卡靠 actions.setValleyNightPlan。
 import { VALLEY_NIGHT_CHALLENGE, VALLEY_NIGHT_NODES } from '../app/index.ts';
 import type { ValleyNightPlan, ValleyNightReach, ValleyNightStation, ValleyNightView } from '../app/index.ts';
@@ -24,25 +24,25 @@ export interface ValleyNightChoice {
 }
 
 export interface ValleyNightChoices {
-  /** 地面站建在哪个路口，二选一。 */
+  /** 车库建在哪个路口，二选一。 */
   readonly stations: readonly ValleyNightChoice[];
   /** 派单方式，二选一。 */
   readonly modes: readonly ValleyNightChoice[];
-  /** 准备预算买的东西：再买一辆车，建中转站，买货运机。再点一下取消。中转站和货运机只能选一样。 */
+  /** 准备预算买的东西：再买一辆车，建充电站，买货运无人机。再点一下取消。充电站和货运无人机只能选一样。 */
   readonly purchases: readonly ValleyNightChoice[];
 }
 
 const STATIONS = Object.keys(VALLEY_NIGHT_NODES) as readonly ValleyNightStation[];
 const MODES = ['eta', 'reserveDuringRestriction'] as const satisfies readonly ValleyNightPlan['mode'][];
 
-/** 这套选择要花多少钱，同关卡里的算法：再买一辆车的钱，加上中转站或货运机的钱。 */
+/** 这套选择要花多少钱，同关卡里的算法：再买一辆车的钱，加上充电站或货运无人机的钱。 */
 export function valleyNightCost(plan: ValleyNightPlan, prices: ValleyNightView['prices']): number {
   return (plan.extraVehicle ? prices.vehicle : 0) + (plan.reach === 'transfer' ? prices.transfer : plan.reach === 'cargo' ? prices.cargo : 0);
 }
 
 /**
  * 开班纸条上的选择，按计划现在的样子排出来。budget 是准备预算。买东西的按钮上写价格，点了以后合计花费超过预算的变淡，
- * 买了就再点一下取消。选中货运机时再点中转站，是换成中转站，不是两样都买。
+ * 买了就再点一下取消。选中货运无人机时再点充电站，是换成充电站，不是两样都买。
  */
 export function valleyNightChoices(view: ValleyNightView, budget: number): ValleyNightChoices {
   const { plan, prices } = view;
@@ -69,7 +69,7 @@ export interface ValleyNightPlanLine {
   readonly text: string;
 }
 
-/** 所选的做法：地面站的路口，派单方式，再加买了什么，每样一行。没买的不写。 */
+/** 所选的做法：车库的路口，派单方式，再加买了什么，每样一行。没买的不写。 */
 export function valleyNightPlanLines(plan: ValleyNightPlan): ValleyNightPlanLine[] {
   const lines: ValleyNightPlanLine[] = [
     { key: 'station', text: fmt(TEXT.stationLine, { station: TEXT.stations[plan.station] }) },
@@ -87,7 +87,7 @@ export function valleyNightMapGround(): ChallengeMapGround {
   return { roads: edges.map(({ a, b }) => [nodes[a]!.x, nodes[a]!.y, nodes[b]!.x, nodes[b]!.y] as const) };
 }
 
-/** 开班前地图上标出的地面站候选路口：哪一个，名称，路口在世界里的位置，是不是现在选的。 */
+/** 开班前地图上标出的车库候选路口：哪一个，名称，路口在世界里的位置，是不是现在选的。 */
 export interface ValleyNightNodeMark {
   readonly station: ValleyNightStation;
   readonly text: string;

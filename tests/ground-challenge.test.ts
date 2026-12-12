@@ -1,5 +1,5 @@
-// 地面车接进一个现有的短关：广场接驳，真实的地图、真实的固定订单、真实的限飞区。
-// 路网是测试里搭的：一个枢纽（地面站）在广场南侧，通向这一关用到的每家店和每栋楼。
+// 配送车接进一个现有的短关：广场接驳，真实的地图、真实的固定订单、真实的限飞区。
+// 路网是测试里搭的：一个枢纽（车库）在广场南侧，通向这一关用到的每家店和每栋楼。
 import { describe, expect, it } from 'vitest';
 import { createChallenge, PLAZA_RELAY_CHALLENGE } from '../src/app/challenge.ts';
 import type { Challenge } from '../src/app/challenge.ts';
@@ -9,7 +9,7 @@ import type { GroundDispatchMode, RoadNodeSpec, SimState } from '../src/core/ind
 import { parseSave, serializeSave } from '../src/save/index.ts';
 import { WALL } from './save-helpers.ts';
 
-/** 地面站在广场南侧的街边，每家店和每栋楼各有一个节点，各用一条路连到枢纽。 */
+/** 车库在广场南侧的街边，每家店和每栋楼各有一个节点，各用一条路连到枢纽。 */
 function withGround(mode: GroundDispatchMode): Challenge {
   const challenge = createChallenge('plaza-relay');
   const { state } = challenge;
@@ -46,7 +46,7 @@ function advance(state: SimState): void {
   state.step += 1;
 }
 
-describe('地面车接进广场接驳', () => {
+describe('配送车接进广场接驳', () => {
   it.each(['eta', 'reserveDuringRestriction'] as const)('%s：整关跑完，车接了单，每张订单都有结局，车回到站里', (mode) => {
     const challenge = play(mode);
     const { state } = challenge;

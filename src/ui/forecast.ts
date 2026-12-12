@@ -27,7 +27,7 @@ export type ForecastOption =
   /** 买过之后切换开关 */
   | { readonly kind: 'nearestOn' }
   | { readonly kind: 'nearestOff' }
-  /** 买下空中接单，以及买过之后切换开关 */
+  /** 买下返程接单，以及买过之后切换开关 */
   | { readonly kind: 'airPickupBuy' }
   | { readonly kind: 'airPickupOn' }
   | { readonly kind: 'airPickupOff' }
@@ -127,7 +127,7 @@ export function forecastOptionName(option: ForecastPlan, city?: CityId): string 
 
 /**
  * 改装单里一个节点的推演选项：点这一行会执行命令的节点才能推演，也就是没买过并且已经开放的节点（资金不足也可以），
- * 以及买过之后的就近降落和空中接单（推演切换开关）。已经买过、没开放、没选站点的节点不能推演，返回 null。
+ * 以及买过之后的就近降落和返程接单（推演切换开关）。已经买过、没开放、没选站点的节点不能推演，返回 null。
  * 起降口的两行用 key 区分升到几级，命令里的站编号是改装单当前选中的那座站。
  */
 export function upgradeForecast(item: UpgradeItem): ForecastOption | null {

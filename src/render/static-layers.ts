@@ -126,6 +126,7 @@ export class StaticLayers {
   private common: LayerSet | null = null;
   /** 各片区这一层现在的不透明度，下标是片区序号。 */
   private readonly fade: number[] = [];
+  private stillFading = false;
   private shown: { readonly from: Look; readonly to: Look; readonly mix: number } | null = null;
   /** 累计烘焙次数和最近一次的耗时，毫秒，调试和性能记录用。每次调用烘焙了至少一层算一次。 */
   bakes = 0;
@@ -398,12 +399,21 @@ export class StaticLayers {
    * 状态变了，不透明度在 FADE_SECONDS 里渐变过去，dt 是离上一次调用过了多少秒（墙上的时间，游戏暂停时也在走）。不给 dt 时直接到位。
    */
   setModes(modes: readonly DistrictMode[], dt = Number.POSITIVE_INFINITY): void {
+    let fading = false;
     for (const def of this.defs) {
       if (def.district < 0) continue;
       const target = modeAlpha(modes[def.district] ?? 'open');
-      this.fade[def.district] = approachAlpha(this.fade[def.district] ?? 1, target, dt);
+      const next = approachAlpha(this.fade[def.district] ?? 1, target, dt);
+      this.fade[def.district] = next;
+      if (next !== target) fading = true;
     }
+    this.stillFading = fading;
     this.applyAlpha();
+  }
+
+  /** 有片区的淡入淡出还没到位：这时画面在随墙上的时间自己变，要继续画。 */
+  get fading(): boolean {
+    return this.stillFading;
   }
 
   /** 把片区的淡入淡出和状态之间的渐变合成各个容器的可见和不透明度。共用的层只在下面一层显示。 */

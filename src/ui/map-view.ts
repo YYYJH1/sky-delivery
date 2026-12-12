@@ -50,6 +50,13 @@ export interface MapView {
   surface(): Surface;
   /** 镜头正在挪向新的外框。 */
   moving(): boolean;
+  /**
+   * 画面里有靠墙上时间在变的东西，游戏暂停了也要继续画：镜头在挪，重新烘焙在等窗口大小定下来，人物在走，片区在淡入淡出，提前烘焙还没做完。
+   * 航线回放也靠墙上时间，由页面自己知道。
+   */
+  animating(): boolean;
+  /** 渲染器内部有一个一直转的定时器，不画地图的时候关掉，要画了再开。 */
+  setActive(active: boolean): void;
   /** 单看已显示的片区，传 null 返回全城总览。 */
   focusDistrict(district: number | null): void;
   focusedDistrict(): number | null;
@@ -182,6 +189,8 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
     camera: () => director.camera,
     surface: () => ({ board: layout.board, camera: director.camera }),
     moving: () => director.moving,
+    animating: () => director.moving || timer !== null || (renderer?.animating ?? false),
+    setActive: (active) => renderer?.setActive(active),
     focusDistrict: (district) => director.focusDistrict(district),
     focusedDistrict: () => director.focusedDistrict,
     ticketPoints: () => renderer?.ticketPoints ?? [],

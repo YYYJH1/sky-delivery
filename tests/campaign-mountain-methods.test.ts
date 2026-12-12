@@ -1,4 +1,4 @@
-// 山城的几样办法接进经营的几处规则：买第一架货运机时「合单策略」一栏开放，山顶景区能建站，站位的上限，山城的价格用在命令上。
+// 山城的几样办法接进经营的几处规则：买第一架货运无人机时「合单策略」一栏开放，山顶景区能建站，站位的上限，山城的价格用在命令上。
 import { describe, expect, it } from 'vitest';
 import { MOUNTAIN_MAP } from '../src/content/mountain_v1.ts';
 import { applyCommand, createState, isUnlocked, mapForCity, quoteCommand, refreshShops, regularStationCount, regularStationSlots, ruleOpen } from '../src/core/index.ts';
@@ -14,7 +14,7 @@ function mountainQuiet(seed = 7): SimState {
   return state;
 }
 
-/** 货运机占两个停机位，开局的站停机位已满，先加两个。 */
+/** 货运无人机占两个停机位，开局的站停机位已满，先加两个。 */
 function makeRoom(state: SimState, station = 0, bays = 2): void {
   for (let i = 0; i < bays; i++) expect(applyCommand(state, { type: 'buyBay', station }).ok).toBe(true);
 }
@@ -28,8 +28,8 @@ function openAll(state: SimState): void {
   refreshShops(state);
 }
 
-describe('买第一架货运机：「合单策略」一栏开放', () => {
-  it('没买双层货箱时「合单策略」锁着，买下第一架货运机时一栏开放，「单独配送」自动换成「顺路合并」', () => {
+describe('买第一架货运无人机：「合单策略」一栏开放', () => {
+  it('没买双层货箱时「合单策略」锁着，买下第一架货运无人机时一栏开放，「单独配送」自动换成「顺路合并」', () => {
     const state = mountainQuiet();
     const campaign = campaignOf(state);
     campaign.unlocks.poolColumn = -1;
@@ -44,7 +44,7 @@ describe('买第一架货运机：「合单策略」一栏开放', () => {
     expect(ruleOpen(state, 'pool', 'same')).toBe(true);
   });
 
-  it('玩家把合单策略换回「单独配送」之后，再买货运机不动他选的卡', () => {
+  it('玩家把合单策略换回「单独配送」之后，再买货运无人机不动他选的卡', () => {
     const state = mountainQuiet();
     campaignOf(state).unlocks.poolColumn = -1;
     makeRoom(state, 0, 4);
@@ -54,7 +54,7 @@ describe('买第一架货运机：「合单策略」一栏开放', () => {
     expect(state.rules.pool).toBe('single');
   });
 
-  it('先买了双层货箱的局面：一栏早已开放，玩家选的卡在买货运机时不变', () => {
+  it('先买了双层货箱的局面：一栏早已开放，玩家选的卡在买货运无人机时不变', () => {
     const state = mountainQuiet();
     expect(applyCommand(state, { type: 'buyDoubleBox' }).ok).toBe(true);
     expect(isUnlocked(state, 'poolColumn')).toBe(true);
@@ -79,7 +79,7 @@ describe('买第一架货运机：「合单策略」一栏开放', () => {
     expect(campaign.ruleSets!.evening.pool).toBe('any');
   });
 
-  it('原城没有货运机：买不了，「合单策略」仍然锁着', () => {
+  it('原城没有货运无人机：买不了，「合单策略」仍然锁着', () => {
     const state = quietState({ seed: 7 }, true);
     campaignOf(state).money = 100_000;
     campaignOf(state).unlocks.poolColumn = -1;

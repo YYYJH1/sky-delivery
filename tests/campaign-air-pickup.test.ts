@@ -1,4 +1,4 @@
-// 空中接单：回站路上、手上没有任务的无人机也能接单，不降落，直接转向取餐点。
+// 返程接单：回站路上、手上没有任务的无人机也能接单，不降落，直接转向取餐点。
 // 前几组用手工摆好的局面核对规则的每一条，后几组在自动玩家打出来的局面上逐步核对停机位、电量和存档。
 import { describe, expect, it } from 'vitest';
 import { AIR_PICKUP_PRICE, DAY_STEPS, DroneState, OrderStatus, RANGE, StopKind, addOrder, createState, dispatchRound, hashState, inboundTo, previewDispatch, quoteCommand, step } from '../src/core/index.ts';
@@ -71,7 +71,7 @@ function order(state: SimState, merchant = SHOP_NEAR_STATION, building = BUILDIN
   return addOrder(state, { merchant, building, portion: 1, prepSteps: 20 });
 }
 
-describe('空中接单：谁能接单', () => {
+describe('返程接单：谁能接单', () => {
   it('没买或者关着时，回站路上的无人机不接单，订单等停在停机位上的无人机', () => {
     const state = withMoney(quietState());
     const d = sendBack(state, 0, nearShop());
@@ -229,7 +229,7 @@ describe('空中接单：谁能接单', () => {
     expect(state.stats.stranded).toBe(0);
   });
 
-  it('就近降落开着：最近的有空位的站飞不到时，改去飞得到的最近的站，在上空等降落；没开空中接单时照旧', () => {
+  it('就近降落开着：最近的有空位的站飞不到时，改去飞得到的最近的站，在上空等降落；没开返程接单时照旧', () => {
     function scenario(air: boolean): { state: SimState; d: Drone } {
       const state = withMoney(quietState({ returnRule: 'nearest' }));
       campaignOf(state).nearestOwned = true;
@@ -277,7 +277,7 @@ describe('空中接单：谁能接单', () => {
     d.route = [{ kind: StopKind.Pickup, order: o.id }, { kind: StopKind.Drop, order: o.id }];
     const away = (station: number): number => Math.hypot(spot.x - state.stations[station]!.x, spot.y - state.stations[station]!.y);
     expect(away(0)).toBeLessThan(away(1));
-    // 估计只看最近的站，不管空位，空中接单开着和关着都一样
+    // 估计只看最近的站，不管空位，返程接单开着和关着都一样
     expect(backDistance(state, d, spot.x, spot.y)).toBeCloseTo(away(0), 9);
     state.equipment.airPickup = false;
     expect(backDistance(state, d, spot.x, spot.y)).toBeCloseTo(away(0), 9);
@@ -286,7 +286,7 @@ describe('空中接单：谁能接单', () => {
     expect(d.target).toBe(1);
   });
 
-  it('载量 2 并且合单时，订单可以插进空中接单的无人机的路线，一起送', () => {
+  it('载量 2 并且合单时，订单可以插进返程接单的无人机的路线，一起送', () => {
     const state = airState();
     state.capacity = 2;
     state.rules.pool = 'any';
@@ -316,7 +316,7 @@ describe('空中接单：谁能接单', () => {
   });
 });
 
-describe('空中接单：关着时和没有这项改装时完全相同', () => {
+describe('返程接单：关着时和没有这项改装时完全相同', () => {
   it('开关关着的状态每一步都和没有这一项的状态一样（除了这一项本身）', () => {
     const plain = quietState();
     const off = quietState();
@@ -378,7 +378,7 @@ function runAudit(state: SimState, steps: number, strict: boolean): Audit {
   return audit;
 }
 
-describe('空中接单：自动玩家打出来的局面里逐步核对', () => {
+describe('返程接单：自动玩家打出来的局面里逐步核对', () => {
   it('回原站：两个游戏日里没有停机位超员、没有预约超过停机位、没有电量耗尽，无人机总数不超过停机位总数', () => {
     const state = midGame(21, 14);
     expect(state.stations.filter((s) => !s.removed).length).toBeGreaterThanOrEqual(2);
@@ -424,7 +424,7 @@ describe('空中接单：自动玩家打出来的局面里逐步核对', () => {
     expect(hashState(loaded.state)).toBe(hashState(state));
   });
 
-  it('飞行中途关掉空中接单：已经在送的单照常送完，之后回站，不再有无人机在空中接单', () => {
+  it('飞行中途关掉返程接单：已经在送的单照常送完，之后回站，不再有无人机在返程接单', () => {
     const state = midGame(24, 12);
     state.equipment.airPickup = true;
     runAudit(state, 600, true);
@@ -451,7 +451,7 @@ function afterEnding(state: SimState): SimState {
 const buy = { type: 'buyAirPickup' } as const;
 const toggle = (on: boolean) => ({ type: 'setAirPickup', on }) as const;
 
-describe('空中接单：购买和开关', () => {
+describe('返程接单：购买和开关', () => {
   it('结局之前不能买，结局之后按价格买下，买下时开着，买过不再收费', () => {
     const state = withMoney(quietState());
     expectRejected(state, buy, 'postEndingLocked');
@@ -516,7 +516,7 @@ describe('空中接单：购买和开关', () => {
   });
 });
 
-describe('空中接单：改装单里的一行', () => {
+describe('返程接单：改装单里的一行', () => {
   it('说明写「回站途中或在站点上空等待降落的空闲无人机可直接接单」，与核心里能接单的状态一致：飞回站和在站点上空盘旋能接，开始降落以后不能', () => {
     expect(STR.upgrades.airPickup.desc).toBe('回站途中或在站点上空等待降落的空闲无人机可直接接单');
     const base = { removed: false, returning: true, route: [], transfer: undefined } as unknown as Drone;
@@ -551,11 +551,11 @@ describe('空中接单：改装单里的一行', () => {
       price: AIR_PICKUP_PRICE,
       note: 'toggle',
       dim: false,
-      click: { kind: 'run', command: toggle(false), done: '空中接单已关闭。' },
+      click: { kind: 'run', command: toggle(false), done: '返程接单已关闭。' },
       on: true,
     });
     must(state, toggle(false));
-    expect(airPickupItem(state)).toMatchObject({ note: 'toggle', on: false, click: { kind: 'run', command: toggle(true), done: '空中接单已开启。' } });
+    expect(airPickupItem(state)).toMatchObject({ note: 'toggle', on: false, click: { kind: 'run', command: toggle(true), done: '返程接单已开启。' } });
   });
 
   it('能推演：买下、开启、关闭各有一个选项，名称和命令对得上', () => {
@@ -566,15 +566,15 @@ describe('空中接单：改装单里的一行', () => {
     expect(upgradeForecast(airPickupItem(state)!)).toEqual({ kind: 'airPickupOff' });
     must(state, toggle(false));
     expect(upgradeForecast(airPickupItem(state)!)).toEqual({ kind: 'airPickupOn' });
-    expect([forecastOptionName({ kind: 'airPickupBuy' }), forecastOptionName({ kind: 'airPickupOn' }), forecastOptionName({ kind: 'airPickupOff' })]).toEqual(['空中接单', '开启空中接单', '关闭空中接单']);
+    expect([forecastOptionName({ kind: 'airPickupBuy' }), forecastOptionName({ kind: 'airPickupOn' }), forecastOptionName({ kind: 'airPickupOff' })]).toEqual(['返程接单', '开启返程接单', '关闭返程接单']);
     expect(forecastCommand({ kind: 'airPickupBuy' })).toEqual(buy);
   });
 
   it('词表：名称带价格，说明不带句号，买下之后的开关文字齐全', () => {
     const text = STR.upgrades.airPickup;
-    expect(text.name).toBe('空中接单 ¥{price}');
+    expect(text.name).toBe('返程接单 ¥{price}');
     expect(text.desc).not.toMatch(/[。！？]$/);
-    expect([text.ownedName, text.ownedOn, text.ownedOff, text.turnOn, text.turnOff]).toEqual(['空中接单', '已开启', '已关闭', '开启', '关闭']);
-    expect([STR.system.airPickupOn, STR.system.airPickupOff]).toEqual(['空中接单已开启。', '空中接单已关闭。']);
+    expect([text.ownedName, text.ownedOn, text.ownedOff, text.turnOn, text.turnOff]).toEqual(['返程接单', '已开启', '已关闭', '开启', '关闭']);
+    expect([STR.system.airPickupOn, STR.system.airPickupOff]).toEqual(['返程接单已开启。', '返程接单已关闭。']);
   });
 });

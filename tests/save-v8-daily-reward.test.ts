@@ -1,6 +1,6 @@
 // 旧格式的存档（版本 8）：读进来给经营档开通日结二选一，其余的一个不改。出卡从读档之后、日结做完的那一天到了内容表里起始日的第一次日结起，第二天午高峰起生效。
 // 样本用版本 8 的代码生成：原城的经营档，自动玩家（均衡玩法，扩展系统，新开业的机型，种子 42）打到第 9 天的第 1081 步，
-// 两座站，15 架无人机，已有 9 次日结和 18 场高峰小结，还没有日结二选一和站长手册。
+// 两座站，15 架无人机，已有 9 次日结和 18 场高峰小结，还没有日结二选一和成就。
 // 样本之后继续推进 12 × 600 步，每 600 步的哈希也是用版本 8 的代码记下的。
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -104,7 +104,7 @@ function expectEffect(state: SimState, kind: DailyRewardKind): void {
 }
 
 describe('旧格式的存档（版本 8）', () => {
-  it('样本确实是版本 8 的写法：没有日结二选一、站长手册、空中接单和借来的无人机', () => {
+  it('样本确实是版本 8 的写法：没有日结二选一、成就、返程接单和借来的无人机', () => {
     const text = v8Text();
     expect(text).toHaveLength(V8.chars);
     const raw = JSON.parse(text) as Record<string, any>;

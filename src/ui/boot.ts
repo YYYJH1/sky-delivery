@@ -12,7 +12,7 @@ import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import { FLEET_UPGRADES_V1, createState, dropEffectWatches, enableDailyRewards, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
-import { CAREER_SLOTS, DEFAULT_NAMESPACE, careerSlotOptions, citySlotOptions, decodeSaveCode, lastCareerSlot, loadGame, readCareerProgress } from '../save/index.ts';
+import { CAREER_SLOTS, DEFAULT_NAMESPACE, careerSlotOptions, citySlotOptions, decodeSaveCode, lastCareerSlot, loadGame, readCareerEvidence } from '../save/index.ts';
 import type { CareerSlot, KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
 
 export type BootNotice =
@@ -109,11 +109,14 @@ export interface CityArchive {
   readonly recovered: boolean;
 }
 
-/** 查看可继续的经营档。预览不结算进账，也不改主档或备份。 */
+/**
+ * 查看这座城有没有玩家到过的经营档。城市开放与否看它。读法见 readCareerEvidence。
+ * 它比读档宽。不能用来读档。预览不结算进账，也不改主档或备份。
+ */
 export async function readCityProgress(store: KeyValueStore, city: CityId, namespace?: string): Promise<(CityArchive & { slot: CareerSlot }) | null> {
   const last = await lastCareerSlot(store, city, namespace);
   for (const slot of [last, last === 1 ? 2 : 1] as const) {
-    const archive = await readCareerProgress(store, city, slot, namespace);
+    const archive = await readCareerEvidence(store, city, slot, namespace);
     if (archive !== null) return { ...archive, slot };
   }
   return null;
@@ -156,7 +159,7 @@ export function originalEndingRemembered(store: KeyValueStore, namespace?: strin
 export async function originalCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
   if (await originalEndingRemembered(store, namespace)) return true;
   for (const slot of CAREER_SLOTS) {
-    const archive = await readCareerProgress(store, 'original', slot, namespace).catch(() => null);
+    const archive = await readCareerEvidence(store, 'original', slot, namespace).catch(() => null);
     if (archive?.state.campaign?.ending != null) return true;
   }
   return false;
@@ -166,7 +169,7 @@ export async function originalCareerCompleted(store: KeyValueStore, namespace?: 
 export async function waterTownCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
   if (await cityEndingRemembered(store, 'waterTown', namespace)) return true;
   for (const slot of CAREER_SLOTS) {
-    const archive = await readCareerProgress(store, 'waterTown', slot, namespace).catch(() => null);
+    const archive = await readCareerEvidence(store, 'waterTown', slot, namespace).catch(() => null);
     if (archive?.state.campaign?.ending != null) return true;
   }
   return false;
@@ -253,8 +256,12 @@ export function bootNotes(result: BootResult): string[] {
 
 export type ImportResult =
   | { readonly ok: true; readonly state: SimState; readonly savedAt: number }
-  /** code 是导出码读不出来（写法不对、被改过、复制不全），mode 是读出来了，但里面不是经营模式的状态。 */
-  | { readonly ok: false; readonly reason: 'code' | 'mode' };
+  /**
+   * code 是导出码读不出来（写法不对、被改过、复制不全）。
+   * newer 是导出码本身没问题。存档由更新的版本写成，这个版本读不了。
+   * mode 是读出来了。里面的状态不属于经营模式。
+   */
+  | { readonly ok: false; readonly reason: 'code' | 'newer' | 'mode' };
 
 /**
  * 菜单里粘贴的导出码读成游戏状态。旧版本导出的码照样能读：先迁移再校验，和读存档用同一套。
@@ -262,7 +269,7 @@ export type ImportResult =
  */
 export async function readImport(code: string): Promise<ImportResult> {
   const parsed = await decodeSaveCode(code);
-  if (!parsed.ok) return { ok: false, reason: 'code' };
+  if (!parsed.ok) return { ok: false, reason: parsed.reason.code === 'newer-version' ? 'newer' : 'code' };
   if (parsed.state.campaign === null) return { ok: false, reason: 'mode' };
   return { ok: true, state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt };
 }

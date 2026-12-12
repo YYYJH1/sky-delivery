@@ -1,5 +1,6 @@
 // 结局后的七日经营周。每天轮换重点片区和高峰，支援机在指定高峰只接重点片区的订单。
-import { GROUP_MEAL_LINE, GROUP_MEAL_TICK } from '../../content/business_v1.ts';
+import { deliveryCount, peakOrdinary, stationArea } from './delivery-review.ts';
+import { AFTERNOON_TEA_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK } from '../../content/business_v1.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
@@ -140,6 +141,24 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
   if (meal !== undefined) {
     row.mealOnTime = meal.onTime;
     row.mealTotal = meal.total;
+  }
+  const support = operatingWeekSupportPlan(state, day);
+  const donor = support && stationArea(state, support.station);
+  if (donor != null) row.donor = { district: donor, ordinary: deliveryCount(peakOrdinary(state, day, focus.peak, donor)) };
+  const fair = state.campaign?.southMarketFair;
+  const today = state.orders.filter(o => o.tOrder >= dayStart && o.tOrder < dayStart + DAY_STEPS);
+  if (row.mealTotal > 0) {
+    const meals = today.filter(o => o.line === GROUP_MEAL_LINE);
+    const ticks = [...new Set(meals.map(o => o.tOrder))].sort((a, b) => a - b);
+    if (meals.length === row.mealTotal) row.mealBatches = ticks.map(tick => deliveryCount(meals.filter(o => o.tOrder === tick)));
+  }
+  if (fair?.day === day) {
+    row.fair = {
+      slot: fair.slot,
+      market: deliveryCount(today.filter(o => o.southMarketFair)),
+      tea: deliveryCount(today.filter(o => o.line === AFTERNOON_TEA_LINE)),
+      south: deliveryCount(peakOrdinary(state, day, 'evening', DISTRICT_SOUTH_MARKET)),
+    };
   }
   row.met = row.total >= operatingWeekTargetMinOrders(focus.district) && row.otherTotal >= OPERATING_WEEK_OTHER_MIN_ORDERS &&
     row.onTime * 100 >= row.total * OPERATING_WEEK_TARGET_RATE && row.otherOnTime * 100 >= row.otherTotal * OPERATING_WEEK_OTHER_RATE;

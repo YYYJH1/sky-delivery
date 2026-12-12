@@ -1,4 +1,4 @@
-// 山城经营里接上的机制：城市续航系数、货运机、地面站和车、每天的夜市限飞。
+// 山城经营里接上的机制：城市续航系数、货运无人机、车库和车、每天的夜市限飞。
 // 新开一局山城档，这些都在配置和状态里，读档之后原样回来。原城和水乡的经营状态里没有它们。
 import { describe, expect, it } from 'vitest';
 import { CARGO_V1 } from '../src/content/cargo_v1.ts';
@@ -40,7 +40,7 @@ function valleyState(seed = 7): SimState {
   return state;
 }
 
-/** 在 0 号路口建一座地面站，买一辆车。 */
+/** 在 0 号路口建一座车库，买一辆车。 */
 function withVehicle(seed = 7): SimState {
   const state = valleyState(seed);
   must(state, { type: 'buildGroundStation', node: 0 });
@@ -60,8 +60,8 @@ function resume(state: SimState): SimState {
   return parsed.state;
 }
 
-describe('新开山城经营：配置里自带续航系数、货运机开放和每天的夜市限飞', () => {
-  it('续航系数是内容表的 0.6，货运机开放，夜市限飞区来自山城的地面配送内容表，没有一次性的限飞', () => {
+describe('新开山城经营：配置里自带续航系数、货运无人机开放和每天的夜市限飞', () => {
+  it('续航系数是内容表的 0.6，货运无人机开放，夜市限飞区来自山城的地面配送内容表，没有一次性的限飞', () => {
     const state = createState({ mode: 'campaign', seed: 3, city: 'mountain' });
     expect(MOUNTAIN_RANGE_FACTOR).toBe(0.6);
     expect(state.config.rangeFactor).toBe(MOUNTAIN_RANGE_FACTOR);
@@ -108,7 +108,7 @@ describe('新开山城经营：配置里自带续航系数、货运机开放和�
 });
 
 describe('新开山城经营：路网、规则和夜市限飞区在状态里', () => {
-  it('山城的地图表带着地面配送内容表，经营状态里有环路路网、建站和买车的规则，没有地面站，没有车，派单方式按预计送达', () => {
+  it('山城的地图表带着地面配送内容表，经营状态里有环路路网、建站和买车的规则，没有车库，没有车，派单方式按预计送达', () => {
     const table = groundForCity('mountain');
     expect(table).toBe(MOUNTAIN_MAP.ground);
     const state = createState({ mode: 'campaign', seed: 3, city: 'mountain' });
@@ -135,8 +135,8 @@ describe('新开山城经营：路网、规则和夜市限飞区在状态里', (
   });
 });
 
-describe('新开山城经营：建地面站、买车、买货运机', () => {
-  it('建地面站：谷地开通之后，环路的 8 个路口都能建，价格取内容表，最多 2 座，路口上能查到', () => {
+describe('新开山城经营：建车库、买车、买货运无人机', () => {
+  it('建车库：谷地开通之后，环路的 8 个路口都能建，价格取内容表，最多 2 座，路口上能查到', () => {
     const state = valleyState();
     const before = campaignOf(state).money;
     expect(must(state, { type: 'buildGroundStation', node: 0 })).toBe(0);
@@ -149,7 +149,7 @@ describe('新开山城经营：建地面站、买车、买货运机', () => {
     expectRejected(state, { type: 'buildGroundStation', node: 0 }, 'groundNodeTaken');
   });
 
-  it('谷地没开通时建不了地面站，价签没开放时也建不了', () => {
+  it('谷地没开通时建不了车库，价签没开放时也建不了', () => {
     const closed = quietState({ city: 'mountain', seed: 7 });
     withMoney(closed);
     expectRejected(closed, { type: 'buildGroundStation', node: 0 }, 'districtClosed');
@@ -171,7 +171,7 @@ describe('新开山城经营：建地面站、买车、买货运机', () => {
     expectRejected(state, { type: 'buyVehicle', station: 0 }, 'vehicleSlotsFull');
   });
 
-  it('买货运机：站里要有两个空的停机位，货运机占 2 个，满电是普通无人机的 1.6 倍，载量取货运机的', () => {
+  it('买货运无人机：站里要有两个空的停机位，货运无人机占 2 个，满电是普通无人机的 1.6 倍，载量取货运无人机的', () => {
     const state = valleyState();
     expectRejected(state, { type: 'buyCargoDrone', station: 0 }, 'fleetFull');
     must(state, { type: 'buyBay', station: 0 });
@@ -187,7 +187,7 @@ describe('新开山城经营：建地面站、买车、买货运机', () => {
     expect(state.stations[0]!.occupied).toBe(2 + CARGO_V1.bayUnits);
   });
 
-  it('原城和水乡买不了货运机，建不了地面站', () => {
+  it('原城和水乡买不了货运无人机，建不了车库', () => {
     for (const city of [undefined, 'waterTown'] as const) {
       const state = quietState(city === undefined ? { seed: 7 } : { seed: 7, city });
       withMoney(state);
@@ -235,7 +235,7 @@ describe('山城的夜市限飞：限飞时段里夜市里的订单只有车送�
 });
 
 describe('读档之后山城的机制都还在', () => {
-  it('新档存档读档：续航系数、货运机开放、限飞区、路网和规则原样回来，哈希相同', () => {
+  it('新档存档读档：续航系数、货运无人机开放、限飞区、路网和规则原样回来，哈希相同', () => {
     const state = createState({ mode: 'campaign', seed: 11, city: 'mountain' });
     const restored = resume(state);
     expect(restored).toEqual(state);
@@ -248,7 +248,7 @@ describe('读档之后山城的机制都还在', () => {
     expect(restored.drones.map((d) => d.battery)).toEqual([4200, 4200]);
   });
 
-  it('有地面站、车和货运机的存档，在夜市限飞里读档：车继续送，之后逐步一致，读档之后还能建站买车买货运机', () => {
+  it('有车库、车和货运无人机的存档，在夜市限飞里读档：车继续送，之后逐步一致，读档之后还能建站买车买货运无人机', () => {
     const make = (): SimState => {
       const state = withVehicle();
       must(state, { type: 'buyBay', station: 0 });

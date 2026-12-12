@@ -1,4 +1,4 @@
-// 广场地面配送：开班前的城市布局、地面站和环路、广场内的收货点，以及开班前的选择（派单方式、是否给写字楼站补一架无人机）。
+// 广场地面配送：开班前的城市布局、车库和环路、广场内的收货点，以及开班前的选择（派单方式、是否给写字楼站补一架无人机）。
 //
 // 地面路网是这一关的题面数据，由关卡定义给出，核心不内置它。环路的节点和路段取自原城地图上实际的街道中线
 // （render/streets.ts 按地图数据生成的街，app 和 core 不引用 render，所以把坐标写在这里，测试对着生成的街核对），
@@ -25,7 +25,7 @@ export function plazaGroundGroup(state: SimState, order: Order): PlazaGroundGrou
 
 /** 开班前的选择：派单方式二选一，以及要不要给写字楼站补一架无人机。 */
 export interface PlazaGroundPlan {
-  /** eta：按预计送达派单，车和无人机一起比，谁预计先到给谁。reserveDuringRestriction：限飞时车留给广场内订单，限飞期间车只接广场内的单。 */
+  /** eta：按预计送达派单，车和无人机一起比，谁预计先到给谁。reserveDuringRestriction：限飞时只接广场内订单，限飞期间车只接广场内的单。 */
   readonly mode: GroundDispatchMode;
   readonly extraDrone: boolean;
 }
@@ -70,7 +70,7 @@ interface NodeSpec {
  * 环路的节点，顺时针，从西北角开始：
  * 0 西北角（北边横街和西边竖街相交），楼 23、25 的楼下。
  * 1 广场的东南角（北边横街和竖街 x=2160.7 相交，在限飞区外 0.7），广场内收货点的楼下。
- * 2 东北角（北边横街和东边竖街相交），地面站在这里：广场南侧的街边。
+ * 2 东北角（北边横街和东边竖街相交），车库在这里：广场南侧的街边。
  * 3 东边竖街上，楼 21 的楼下。
  * 4 东边竖街上，店 19 的门口。
  * 5 东南角。
@@ -90,7 +90,7 @@ export const PLAZA_GROUND_NODES: readonly NodeSpec[] = [
   { x: 1759.6, y: 823.7, shops: [14] },
 ];
 
-/** 地面站所在的节点：东北角，广场南侧的街边。 */
+/** 车库所在的节点：东北角，广场南侧的街边。 */
 export const PLAZA_GROUND_STATION_NODE = 2;
 
 /** 广场内收货点所在的节点。 */
@@ -111,7 +111,7 @@ function station(state: SimState, id: number): SimState['stations'][number] {
 }
 
 /**
- * 原城写字楼区：开局自带的老街站点退回，只留写字楼站。限飞区由关卡定义给出，路网、地面站和一辆车接在状态上，派单方式取默认选择。
+ * 原城写字楼区：开局自带的老街站点退回，只留写字楼站。限飞区由关卡定义给出，路网、车库和一辆车接在状态上，派单方式取默认选择。
  * 广场内收货点的楼挪到广场里。写字楼站的飞机和停机位在预备阶段买下，预算从开班时才开始算。
  */
 export function preparePlazaGroundState(layout: typeof PLAZA_GROUND_LAYOUT, airspace: FlightRestriction): SimState {

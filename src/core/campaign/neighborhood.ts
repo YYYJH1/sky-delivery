@@ -4,7 +4,7 @@ import { addOrder } from '../systems/orders.ts';
 import type { Decoration, Order, SimState } from '../types.ts';
 import { handbookAvailable, handbookDecorationUnlocked, handbookDecorationsUnlocked, isHandbookDecoration } from './handbook.ts';
 
-/** 按片区星级解锁的装饰，下标决定星级门槛：第 i 种要 3 + i 星。信号旗和站长手册换来的三种装饰不在里面。 */
+/** 按片区星级解锁的装饰，下标决定星级门槛：第 i 种要 3 + i 星。信号旗和成就换来的三种装饰不在里面。 */
 export const DECORATIONS = ['plants', 'lantern', 'awning'] as const;
 export const REGULAR_TARGET = 8;
 const REPEAT_TICK = 420;
@@ -15,8 +15,8 @@ export function neighborhoodAvailable(state: SimState): boolean {
 }
 
 /**
- * 屋顶装饰的选项开放了：结局之后，或者站长手册已经换来至少一种装饰。
- * 手册换来的装饰不等结局，达成的项数够了就能装，结局之前也是一样。只有有手册的城市（原城）按手册算，水乡和山城只看第一条。
+ * 屋顶装饰的选项开放了：结局之后，或者成就已经换来至少一种装饰。
+ * 成就换来的装饰不等结局，达成的项数够了就能装，结局之前也是一样。只有有成就的城市（原城）按成就算，水乡和山城只看第一条。
  */
 export function decorationsAvailable(state: SimState): boolean {
   return neighborhoodAvailable(state) || (handbookAvailable(state) && handbookDecorationsUnlocked(state).length > 0);
@@ -25,7 +25,7 @@ export function decorationsAvailable(state: SimState): boolean {
 export function canDecorate(state: SimState, station: number, decoration: Decoration): boolean {
   const building = state.stations[station];
   if (building === undefined || building.removed) return false;
-  // 站长手册换来的装饰只看达成的项数，不看片区星级，也不等结局
+  // 成就换来的装饰只看达成的项数，不看片区星级，也不等结局
   if (isHandbookDecoration(decoration)) return handbookDecorationUnlocked(state, decoration);
   if (decoration === 'none') return decorationsAvailable(state);
   if (!neighborhoodAvailable(state)) return false;

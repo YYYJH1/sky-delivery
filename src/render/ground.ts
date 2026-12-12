@@ -1,4 +1,4 @@
-// 地面配送在地图上画什么：车能走的路段，地面站和只有车送得进去的收货点的小标记，每辆车这一帧的位置、朝向和车顶的货箱。
+// 地面配送在地图上画什么：车能走的路段，车库和只有车送得进去的收货点的小标记，每辆车这一帧的位置、朝向和车顶的货箱。
 // 纯函数，只读状态，不碰画布和 Pixi，输出只由状态和参数决定，所以测试可以直接调用。渲染器（map-renderer.ts）按它给的数据摆精灵和线。
 // 车的位置由核心的 vehiclePoint 给出，来自状态里的 at、offset 和 path，所以读档之后车还在原来的路段和位置。
 import { DROP_STEPS, PICK_STEPS, VehicleState, currentRestriction, vehiclePoint } from '../core/index.ts';
@@ -7,7 +7,7 @@ import { headingOf, lerp } from './geometry.ts';
 import type { Vec } from './geometry.ts';
 import { nearestStationOf, stationPaletteIndex } from './scene.ts';
 
-/** 地面站的小标记离路网节点多远，世界里的距离：在路边，不压在路上。 */
+/** 车库的小标记离路网节点多远，世界里的距离：在路边，不压在路上。 */
 export const STATION_MARK_OFFSET = 12;
 /** 车顶最多画几个货箱：车一趟最多装两份。 */
 export const MAX_CARGO_BOXES = 2;
@@ -19,7 +19,7 @@ export interface RoadSegment {
 }
 
 /**
- * 路网和收货点画不画：经营模式里，要等地面站所在的片区（规则里的 district）开通。片区没开通时地图上那一块还是空白，路网不提前画出来。
+ * 路网和收货点画不画：经营模式里，要等车库所在的片区（规则里的 district）开通。片区没开通时地图上那一块还是空白，路网不提前画出来。
  * 没有经营状态的挑战和沙盒一直画。原城的建站片区是开局就开通的片区，所以原城的画法不变。
  */
 function groundShown(state: SimState): boolean {
@@ -28,7 +28,7 @@ function groundShown(state: SimState): boolean {
   return state.ground !== undefined && (host === undefined || campaign === null || campaign.districts[host]?.open === true);
 }
 
-/** 路网里允许地面车走的路段，按路网里的顺序。只有行人能走的路段不画。 */
+/** 路网里允许配送车走的路段，按路网里的顺序。只有行人能走的路段不画。 */
 export function groundRoads(state: SimState): RoadSegment[] {
   const ground = state.ground;
   if (ground === undefined || !groundShown(state)) return [];
@@ -73,7 +73,7 @@ export function roadsideSpot(network: RoadNetwork, node: number, offset = STATIO
   return { x: at.x - first.y * offset, y: at.y + first.x * offset };
 }
 
-/** 一座地面站的小标记：站的编号，所在的路网节点，画在哪里（世界坐标，节点旁边的路边）。 */
+/** 一座车库的小标记：站的编号，所在的路网节点，画在哪里（世界坐标，节点旁边的路边）。 */
 export interface GroundStationSpot {
   readonly station: number;
   readonly node: number;
@@ -81,7 +81,7 @@ export interface GroundStationSpot {
   readonly y: number;
 }
 
-/** 没有退回的地面站，按编号从小到大，各自的小标记画在哪里。点选地面站和选中的圈都用它。 */
+/** 没有退回的车库，按编号从小到大，各自的小标记画在哪里。点选车库和选中的圈都用它。 */
 export function groundStationSpots(state: SimState): GroundStationSpot[] {
   const ground = state.ground;
   if (ground === undefined) return [];
@@ -94,7 +94,7 @@ export function groundStationSpots(state: SimState): GroundStationSpot[] {
   return out;
 }
 
-/** 各地面站的小标记画在哪里：站所在的节点旁边的路边，世界坐标。 */
+/** 各车库的小标记画在哪里：站所在的节点旁边的路边，世界坐标。 */
 export function groundStationMarks(state: SimState): Vec[] {
   return groundStationSpots(state).map(({ x, y }) => ({ x, y }));
 }
@@ -134,7 +134,7 @@ export interface VehicleFrame {
   readonly heading: number;
   /** 车顶的货箱数：0 是空车，1 和 2 是车上有几张订单。 */
   readonly cargo: number;
-  /** 站点颜色的序号，取离这辆车的地面站最近的站，和这座站的飞机同一种颜色。 */
+  /** 站点颜色的序号，取离这辆车的车库最近的站，和这座站的飞机同一种颜色。 */
   readonly color: number;
   /** 车的状态，VehicleState 的值。 */
   readonly state: number;

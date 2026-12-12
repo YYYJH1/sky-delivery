@@ -1,4 +1,4 @@
-// 地面配送的画法：小型无人配送车，地面站的小标记，只有车送得进去的收货点的小标记。
+// 地面配送的画法：小型无人配送车，车库的小标记，只有车送得进去的收货点的小标记。
 // 每个函数画在局部坐标的原点附近，调用者负责平移和旋转。纹理在启动时画一次（textures.ts），运行时只是精灵。
 // 颜色只用传进来的色板，淡色靠降低不透明度得到。
 import type { Theme } from '../look.ts';
@@ -66,7 +66,7 @@ export function drawVehicle(ctx: Ctx, theme: Theme, look: VehicleLook): void {
 }
 
 /**
- * 地面站的小标记：纸白的方牌，蓝黑描边，牌上一辆蓝黑的小车。画在路边，不压在路上。原点在牌的中心，18 像素见方。
+ * 车库的小标记：纸白的方牌，蓝黑描边，牌上一辆蓝黑的小车。画在路边，不压在路上。原点在牌的中心，18 像素见方。
  */
 export function drawGroundStation(ctx: Ctx, theme: Theme): void {
   const { pal } = theme;
@@ -96,7 +96,7 @@ export function drawGroundDrop(ctx: Ctx, theme: Theme): void {
 }
 
 /**
- * 选中的地面站：小标记外面一圈蓝黑的粗圈，圈外衬一圈纸白，压在街区上也看得出来。原点在圈心，34 像素见方。
+ * 选中的车库：小标记外面一圈蓝黑的粗圈，圈外衬一圈纸白，压在街区上也看得出来。原点在圈心，34 像素见方。
  */
 export function drawGroundSelection(ctx: Ctx, theme: Theme): void {
   const { pal } = theme;

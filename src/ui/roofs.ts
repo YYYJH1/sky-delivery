@@ -67,7 +67,7 @@ export interface CandidateRoof {
   readonly flight: RoofFlight;
 }
 
-/** 选址的种类：建站、起降点、扩建屋顶，山城谷地环路上的地面站（选的是路口），以及山城谷地四角的中转站（选的是候选位置）。 */
+/** 选址的种类：建站、起降点、扩建屋顶，山城谷地环路上的车库（选的是路口），以及山城谷地四角的充电站（选的是候选位置）。 */
 export type BuildKind = 'buildStation' | 'buildLandingPad' | 'extendStation' | 'buildGroundStation' | 'buildTransferStation';
 
 /** 选址只列已开通的片区。查看报价时可限定一个尚未开通的片区。 */

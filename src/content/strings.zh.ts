@@ -88,7 +88,7 @@ export function fmt<S extends string>(template: S, ...args: FmtArgs<S>): string 
 /** 各片区的名称，下标是核心里的片区序号。 */
 export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市', '东站街区'] as const;
 /** 山城的片区名，下标同山城地图里的片区序号。 */
-export const MOUNTAIN_DISTRICTS = ['西坡餐街', '谷地广场', '东坡住宅', '山顶景区'] as const;
+export const MOUNTAIN_DISTRICTS = ['西坡餐街', '谷地广场', '东坡小区', '山顶景区'] as const;
 export type DistrictIndex = 0 | 1 | 2 | 3 | 4;
 
 export function districtName(index: DistrictIndex, city?: CityId): string {
@@ -149,7 +149,7 @@ const DAY_TIME = '第 {day} 天　{time}';
 // 日结二选一的提示里写出改选的入口，名称与入口的按钮和页面标题相同
 const SERVICE_PAGE = '配送数据';
 const DAY_END_REOPEN = '查看最近日结';
-const REWARD_DEFAULT_MARK = '预选';
+const REWARD_DEFAULT_MARK = '默认';
 // 山城无人机的满电航程是原城和水乡的百分之几，取自内容表的续航系数
 const MOUNTAIN_RANGE_PERCENT = Math.round(MOUNTAIN_RANGE_FACTOR * 100);
 
@@ -166,7 +166,7 @@ export const STR = {
     decorations: { none: '撤下装饰', plants: '盆栽', lantern: '灯串', awning: '条纹遮阳棚', flag: '信号旗', windsock: '风向袋', dovecote: '鸽笼', clothesline: '晾衣绳' },
     decorationGate: '片区达到{star}星后解锁',
     decorationFlagGate: '通过任意一关调度挑战后解锁',
-    decorationHandbookGate: '达成 {count} 项站长手册目标后解锁',
+    decorationHandbookGate: '达成 {count} 项成就后解锁',
     regulars: '常客档案',
     enable: '记录常客',
     intro: '开始记录后，同一楼宇的普通订单准时送达满 {count} 单，就有机会收到常客复购。',
@@ -188,10 +188,10 @@ export const STR = {
     marketPrio: '开通渡口集市后解锁',
     marketRoundtrip: '渡口集市达到三星后解锁',
     marketTea: '渡口集市达到二星后开放',
-    valleyTip: '点击地图上的价签，开通谷地广场。谷地广场晚上有夜市。这一片区的订单在晚高峰最集中。',
+    valleyTip: '点击地图上的价签，开通谷地广场。谷地广场晚上有夜市。订单集中在晚高峰。',
     valleyPrio: '开通谷地广场后解锁',
     valleyRoundtrip: '谷地广场达到三星后解锁',
-    mountainPool: '需要先购买双层货箱或货运机',
+    mountainPool: '需要先购买双层货箱或货运无人机',
     valleyTea: '谷地广场达到二星后开放',
   },
   mapPicker: {
@@ -266,6 +266,8 @@ export const STR = {
     slot: '手动档 {slot}',
     empty: '空档',
     damaged: '存档无法读取',
+    // 经营档和手动档的档位标签，用在存档来自较新的游戏版本的时候。这个版本不能读也不能写。
+    newer: '存档来自较新的版本',
     write: '另存当前',
     overwrite: '覆盖存档',
     rename: '改名',
@@ -309,6 +311,8 @@ export const STR = {
     writeFailed: '未能保存，请重试。',
     conflict: '这份存档刚刚发生了变化。请重新选择。',
     importBad: '存档码无效。请核对是否完整复制。',
+    // 导入存档预览的提示，用在存档码来自较新的游戏版本的时候。这个版本不能读这样的存档码。
+    importNewer: '存档码来自较新的游戏版本，无法导入。',
     imported: '已存入手动档。可在对应城市的存档列表中读取。',
     checkpointSaved: '手动档已保存。',
     renamed: '存档已改名。',
@@ -329,6 +333,30 @@ export const STR = {
     overview: '全城总览',
   },
   southFair: {
+    practice: {
+      title: '南岸收市 · 选址练习',
+      back: '返回赶集预约',
+      intro: '练习用独立的 {count} 架无人机。只试排班，不花钱，也不会预约活动。',
+      near: '甲 · 北街短单',
+      far: '乙 · 南街远单',
+      period: '普通单 {start} 至 {end}，下午茶 {tea}。',
+      aim: '准时目标　赶集 {market}/{all} 份　普通单 {ordinary}/{total} 单',
+      roof: '站位',
+      time: '出餐',
+      north: '北侧屋顶',
+      south: '南侧屋顶',
+      map: '南岸摊街，上北下南',
+      northMark: '北',
+      southMark: '南',
+      key: '方框是屋顶，实心方框是所选站位。三角是店，圆圈内是楼号。',
+      run: '试送一次',
+      previous: '上次',
+      current: '本次',
+      results: '{which} · {roof} {time} · {met}',
+      counts: '准时　赶集 {market}/{total}　普通单 {ordinary}/{all}　下午茶 {tea}/{teaTotal}',
+      missed: '{building} 号楼在 {start} 至 {end} 下的订单中，有 {count} 单没能准时送到。',
+      hint: '换个站位或时刻再试，可比较两次结果。',
+    },
     title: '南岸赶集',
     entry: '赶集活动',
     resultEntry: '赶集结果',
@@ -413,6 +441,7 @@ export const STR = {
     recent: '最近几场',
     recentLine: '第 {day} 天　{mode}　准时 {onTime}/{total}',
     recentCrewLine: '第 {day} 天　{mode}　准时 {onTime}/{total}　{station}号站 {count} 架',
+    trains: '首班准时 {firstOnTime}/{firstTotal}　次班准时 {secondOnTime}/{secondTotal}',
     recentOutcome: '超时 {late}　取消 {cancelled}',
     recentOutcomePeak: '超时 {late}　取消 {cancelled}　{district}晚高峰准时率 {rate}%',
     noRecent: '这个片区还没有办过活动。',
@@ -445,7 +474,7 @@ export const STR = {
     totals: '准时 {onTime} / {total} 单　收入 ¥{income}',
     margin: '较上周准时率 {delta} 个百分点',
     increase: '+{delta}',
-    district: '片区成就',
+    district: '片区记录',
     fiveStars: '达到五星',
     stable: '近两日完成满 40 单且准时率达到 90%',
     bothRushes: '同日午晚高峰均达标',
@@ -491,6 +520,14 @@ export const STR = {
     needsMeal: '签约并启用团餐后，何晴可以调整出餐批次。',
     noMealDay: '本周的出餐安排已截止。',
     history: '七天排班与实绩',
+    details: '看明细',
+    hide: '收起',
+    donorDetail: '林晓 · 支援机准时 {help}　{district}同期普通单准时 {ordinary}',
+    mealDetail: '何晴 · 团餐集中出餐　准时 {count}',
+    splitDetail: '何晴 · 团餐分批出餐　首批准时 {first}　二批准时 {second}',
+    marketDetail: '南岸赶集 {time}　准时 {market}　下午茶准时 {tea}',
+    southDetail: '南岸街市晚高峰普通单准时 {onTime}/{total}',
+    marketResult: '第 {day} 天 · 南岸赶集　准时 {onTime}/{total}',
     focusColumn: '排班',
     focusRate: '重点片区',
     otherRate: '其余片区',
@@ -561,14 +598,14 @@ export const STR = {
       'plaza-ground': {
         title: '广场地面配送',
         area: '原城 · 写字楼广场',
-        brief: '广场限飞时，只有地面车能把单送进广场。车慢，但不用绕。',
+        brief: '广场限飞时，只有配送车能把订单送进广场。配送车较慢，但不受限飞影响。',
         help: '开班前选派单方式。也可以给写字楼站补一架无人机，为广场外的订单留运力。',
       },
       'valley-night': {
         title: '谷地夜市',
-        area: '山城 · 谷地广场、东坡住宅',
-        brief: '夜市限飞时，只有地面车能把单送进夜市。西坡站的无人机满电也无法往返东坡较远的楼。送往这些楼的订单需要中转站或货运机。',
-        help: '开班前选择地面站的路口和派单方式。地面站自带一辆地面车。准备预算可以再购买一辆地面车、新建中转站，或者改为购买货运机。中转站建在谷地东北角。',
+        area: '山城 · 谷地广场、东坡小区',
+        brief: '夜市限飞时，只有配送车能把订单送进夜市。西坡站的无人机满电无法往返东坡较远的楼。送往这些楼的订单需要充电站或货运无人机。',
+        help: '开班前选择车库的路口和派单方式。车库自带一辆配送车。准备预算可再购买一辆配送车、新建充电站，或改为购买一架货运无人机。充电站建在谷地东北角。',
       },
     },
     goals: {
@@ -616,27 +653,27 @@ export const STR = {
     // 广场地面配送开班前的选择，值班纸条和结算纸条上用「派单方式」那一行和补机的一句写出所选的做法。派单方式一行和补机一句里的空格是全角空格。
     // reasonCount 是值班纸条上数订单原因的一行里的一项，原因的词用下面 orderReason 里的三个词，几项之间隔一个全角空格
     plazaGround: {
-      modes: { eta: '按预计送达派单', reserveDuringRestriction: '限飞时车留给广场内订单' },
+      modes: { eta: '按预计送达派单', reserveDuringRestriction: '限飞时只接广场内订单' },
       modeLine: '派单方式　{mode}',
       extraDrone: '给写字楼站补一架无人机　¥{price}',
       extraDroneChosen: '已给写字楼站补一架无人机',
       reasonCount: '{reason} {count} 单',
     },
-    // 谷地夜市开班前的选择，值班纸条和结算纸条上用「地面站」「派单方式」和购买的几句写出所选的做法。几行里的空格是全角空格
+    // 谷地夜市开班前的选择，值班纸条和结算纸条上用「车库」「派单方式」和购买的几句写出所选的做法。几行里的空格是全角空格
     valleyNight: {
-      stationLabel: '地面站建在',
+      stationLabel: '车库位置',
       stations: { near: '夜市南口', far: '夜市北口' },
-      modes: { eta: '按预计送达派单', reserveDuringRestriction: '限飞时车留给夜市内订单' },
-      stationLine: '地面站　{station}',
+      modes: { eta: '按预计送达派单', reserveDuringRestriction: '限飞时只接夜市内订单' },
+      stationLine: '车库　{station}',
       modeLine: '派单方式　{mode}',
-      vehicle: '购买地面车　¥{price}',
-      transfer: '新建中转站　¥{price}',
-      cargo: '购买货运机　¥{price}',
-      vehicleChosen: '已购买地面车',
-      transferChosen: '已新建中转站',
-      cargoChosen: '已购买货运机',
+      vehicle: '购买配送车　¥{price}',
+      transfer: '新建充电站　¥{price}',
+      cargo: '购买货运无人机　¥{price}',
+      vehicleChosen: '已购买配送车',
+      transferChosen: '已新建充电站',
+      cargoChosen: '已购买货运无人机',
     },
-    // 订单详情里写的原因：由地面车承运，取餐点或送达点在限飞区里要等限飞解除，飞机正在绕着限飞区飞
+    // 订单详情里写的原因：由配送车承运，取餐点或送达点在限飞区里要等限飞解除，飞机正在绕着限飞区飞
     orderReason: { ground: '地面配送', waitingForLift: '等待解禁', detour: '绕飞中' },
     fleet: '{stations} 个站点，{drones} 架无人机',
     budget: '准备预算 ¥{amount}',
@@ -664,6 +701,21 @@ export const STR = {
     plazaGroundLocked: '通过「广场接驳」后开放',
     valleyNightLocked: '完成水乡经营后开放',
     firstShiftEntry: '试试老街首班',
+    lunch: {
+      title: '午餐练习',
+      brief: '两批团餐共用一个专班。换一批再试，比较普通单和团餐的准时数。',
+      help: '两批团餐只能选一批用专班，开班后自动执行。练习用独立机队，不影响经营、签约和通关。',
+      batch: '第 {batch} 批',
+      when: '{time} 下单 · {count} 份',
+      target: '准时目标　团餐 20 份，普通单 59 单',
+      stop: '{shop} · 送往 {count} 栋楼',
+      selected: '第 {batch} 批使用专班',
+      result: '团餐 {meals}/24 份　普通单 {ordinary}/97 单',
+      last: '上次 · 第 {batch} 批',
+      now: '本次 · 第 {batch} 批',
+      retry: '改选后重试',
+      change: '准时变化　团餐 {meals} 份　普通单 {ordinary} 单',
+    },
     cleared: '已通过',
     allCleared: '调度挑战六关全部通过',
     passed: '挑战通过',
@@ -701,10 +753,10 @@ export const STR = {
         'south-market-evening': '借机时只接一班，给南岸留下傍晚的运力。',
         'west-ferry': '试在西岸靠老街的小屋顶建站。',
         'east-ferry': '试把东岸的站换到离集市更近的屋顶。',
-        'plaza-ground-inside': '试选「限飞时车留给广场内订单」。',
+        'plaza-ground-inside': '试选「限飞时只接广场内订单」。',
         'plaza-ground-other': '试选「按预计送达派单」，或给写字楼站补一架无人机。',
-        'valley-night-inside': '试把地面站建在夜市南口，或再购买一辆地面车。',
-        'valley-night-east': '试在谷地新建中转站，或购买一架货运机。',
+        'valley-night-inside': '试把车库建在夜市南口，或再购买一辆配送车。',
+        'valley-night-east': '试在谷地新建充电站，或购买一架货运无人机。',
       },
       marketRoof: {
         east: '开班前试用东侧近店屋顶，给起降点配两架无人机。',
@@ -727,26 +779,26 @@ export const STR = {
     mealChoice: '团餐专班安排给第 {batchNumber} 批',
     mealUnused: '本班未安排团餐专班',
     mealPriorityUnavailable: '请在纸条标出的时段内安排专班，每班限一次。',
-    // 换一套订单：通过的关卡在开班纸条上换到另一套订单，编号 0 是原来的订单。换过的订单单独记成绩。中间的空格是全角空格
+    // 更换订单组：通过的关卡在开班纸条上换到另一组订单，编号 0 是原来的订单。换过的订单单独记成绩。中间的空格是全角空格
     orders: {
-      switch: '换一套订单',
-      original: '换回原来的订单',
+      switch: '更换订单组',
+      original: '恢复原订单组',
       label: '订单组 {orders}',
-      help: '这套订单的成绩单独记录，不计入通关、进阶成绩和首次通过的奖励。',
+      help: '本组订单的成绩单独记录，不计入通关、进阶成绩和首次通过奖励。',
       score: '订单组 {orders}　准时 {onTime}/{total}',
     },
-    // 挑战码写在开班纸条和结算纸条上，复制后发给别人，别人在地图册里输入就能打开同一关的同一套订单
+    // 挑战码写在开班纸条和结算纸条上，复制后发给别人，别人在地图册里输入就能打开同一关的同一组订单
     code: {
       label: '挑战码',
       copy: '复制',
       copied: '挑战码已复制。',
-      selected: '已选中挑战码。请自行复制。',
+      selected: '已选中挑战码。请手动复制。',
       enter: '输入挑战码',
       placeholder: 'XXXX-XXXX',
       open: '打开',
       format: '挑战码共 8 位，不含 0、1 和字母 A、E、I、L、O、U。',
-      invalid: '挑战码有误。请核对后再输入。',
-      version: '这个挑战码来自另一个版本，无法使用。',
+      invalid: '挑战码无效。请核对后重新输入。',
+      version: '挑战码来自其他游戏版本，无法使用。',
       locked: '「{stage}」在{condition}。',
     },
     airspace: {
@@ -810,6 +862,8 @@ export const STR = {
       marketPeak: '集市订单最集中　{start} 至 {end}',
       // 山城每天定时的限飞：纸条上的段名，状态和时段的写法同广场接驳的 challenge.airspace
       nightMarket: '夜市限飞',
+      // 纸条顶行放不下限飞段名的全名时，夜市限飞和广场限飞都改写成这个短名
+      airspaceShort: '限飞',
     },
     // 速度纸条
     speed: { pause: '暂停', x1: '1×', x2: '2×', x3: '3×', menu: '菜单' },
@@ -820,9 +874,9 @@ export const STR = {
       buildLandingPad: '新建起降点 ¥{price}',
       addBay: '新增停机位 ¥{price}',
       addDrone: '购买无人机 ¥{price}',
-      addCargo: '购买货运机 ¥{price}',
-      buildGroundStation: '新建地面站 ¥{price}',
-      buildTransferStation: '新建中转站 ¥{price}',
+      addCargo: '购买货运无人机 ¥{price}',
+      buildGroundStation: '新建车库 ¥{price}',
+      buildTransferStation: '新建充电站 ¥{price}',
       upgrades: '改装',
       // 地图上显示了、还没开通的片区中间的价签
       openDistrict: '开通{district} ¥{price}',
@@ -853,7 +907,7 @@ export const STR = {
       roof: '起降点　停机位上限 {limit}　¥{price}',
       limit: '起降点 {count}/{limit}',
       forecast: '推演候选屋顶',
-      scope: '各屋顶按配置 {drones} 架无人机、{sequences} 套订单推演',
+      scope: '各屋顶按配置 {drones} 架无人机、{sequences} 组订单推演',
       result: '已比较 {count} 块屋顶',
       noDifference: '本次未辨出明显较差的屋顶',
       quality: { better: '推演较好', middle: '推演一般', worse: '推演较差' },
@@ -876,6 +930,7 @@ export const STR = {
       dropByCancel: '{district}　保星需取消率低于 {needCancelRate}%　近两日 {cancelRate}%，今日日结仍未达标将降一星',
       padRoofs: '看起降点屋顶',
       campusOpening: '开业第 {day} 天，订单量约为平时的 {percent}%',
+      campusRamp: '开业第 {day} 天，普通单约为平时的 {percent}%。配齐 4 架或到第 8 天恢复正常。',
       campusFleet: '本地无人机 {count} 架，建议配到 {target} 架',
       campusStation: '查看大学城站点',
     },
@@ -947,40 +1002,40 @@ export const STR = {
       sorties: '派出架次　{count}',
       buyTitle: '本站可购买',
       expandFleet: '加停机位和无人机 ¥{price}',
-      // 站里有货运机时，在无人机一行下面写几架。占停机位、速度、航程、载量写在购买货运机一项下面，数取自内容表 cargo_v1
-      cargo: '其中货运机 {count} 架',
+      // 站里有货运无人机时，在无人机一行下面写几架。占停机位、速度、航程、载量写在购买货运无人机一项下面，数取自内容表 cargo_v1
+      cargo: '其中货运无人机 {count} 架',
       cargoSpec: '占 {bays} 个停机位　速度较慢　航程较长　每趟最多 {capacity} 份',
     },
-    // 山城谷地环路上的地面站：新建时在路口上的价签，选中一座地面站时旁边的小卡。
-    // 站号写成「{station}号地面站」，{station} 用 stationNumeral。派单方式的两个名称在山城里同谷地夜市的 challenge.valleyNight.modes，
+    // 山城谷地环路上的车库：新建时在路口上的价签，选中一座车库时旁边的小卡。
+    // 站号写成「{station}号车库」，{station} 用 stationNumeral。派单方式的两个名称在山城里同谷地夜市的 challenge.valleyNight.modes，
     // 别的城市同广场地面配送的 challenge.plazaGround.modes，界面按城市取（ui/ground.ts 的 groundModeLabels）。
-    // 退回一行的写法与站点小卡和中转站相同：当日{购买或新建}的{对象}可退还 ¥{refund}。
+    // 退回一行的写法与站点小卡和充电站相同：当日{购买或新建}的{对象}可退还 ¥{refund}。
     ground: {
-      prompt: '选择环路上的一个路口建地面站。',
-      limit: '地面站 {count}/{limit}',
-      nodeTag: '建地面站 ¥{price}',
-      title: '{station}号地面站',
+      prompt: '选择环路上的一个路口建车库。',
+      limit: '车库 {count}/{limit}',
+      nodeTag: '建车库 ¥{price}',
+      title: '{station}号车库',
       slots: '车位 {count}/{limit}',
-      buyTitle: '本站可购买',
-      buyVehicle: '购买地面车 ¥{price}',
+      buyTitle: '可购买',
+      buyVehicle: '购买配送车 ¥{price}',
       vehicleSpec: '只在谷地行驶　不受限飞和电量影响　每趟最多 {capacity} 份',
       mode: '派单方式',
-      refundVehicle: '当日购买的地面车可退还 ¥{refund}。',
-      refundStation: '当日新建的地面站可退还 ¥{refund}。',
+      refundVehicle: '当日购买的配送车可退还 ¥{refund}。',
+      refundStation: '当日新建的车库可退还 ¥{refund}。',
     },
-    // 山城谷地四角的中转站：新建时在候选位置上的价签，选中一座中转站时旁边的小卡。
-    // 站号写成「{station}号中转站」，{station} 用 stationNumeral。小卡写充电位的占用、排队的无人机数和今日补电的次数，
+    // 山城谷地四角的充电站：新建时在候选位置上的价签，选中一座充电站时旁边的小卡。
+    // 站号写成「{station}号充电站」，{station} 用 stationNumeral。小卡写充电位的占用、排队的无人机数和今日充电的次数，
     // 排队一行只在有无人机排队时写。退回一行在当日新建时写，现在退不了时变淡，下面写原因（reasons 里 transferBusy 和 transferNeeded）
     transfer: {
-      prompt: '选择谷地的一处候选位置建中转站。',
-      limit: '中转站 {count}/{limit}',
-      spotTag: '建中转站 ¥{price}',
-      title: '{station}号中转站',
-      desc: '为送远途订单的无人机补电',
+      prompt: '选择谷地四角的一处空地建充电站。',
+      limit: '充电站 {count}/{limit}',
+      spotTag: '建充电站 ¥{price}',
+      title: '{station}号充电站',
+      desc: '为送远途订单的无人机充电',
       slots: '充电位 {count}/{limit}',
-      queue: '排队 {count} 架',
-      visits: '今日补电 {count} 次',
-      refund: '当日新建的中转站可退还 ¥{refund}。',
+      queue: '{count} 架等待充电',
+      visits: '今日充电 {count} 次',
+      refund: '当日新建的充电站可退还 ¥{refund}。',
     },
     // 数据员的推演：入口按钮，改装单顶部的次数，推演单上的各行。option 是推演的选项名称，{station} 用 stationNumeral，
     // {level} 是起降口升到的等级，{column} 是调度台的栏名，{card} 是卡名，{peak} 是高峰名。
@@ -1024,9 +1079,9 @@ export const STR = {
         nearestBuy: '就近降落',
         nearestOn: '开启就近降落',
         nearestOff: '关闭就近降落',
-        airPickupBuy: '空中接单',
-        airPickupOn: '开启空中接单',
-        airPickupOff: '关闭空中接单',
+        airPickupBuy: '返程接单',
+        airPickupOn: '开启返程接单',
+        airPickupOff: '关闭返程接单',
         flightSpeed: '机型提速 {level} 级',
         battery: '长续航电池',
         quickHandover: '快速交接 {level} 级',
@@ -1092,12 +1147,12 @@ export const STR = {
   },
 
   /**
-   * 站长手册：菜单里的小册子，十二项可选目标，每项一行，写目标和达成的游戏日，没达成的写最好的一次。
+   * 成就：菜单里的一页，十二项可选目标，每项一行，写目标和达成的游戏日，没达成的写最佳成绩。
    * 每达成若干项解锁一种屋顶装饰，装饰的名称在 cityLife.decorations。目标的门槛是参数，取自内容表 handbook_v1.ts。
    * 目标是名词短语，不加句号。
    */
   handbook: {
-    title: '站长手册',
+    title: '成就',
     close: '关闭',
     progress: '已达成 {done} 项，共 {total} 项',
     reward: '每达成 {count} 项，解锁一种屋顶装饰',
@@ -1109,38 +1164,38 @@ export const STR = {
     // 达成目标之后的系统提示。目标和装饰的名称各用「」括起来，几个名称之间用顿号，一次达成四项以上时只写项数
     quote: '「{name}」',
     noticeJoin: '、',
-    noticeGoals: '已达成站长手册目标{goals}。',
-    noticeCount: '已达成 {count} 项站长手册目标。',
+    noticeGoals: '已达成成就{goals}。',
+    noticeCount: '已达成 {count} 项成就。',
     noticeDecorations: '屋顶装饰{names}已解锁。',
     // 每项目标的写法与核心的判定一致（core/campaign/handbook.ts）：「不少于」和「达到」都含门槛本身。
     // 少量站点一项看老街、写字楼区和大学城三个片区，站点数把起降点也算在内
     goals: {
-      noonOnTime: '订单不少于 {orders} 单的午高峰，准时率达到 {pct}%',
-      eveningOnTime: '订单不少于 {orders} 单的晚高峰，准时率达到 {pct}%',
-      cleanPeak: '订单不少于 {orders} 单的一场高峰，没有一单超时或取消',
-      noCancelDay: '订单不少于 {orders} 单的一天，没有一单取消',
-      onTimeDay: '一天准时送达不少于 {orders} 单',
-      incomeDay: '一天收入达到 ¥{income}',
+      noonOnTime: '单场午高峰订单不少于 {orders} 单且准时率达到 {pct}%',
+      eveningOnTime: '单场晚高峰订单不少于 {orders} 单且准时率达到 {pct}%',
+      cleanPeak: '单场高峰订单不少于 {orders} 单且无超时和取消',
+      noCancelDay: '单日订单不少于 {orders} 单且无取消',
+      onTimeDay: '单日准时送达不少于 {orders} 单',
+      incomeDay: '单日收入达到 ¥{income}',
       steadyDays: '连续 {days} 天，每天完成订单不少于 {orders} 单且准时率达到 {pct}%',
       fewStations: `${DISTRICTS[0]}、${DISTRICTS[1]}和${DISTRICTS[2]}同时达到{stars}星时，站点和起降点合计不超过 {stations} 个`,
       groupMeal: '一次团餐全部准时送达',
-      businessTier: '签下不少于 {count} 条业务且全部在{tier}及以上',
-      droneDay: '一架无人机一天送达不少于 {orders} 单',
-      allFiveStars: '结局之后，原城的每个片区都达到{stars}星',
+      businessTier: '签约业务不少于 {count} 条且均在{tier}及以上',
+      droneDay: '单架无人机单日送达不少于 {orders} 单',
+      allFiveStars: '结局后原城各片区均达到{stars}星',
     },
     best: {
-      noonOnTime: '最好一次 {value}%',
-      eveningOnTime: '最好一次 {value}%',
-      cleanPeak: '最好一次 超时和取消共 {value} 单',
-      noCancelDay: '最好一次 取消 {value} 单',
-      onTimeDay: '最好一次 {value} 单',
-      incomeDay: '最好一次 ¥{value}',
-      steadyDays: '最好一次 连续 {value} 天',
-      fewStations: '最好一次 {value} 个片区达到{stars}星',
-      groupMeal: '最好一次 {value}%',
-      businessTier: '最好一次 {value} 条业务达到{tier}',
-      droneDay: '最好一次 {value} 单',
-      allFiveStars: '最好一次 {value} 个片区达到{stars}星',
+      noonOnTime: '最佳　{value}%',
+      eveningOnTime: '最佳　{value}%',
+      cleanPeak: '最佳　超时和取消共 {value} 单',
+      noCancelDay: '最佳　取消 {value} 单',
+      onTimeDay: '最佳　{value} 单',
+      incomeDay: '最佳　¥{value}',
+      steadyDays: '最佳　连续 {value} 天',
+      fewStations: '最佳　{value} 个片区达到{stars}星',
+      groupMeal: '最佳　准时率 {value}%',
+      businessTier: '最佳　{value} 条业务达到{tier}',
+      droneDay: '最佳　{value} 单',
+      allFiveStars: '最佳　{value} 个片区达到{stars}星',
     },
   },
 
@@ -1172,9 +1227,9 @@ export const STR = {
     // 选「{片区}优先」时
     prioName: '片区优先',
     pickDistrict: '选择优先配送的片区',
-    // 每张卡上的按钮：点了翻到背面，看一段这张卡规则的示意，再点翻回正面。{card} 是卡名，读屏用
-    demo: '查看示意',
-    demoLabel: '{card}示意',
+    // 每张卡上的按钮：点了翻到背面，看一段这张卡规则的演示，再点翻回正面。{card} 是卡名，读屏用
+    demo: '查看演示',
+    demoLabel: '{card}演示',
     // 白板底部的小票条
     lastPeak: '昨日{peak}　准时率 {onTime}%　取消 {cancelled}　收入 ¥{revenue}',
     lastPeakNone: '昨日该时段暂无记录',
@@ -1207,14 +1262,14 @@ export const STR = {
     tripleBox: { name: '三层货箱 ¥{price}', desc: '每趟最多携带三张普通订单，大单占两层', when: '双层货箱经常装满，且还有同店或顺路订单等待', metric: '每趟单数' },
     // 买下之后这一行变成开关，写法与就近降落相同
     airPickup: {
-      name: '空中接单 ¥{price}',
+      name: '返程接单 ¥{price}',
       desc: '回站途中或在站点上空等待降落的空闲无人机可直接接单',
       // 有每天定时限飞的城市（山城）才有这一行，写在说明下面，写法同适用条件。
-      // 暂停从限飞开始前一趟飞行的最长用时（核心的 longestTripSteps）处起，到限飞结束为止，山城里起点都在下午
-      pause: '暂停时段　每天下午到夜市限飞结束',
+      // 暂停从限飞开始前一趟飞行的最长用时（核心的 longestTripSteps）处起，到限飞结束为止。{start} 和 {end} 是时刻，起点由界面按现在的电池、提速和货运无人机算出
+      pause: '暂停时段　每天 {start} 至 {end}',
       when: '订单等待派出时无人机回站飞行较多',
       metric: '回站飞行占比、等待无人机用时',
-      ownedName: '空中接单',
+      ownedName: '返程接单',
       ownedOn: '已开启',
       ownedOff: '已关闭',
       turnOn: '开启',
@@ -1322,10 +1377,10 @@ export const STR = {
     campusReserveCancel: '取消大学城留款',
     campusReserveBefore: '开启后，采购员等大学城出现再保留 ¥{price}。',
     campusReserveAfter: '开启后，采购员至少保留 ¥{price}，直到大学城开通。',
-    eastReserve: '为东坡住宅留款',
-    eastReserveCancel: '取消东坡住宅留款',
-    eastReserveBefore: '开启后，采购员等东坡住宅出现再保留 ¥{price}。',
-    eastReserveAfter: '开启后，采购员至少保留 ¥{price}，直到东坡住宅开通。',
+    eastReserve: '为东坡小区留款',
+    eastReserveCancel: '取消东坡小区留款',
+    eastReserveBefore: '开启后，采购员等东坡小区出现再保留 ¥{price}。',
+    eastReserveAfter: '开启后，采购员至少保留 ¥{price}，直到东坡小区开通。',
     specialistReserve: '为商务专员留款',
     specialistReserveCancel: '取消招聘留款',
     specialistReserveHelp: '采购员至少保留 ¥{price}，商务专员到岗后解除。',
@@ -1377,7 +1432,7 @@ export const STR = {
     // 山城的糖水类店是茶铺、冰粉店、凉糕店和凉虾店，所以单独写一句
     teaDispatchMountain: '咖啡店、茶铺和甜品店陆续出单。每批向同一栋楼配送两到三单',
     nightDispatch: '炒饭店和烧烤店陆续出单。大学城开通后约 40% 的订单跨片区',
-    nightDispatchMountain: '炒饭店和烧烤店陆续出单。东坡住宅开通后约 40% 的订单跨片区',
+    nightDispatchMountain: '炒饭店和烧烤店陆续出单。东坡小区开通后约 40% 的订单跨片区',
     breakfastDispatch: '早餐店在 9:55 至 10:40 陆续出单，送往同片区',
     expressDispatch: '同片区短程，承诺 {seconds} 秒送达。每份价格提高 55%',
     crossDispatch: '每单都送往另一个片区，承诺 {seconds} 秒送达。每份价格提高 45%',
@@ -1398,6 +1453,9 @@ export const STR = {
     rainNotice: '{when} {start} 至 {end} 有雨，普通订单量增加 15%，单价提高 20%，飞行速度降低 8%',
     festivalNotice: '{when} {start} 至 {end}，{shop}店庆，订单量增至平时的三倍',
     surgeNotice: '{when} {time}，{line}预计多约四分之一的订单',
+    // 事件日的说明。日程纸条上写在事件那一条的下面，日结小票上写在明日事件预报的下面。只在结局之前并且 BUSINESS_EVENTS_V1.protectStars 为真时显示。eventStarNote 给下雨和店庆。surgeStarNote 给业务突增
+    eventStarNote: '该场高峰不计入降星',
+    surgeStarNote: '该批订单不计入降星',
     tomorrowChanges: '业务预告　{changes}',
     changeSeparator: '、',
     tomorrowSign: '明日开始接单',
@@ -1444,6 +1502,14 @@ export const STR = {
   /** 高峰小结。 */
   summary: {
     title: '{peak}小结',
+    campus: {
+      title: '大学城开业 · 首个完整晚高峰',
+      local: '结算时大学城有 {local} 架本地无人机。',
+      setup: '第 3 至 7 天按本地机队接单，配齐 4 架可接满。',
+      stagger: '大学城开业首周，写字楼错峰订餐，优先选本区店铺。',
+      support: '大学城 {total} 单普通单，写字楼区接了 {count} 单。',
+      office: '同期写字楼区普通单准时 {onTime}/{total} 单。',
+    },
     period: '第 {day} 天  {start}-{end}',
     rows: { orders: '接单', onTime: '准时送达', late: '已超时', lateOpen: '其中仍未送达', cancelled: '已取消', revenue: '收入' },
     districtHeader: '各片区准时率',
@@ -1484,20 +1550,20 @@ export const STR = {
   },
 
   /**
-   * 航线回看：高峰小结底部和配送数据里的入口，地图上方的回看条。
-   * 回看条写标题、重放和收起两个按钮、画到的时刻，下面一行是各站的趟数和单数，每站一段，末尾是一句图例。
+   * 航线回放：高峰小结底部和配送数据里的入口，地图上方的回放条。
+   * 回放条写标题、重播和关闭两个按钮、画到的时刻，下面一行是各站的趟数和单数，每站一段，末尾是一句图例。
    * 每段开头的 {name} 是站点小卡的标题：站点写「{站号}号站」，起降点写「{站号}号起降点」，用 hud.card.title 和 hud.card.padTitle。
    */
   routes: {
-    open: '回看本场航线',
-    replay: '重放',
-    close: '收起',
+    open: '航线回放',
+    replay: '重播',
+    close: '关闭',
     title: '第 {day} 天{peak}航线',
     station: '{name}　{trips} 趟　{orders} 单',
-    legend: '虚线表示超时。叉表示取消。',
-    // 有地面车的城市（山城）在图例末尾再写一句：地面车送的订单没有航线可画
-    legendGround: '地面车配送的订单不显示航线。',
-    // 配送数据里列出最近几场还能回看的高峰
+    legend: '虚线表示超时。叉号表示取消。',
+    // 有配送车的城市（山城）在图例末尾再写一句：配送车送的订单没有航线可画
+    legendGround: '由配送车送达的订单不显示航线。',
+    // 配送数据里列出最近几场还能回放的高峰
     recent: '近期高峰',
     recentRow: '第 {day} 天{peak}　{orders} 单',
   },
@@ -1541,18 +1607,18 @@ export const STR = {
       flightSpeed: '机型提速 {level} 级。每单在途 {after} 秒，不升级时 {twin} 秒。',
       handling: '快速交接 {level} 级。每单作业 {after} 秒，不升级时 {twin} 秒。',
     },
-    // 日结二选一：日结小票下面的两张奖励卡。奖励从午高峰开始生效，到下一次日结时失效。
-    // 提示里写出午高峰开始前改选的入口（配送数据页里的「查看最近日结」），和没选时生效的那一张（写「预选」的第一张）。
+    // 日结二选一：日结小票下面的两张加成卡。加成从午高峰开始生效，到下一次日结时失效。
+    // 提示里写出午高峰开始前改选的入口（配送数据页里的「查看最近日结」），和没选时生效的那一张（写「默认」的第一张）。
     // {count} 是借用的架数，{percent} 是百分数。卡面说明动词开头，省略主语，不加句号。
     // 适用条件的写法同改装单：飞行加速和交接加速的条件沿用机型提速和快速交接的 when
     reward: {
-      heading: '明日奖励',
-      hint: `二选一。奖励从明日午高峰起生效，到下一次日结失效。午高峰开始前可在「${SERVICE_PAGE}」里点「${DAY_END_REOPEN}」改选。未选时，标「${REWARD_DEFAULT_MARK}」的一张生效。`,
-      locked: '奖励已生效，到下一次日结失效。',
+      heading: '明日加成',
+      hint: `二选一。加成从明日午高峰起生效，到下一次日结失效。午高峰开始前可在「${SERVICE_PAGE}」里点「${DAY_END_REOPEN}」改选。未选时，标「${REWARD_DEFAULT_MARK}」的一张生效。`,
+      locked: '加成已生效，到下一次日结失效。',
       chosen: '已选',
       defaulted: REWARD_DEFAULT_MARK,
       lent: '已借用 {count} 架无人机。',
-      notLent: '未借到无人机。各站点没有空闲停机位。',
+      notLent: '未能借用无人机。各站点均无空闲停机位。',
       cards: {
         loan: { name: '借用无人机', effect: '午高峰起借用 {count} 架无人机', when: '适用条件　订单多于运力' },
         price: { name: '午高峰加价', effect: '午高峰订单金额增加 {percent}%', when: '适用条件　运力有余' },
@@ -1582,7 +1648,7 @@ export const STR = {
       autoDispatchOn: { title: '自动派单', body: '开局的订单送完后，空闲无人机会自动接单。', when: '开局的订单全部送达' },
       firstRedOrder: { title: '给待派单提优先级', body: '标红的小票等得较久。想让哪张待派单先送，就点那张小票。', when: '自动派单后出现等待较久的订单' },
       boardReady: { title: '调整派单', body: '从菜单打开「调度设置」，可调整派单先后、合单和跨站协同。需要检查一场高峰时，也可从高峰小结打开。', when: '调度设置开放后' },
-      canAddBay: { title: '为本站添置无人机', body: '点屋顶上的站点查看空位和报价。有空位就能添置无人机，满了可以先加停机位。', when: '日结后资金达到购置门槛' },
+      canAddBay: { title: '为本站购买无人机', body: '点屋顶上的站点查看空位和报价。有空位时购买无人机，没有空位时先新增停机位。', when: '日结后资金达到购置门槛' },
       dataClerk: { title: '比较两种方案', body: '在「配送数据」点「显示推演按钮」，再选择要比较的改装、业务或派单方案。', when: '数据员到岗后' },
       gateBusy: { title: '处理起降排队', body: '点提示中的站点查看起降等待。本站起降排队较长时，可查看升级起降口的价格。', when: '本站某场高峰出现较长的起降等待' },
       openOffice: { title: '开通新片区', body: '点地图上的片区价签，先看开放日期、建站和配机的预算。', when: '地图上出现可筹备的片区' },
@@ -1596,14 +1662,14 @@ export const STR = {
       maps: { title: '地图、挑战与存档', body: '在菜单的「地图」切换城市或选择挑战。挑战结束可回到出发时的经营档。「新开一局」可以另开一份经营进度。每座城可在「存档」里切换经营档，每局可另存三份手动档。', when: '菜单随时可以打开' },
       activities: { title: '预约片区活动', body: '从片区纸条打开活动，先看开始时刻、订单量和当前高峰，再决定是否预约。', when: '片区开放活动预约后' },
       mountain: {
-        title: '山城的续航',
-        body: '从西坡送往东坡较远的楼，满电也无法往返。可以在谷地建站，建中转站补电，购买货运机，或者建地面站，用车送谷地里的单。',
+        title: '处理远途订单',
+        body: '从西坡往返东坡较远的楼，满电航程不足。购买货运无人机，或在谷地建充电站。',
         when: '从地图进入山城',
       },
-      valleyGround: { title: '谷地建地面站', body: '谷地广场开通后，点「新建地面站」，再选环路上的一个路口。站里可以购买地面车。地面车只在谷地行驶，不受限飞和电量影响。', when: '谷地广场开通后' },
-      transferStation: { title: '谷地建中转站', body: '远途订单送完后，无人机电量可能不够回站。点「新建中转站」，再选谷地四角的一处。无人机先到中转站补电，再飞回站。', when: '谷地广场开通后' },
-      cargoDrone: { title: '购买货运机', body: '在站点小卡里购买货运机。货运机适合送远途订单。它航程长、载量大、速度较慢。每架占两个停机位。', when: '日结后资金达到购置门槛' },
-      nightMarket: { title: '夜市限飞', body: '日程纸条上标出夜市每天的限飞时段。限飞时无人机进不了夜市。经过夜市的航线需要绕飞。夜市里的订单要等到解禁，或者由地面车直接送入。', when: '谷地广场开通后' },
+      valleyGround: { title: '在谷地建车库', body: '点「新建车库」，选环路上的路口。在车库购买配送车。配送车送谷地内订单，不受限飞和电量影响。', when: '谷地广场开通后' },
+      transferStation: { title: '在谷地建充电站', body: '点「新建充电站」，选谷地四角的一处空地。远途订单送达后，无人机在此充电再回站。', when: '谷地广场开通后' },
+      cargoDrone: { title: '购买货运无人机', body: '点屋顶上的站点，在小卡里购买货运无人机。用它送远途订单。航程较长、载量较大、速度较慢。每架占两个停机位。', when: '日结后资金达到购置门槛' },
+      nightMarket: { title: '夜市限飞', body: '在日程纸条查看限飞时段。限飞时无人机绕开夜市。用配送车送夜市内订单，或等待解禁。', when: '谷地广场开通后' },
     },
   },
   tips: {
@@ -1616,7 +1682,7 @@ export const STR = {
     // 第一场午高峰小结之后
     boardReady: '从菜单打开调度设置，可以调整派单顺序。',
     // 第一次日结之后，资金达到价签开放的数（内容表 UNLOCKS_V1.priceTagsBalance）
-    canAddBay: '点屋顶上的站点查看空位。有空位就能添置无人机，满了可以先加停机位。',
+    canAddBay: '点屋顶上的站点查看空位。有空位时购买无人机，没有空位时先新增停机位。',
     // 与上一条同时：价签开放时数据员到岗，推演不收费
     dataClerk: '在配送数据里开启推演，可以比较两种方案。',
     // 第一次有站点在一场高峰里有无人机排队（等待起飞或等待降落）的时间大于一成，内容表 NOTES_V1.gateBusyPct
@@ -1633,10 +1699,10 @@ export const STR = {
 
   /** 系统提示里不是命令失败的几条。命令失败的原因在 reasons。 */
   system: {
-    // 选中当天买的东西时，小卡里按退的是什么分别写：写法同地面站和中转站的退回一行。键是 RefundOption 的 what
+    // 选中当天买的东西时，小卡里按退的是什么分别写：写法同车库和充电站的退回一行。键是 RefundOption 的 what
     refundAvailable: {
       drone: '当日购买的无人机可退还 ¥{refund}。',
-      cargo: '当日购买的货运机可退还 ¥{refund}。',
+      cargo: '当日购买的货运无人机可退还 ¥{refund}。',
       bay: '当日新增的停机位可退还 ¥{refund}。',
       station: '当日新建的站点可退还 ¥{refund}。',
       pad: '当日新建的起降点可退还 ¥{refund}。',
@@ -1649,9 +1715,9 @@ export const STR = {
     // 改装单里切换就近降落的开关之后
     nearestOn: '就近降落已开启。',
     nearestOff: '就近降落已关闭。',
-    // 改装单里切换空中接单的开关之后
-    airPickupOn: '空中接单已开启。',
-    airPickupOff: '空中接单已关闭。',
+    // 改装单里切换返程接单的开关之后
+    airPickupOn: '返程接单已开启。',
+    airPickupOff: '返程接单已关闭。',
     saved: '已保存。',
     saveCorrupt: '存档已损坏，已恢复为 {savedAt} 的备份。',
     awayIncome: '获得离线收益 ¥{amount}。',
@@ -1666,7 +1732,7 @@ export const STR = {
     saveAllBad: '存档已损坏，已开始新游戏。',
     // 存档是更新的版本写的，这个版本读不了：存档没有坏，也不会被动。开了新游戏，这一局不自动保存。
     // 打开页面时显示，这一局里点保存、切换城市、换存档被拒绝时也显示
-    saveNewerVersion: '存档来自较新的版本，无法读取。已开始新游戏。本局不会保存。请用较新版本打开存档。',
+    saveNewerVersion: '存档来自较新的版本，无法读取。已开始新游戏。本局无法保存。请用较新版本打开存档。',
     // 保存没有成功，例如浏览器的存储空间满了。导出存档是菜单里的一项
     saveFailed: '保存失败，可先导出存档。',
     // 浏览器没有 WebGL，地图画不出来。界面其余部分照常显示。词表里不写技术名词，浏览器里这一项通常叫「使用图形加速功能」
@@ -1683,8 +1749,8 @@ export const STR = {
     // 没有空停机位，屋顶还能加
     noFreeBay: '该站点没有空闲停机位',
     bayTotalFull: '无人机总数已达停机位总数',
-    // 买货运机要空着两个停机位
-    cargoNeedsBays: '货运机需要 {count} 个空闲停机位',
+    // 买货运无人机要空着两个停机位
+    cargoNeedsBays: '货运无人机需要 {count} 个空闲停机位',
     // 没有空停机位，屋顶已经放满
     bayLimitReached: '停机位已达上限（{limit} 个）',
     // 没有选中站点
@@ -1722,24 +1788,24 @@ export const STR = {
     droneBusy: '无人机尚未回站',
     // 退一座还有无人机的站点。站点内不能有无人机，先把无人机退掉
     stationDronesAway: '需要先退还站点内的无人机',
-    // 在已经有地面站的路口建地面站
-    groundNodeTaken: '该路口已有地面站',
-    // 地面站的数量到了上限
-    groundStationLimit: '地面站已达上限',
-    // 地面站的车位放满了
-    vehicleSlotsFull: '地面站的车位已达上限',
-    // 退一辆不在地面站里的地面车（在送单、在回站的路上），或者已经接了单的地面车
-    vehicleBusy: '地面车尚未回站',
-    // 退一座还有地面车的地面站，先把车退掉
-    groundStationHasVehicles: '需要先退还地面站内的地面车',
-    // 在已经有中转站的候选位置建中转站
-    transferSpotTaken: '该位置已有中转站',
-    // 中转站的数量到了上限
-    transferStationLimit: '中转站已达上限',
-    // 退一座还有无人机正飞往、排队或补电的中转站
-    transferBusy: '需要先等无人机离开中转站',
-    // 退一座还有无人机送完远途订单要来补电的中转站
-    transferNeeded: '有远途订单的无人机需要在此补电',
+    // 在已经有车库的路口建车库
+    groundNodeTaken: '该路口已有车库',
+    // 车库的数量到了上限
+    groundStationLimit: '车库已达上限',
+    // 车库的车位放满了
+    vehicleSlotsFull: '车位已达上限',
+    // 退一辆不在车库里的配送车（在送单、在回站的路上），或者已经接了单的配送车
+    vehicleBusy: '配送车尚未返回车库',
+    // 退一座还有配送车的车库，先把车退掉
+    groundStationHasVehicles: '需要先退还车库内的配送车',
+    // 在已经有充电站的候选位置建充电站
+    transferSpotTaken: '该位置已有充电站',
+    // 充电站的数量到了上限
+    transferStationLimit: '充电站已达上限',
+    // 退一座还有无人机正飞往、排队或充电的充电站
+    transferBusy: '充电站正在使用',
+    // 退一座还有无人机送完远途订单要来充电的充电站
+    transferNeeded: '送远途订单的无人机需要在此充电',
     // 退停机位之后无人机数会超过停机位数
     bayInUse: '停机位不足以停放现有无人机',
     // 重复购买只能买一次的改装
@@ -1774,7 +1840,7 @@ export const STR = {
     weekMealInvalid: '无法采用这个出餐批次',
     southMarketFairUnavailable: '这场赶集活动已报名，或暂未开放',
     districtActivityUnavailable: '活动时段已约满，或所选出机站不可用',
-    // 日结二选一：午高峰开始之后奖励已经生效，不能再改
+    // 日结二选一：午高峰开始之后加成已经生效，不能再改
     dailyRewardUnavailable: '午高峰开始后无法改选',
     // 点了一张已经派出、或者已经点过的订单
     orderNotWaiting: '订单已在配送或已排在最前',
@@ -1826,8 +1892,8 @@ export const STR = {
       lessUnclear: '准时订单较开局策略少 {count} 单，差别不明显',
       // 准时单数相同
       same: '准时订单与开局策略相同',
-      // 订单不多于运力，两套策略的准时单数相同时写这一句，代替 same
-      lowLoad: '本场订单未超出运力，两套策略结果接近',
+      // 订单不多于运力，两种策略的准时单数相同时写这一句，代替 same
+      lowLoad: '本场订单未超出运力，两种策略结果接近',
     },
     // 纪录，写在数的后面
     record: {
@@ -1995,7 +2061,7 @@ export const SHOPS: readonly ShopText[] = SHOP_TEXT.map((shop, id) => {
 });
 
 /**
- * 山城的店名，下标为山城地图的店铺编号：西坡餐街 0 到 16，谷地广场 17 到 28，东坡住宅 29 到 34，山顶景区 35 到 39。
+ * 山城的店名，下标为山城地图的店铺编号：西坡餐街 0 到 16，谷地广场 17 到 28，东坡小区 29 到 34，山顶景区 35 到 39。
  * 片区内按热度从高到低排。口味取小面、抄手、豆花饭、凉糕、火锅、烧烤这类山城常见的吃食，店名同样用家庭小店式的命名，不用现实中的连锁品牌名。
  */
 const MOUNTAIN_SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
@@ -2006,7 +2072,7 @@ const MOUNTAIN_SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '转角抄手', dish: '红油抄手', district: 0 },
   { name: '老石冒菜', dish: '肥牛冒菜', district: 0 },
   { name: '半山凉糕', dish: '红糖凉糕', district: 0 },
-  { name: '吊脚串串', dish: '牛油串串', district: 0 },
+  { name: '吊脚楼串串', dish: '牛油串串', district: 0 },
   { name: '石阶烧烤', dish: '烤五花肉', district: 0 },
   { name: '陈姨糍粑', dish: '黄豆粉糍粑', district: 0 },
   { name: '巷尾担担面', dish: '担担面', district: 0 },
@@ -2015,32 +2081,32 @@ const MOUNTAIN_SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '坡下小火锅', dish: '毛肚小火锅', district: 0 },
   { name: '老井冰粉', dish: '水果冰粉', district: 0 },
   { name: '马师傅炒饭', dish: '酱油炒饭', district: 0 },
-  { name: '栏杆烤鱼', dish: '麻辣烤鱼', district: 0 },
+  { name: '码头烤鱼', dish: '麻辣烤鱼', district: 0 },
   { name: '杨记豌杂面', dish: '豌杂面', district: 0 },
   // 谷地广场，12 家
   { name: '坝子锅盔', dish: '牛肉锅盔', district: 1 },
   { name: '桥头酸辣粉', dish: '酸辣粉', district: 1 },
-  { name: '灯下烤串', dish: '烤牛肉串', district: 1 },
+  { name: '老周烤串', dish: '烤牛肉串', district: 1 },
   { name: '广场咖啡', dish: '冰美式', district: 1 },
   { name: '钟楼茶铺', dish: '桂花冰茶', district: 1 },
   { name: '井边凉虾', dish: '红糖凉虾', district: 1 },
   { name: '石桥牛杂面', dish: '牛杂小面', district: 1 },
-  { name: '灯市炒饭', dish: '回锅肉炒饭', district: 1 },
+  { name: '孙记炒饭', dish: '回锅肉炒饭', district: 1 },
   { name: '亭子烧白饭', dish: '烧白饭', district: 1 },
-  { name: '井台冰粉', dish: '醪糟冰粉', district: 1 },
+  { name: '张姐冰粉', dish: '醪糟冰粉', district: 1 },
   { name: '二楼火锅', dish: '鸳鸯小锅', district: 1 },
   { name: '市口抄手', dish: '清汤抄手', district: 1 },
-  // 东坡住宅，6 家
+  // 东坡小区，6 家
   { name: '院口豆花饭', dish: '豆花饭', district: 2 },
   { name: '坡上冒菜', dish: '麻辣冒菜', district: 2 },
   { name: '东院包子', dish: '鲜肉包子', district: 2 },
-  { name: '晚归炒饭', dish: '蛋炒饭', district: 2 },
+  { name: '老刘炒饭', dish: '蛋炒饭', district: 2 },
   { name: '梯口小面', dish: '杂酱小面', district: 2 },
   { name: '家属院烧烤', dish: '烤鸡翅', district: 2 },
   // 山顶景区，5 家
   { name: '观景台咖啡', dish: '冰拿铁', district: 3 },
   { name: '云顶茶舍', dish: '山楂冰茶', district: 3 },
-  { name: '石径小面', dish: '小面加蛋', district: 3 },
+  { name: '山门小面', dish: '小面加蛋', district: 3 },
   { name: '索道烧烤', dish: '烤香肠', district: 3 },
   { name: '山顶小锅', dish: '菌汤小火锅', district: 3 },
 ];

@@ -3,8 +3,8 @@ import { advance, applyCommand, createState, hashState, isUnlocked, prioritizeOr
 import type { Command, ConfigOverrides, RuleSet, SimState } from '../src/core/index.ts';
 import { POLICIES, ruleCommands, shoppingList } from '../tools/autoplay-lib.ts';
 import { applyDebug, parseGameParams } from '../src/ui/debug-params.ts';
-import { MemoryStore, SLOTS, StoreError, parseStoredSave, slotKey, unpackSaveText } from '../src/save/index.ts';
-import type { KeyValueStore, SlotName, StorageLike } from '../src/save/index.ts';
+import { MemoryStore, SAVE_VERSION, SLOTS, StoreError, citySlotOptions, parseStoredSave, saveGame, slotKey, unpackSaveText } from '../src/save/index.ts';
+import type { KeyValueStore, SlotName, SlotOptions, StorageLike } from '../src/save/index.ts';
 import { CITY } from './helpers.ts';
 
 /** 测试里用的墙上时间，毫秒。模块里不读时钟，时间都从测试传进去。 */
@@ -40,6 +40,26 @@ export async function readJson(store: KeyValueStore, slot: SlotName, namespace?:
   const unpacked = await unpackSaveText(await readStored(store, slot, namespace));
   if (!unpacked.ok) throw new Error(`${slot} could not be unpacked: ${unpacked.reason.message}`);
   return unpacked.text;
+}
+
+/** 版本号改成比现在的游戏新的存档文本。读档时它是更新的版本写的存档。参数是 JSON 原文，压缩的先用 unpackSaveText 解开。 */
+export function asNewer(json: string): string {
+  const text = json.replace(`"version":${SAVE_VERSION}`, `"version":${SAVE_VERSION + 90}`);
+  if (text === json) throw new Error('the save version was not found in the text');
+  return text;
+}
+
+/** 存三次：主存档是第三次，备份一是第二次，备份二是第一次。返回三次存档时的步数，由新到旧。 */
+export async function threeSaves(store: KeyValueStore, options: SlotOptions = citySlotOptions('original'), seed = 12): Promise<number[]> {
+  const state = createState({ mode: 'campaign', seed });
+  const steps: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    advance(state, 10 * (i + 1));
+    steps.unshift(state.step);
+    const outcome = await saveGame(store, state, WALL + i, options);
+    if (!outcome.ok) throw new Error(`save ${i} failed: ${outcome.message}`);
+  }
+  return steps;
 }
 
 /** 四份存档各自的状态哈希，按 main、backup1、backup2、backup3 的顺序。 */

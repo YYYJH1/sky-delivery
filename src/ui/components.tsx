@@ -31,7 +31,7 @@ import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { SavePanel } from './save-panel.tsx';
-import { PEAK_BANDS, TICK_MARKS, airspaceNameLeft, centeredNameSpan, clockText, dayFraction } from './schedule.ts';
+import { PEAK_BANDS, TICK_MARKS, airspaceNamePlace, centeredNameSpan, clockText, dayFraction } from './schedule.ts';
 import { SettingsPanel } from './settings-panel.tsx';
 import { shiftRecordRows } from './shift-records.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
@@ -257,7 +257,7 @@ export function LivePanel({ d }: { d: UiData }) {
 // ---- 顶部正中：日程纸条 ----
 // 时间轴下面有一条细带，24 格，涂的深浅是前一天各时段占用的无人机的比例。带铺满整条时间轴，每格 30 个游戏分钟，
 // 位置和刻度、高峰区段用同一个比例（schedule.ts 的 PEAK_BANDS、TICK_MARKS、busyCells）。没有前一天的记录时不画这条带。
-// 上方正中是一列纸条：日程纸条在最上面，children 依次摆在它下面（航线回看条）。纸条的高度随下面的预告行变，下面的纸条跟着它走，不按固定的高度留空。
+// 上方正中是一列纸条：日程纸条在最上面，children 依次摆在它下面（航线回放条）。纸条的高度随下面的预告行变，下面的纸条跟着它走，不按固定的高度留空。
 const RULER_WIDTH = 520;
 const RULER_HEIGHT = 62;
 /** 运力占用带：顶边的位置，高度，带下面留的余量。带的起点左边写小字，鼠标停在带上显示说明。 */
@@ -272,7 +272,9 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
   const height = busy === null ? RULER_HEIGHT : BUSY_TOP + BUSY_HEIGHT + BUSY_MARGIN;
   const businessMarks = d.businessPanel?.lines.flatMap((line) => line?.mark == null ? [] : [{ line: line.line, ...line.mark }]) ?? [];
   const expansion = d.businessPanel?.expansion;
-  const eventMark = expansion?.eventMark;
+  // 结局之前的事件不经业务面板，结局之后的事件在业务扩展里，两处不会同时有
+  const eventMark = expansion === undefined ? d.events?.mark : expansion.eventMark;
+  const eventNotices = expansion === undefined ? d.events?.notices ?? [] : expansion.notices;
   const largeMark = expansion?.offer?.marker;
   const mealBatches = challengePanel.value?.mealBatches ?? [];
   // 挑战里取开班纸条给的限飞时段，经营模式里取每天定时的限飞（山城的夜市限飞）
@@ -284,12 +286,14 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
   const airspaceRange = airspace === null ? null : fmt(STR.challenge.airspace.range, { start: clockText(airspace.start), end: clockText(airspace.end) });
   const airspaceLeft = airspace === null ? 0 : dayFraction(airspace.start) * RULER_WIDTH;
   const airspaceWidth = airspace === null ? 0 : dayFraction(airspace.end) * RULER_WIDTH - airspaceLeft;
-  // 时间轴上方一行字：午、晚高峰的段名居中在各自的区段上，业务的段名居中在标记上，限飞段名挪到不压它们的地方
+  // 时间轴上方一行字：午、晚高峰的段名居中在各自的区段上，业务的段名居中在标记上，限飞段名挪到不压它们的地方。
+  // 放不下全名时写短名。短名也放不下就不写。纸条左侧时钟下面那一行仍写限飞的时段
   const takenNames = [
     ...PEAK_BANDS.map((band) => centeredNameSpan(((band.from + band.to) / 2) * RULER_WIDTH, peakName(band.key))),
     ...businessMarks.filter((mark) => mark.line <= 3).map((mark) => centeredNameSpan(((mark.at + (mark.endAt ?? mark.splitAt ?? mark.at)) * RULER_WIDTH) / 2, mark.text)),
   ];
-  const airspaceNameX = airspace === null ? 0 : airspaceNameLeft(airspaceLeft + airspaceWidth / 2, airspaceName, takenNames, RULER_WIDTH);
+  const airspaceNameAt = airspace === null ? null
+    : airspaceNamePlace(airspaceLeft + airspaceWidth / 2, { full: airspaceName, short: STR.hud.schedule.airspaceShort }, takenNames, RULER_WIDTH);
   const fairMark = d.southFair?.mark;
   const districtActivity = d.districtActivities?.marker;
   return (
@@ -335,8 +339,8 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
               <g aria-hidden="true" class="ruler-airspace" data-phase={airspace.phase} data-part={challengeAirspace === null ? 'schedule-night-market' : undefined}>
                 {challengeAirspace === null ? <title>{`${airspaceName} ${airspaceRange}`}</title> : null}
                 <rect x={airspaceLeft} y="18" width={airspaceWidth} height="12" />
-                {/* 限飞时段常落在晚高峰里，段名按 airspaceNameLeft 挪到不压「晚高峰」和业务段名的地方，颜色同限飞的色块 */}
-                <text class="band-name airspace-name" x={airspaceNameX} y="13" text-anchor="start">{airspaceName}</text>
+                {/* 限飞时段常落在晚高峰里，段名按 airspaceNamePlace 挪到不压「晚高峰」和业务段名的地方，颜色同限飞的色块。放不下全名时写短名。短名也放不下就不写 */}
+                {airspaceNameAt === null ? null : <text class="band-name airspace-name" x={airspaceNameAt.left} y="13" text-anchor="start">{airspaceNameAt.text}</text>}
               </g>
             )}
             <line class="ruler-line" x1="0" y1="33" x2={RULER_WIDTH} y2="33" />
@@ -422,10 +426,10 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
             </div>
           )}
         </div>
-        {districtActivity == null && (expansion === undefined || expansion.notices.length === 0) ? null : (
+        {districtActivity == null && eventNotices.length === 0 ? null : (
           <div class="schedule-notices">
             {districtActivity == null ? null : <div data-part="district-activity-announcement">{districtActivity.label}</div>}
-            {expansion?.notices.map((notice) => <div key={notice} data-part="business-notice">{notice}</div>)}
+            {eventNotices.map((notice, index) => <div key={index} data-part="business-notice">{notice}</div>)}
           </div>
         )}
       </Sheet>
@@ -612,7 +616,7 @@ function PadForecast({ d }: { d: UiData }) {
   );
 }
 
-/** 买下之后变成开关的改装：就近降落和空中接单，开关的文字取自词表里各自的一项。 */
+/** 买下之后变成开关的改装：就近降落和返程接单，开关的文字取自词表里各自的一项。 */
 type ToggleText = Readonly<Record<'ownedName' | 'ownedOn' | 'ownedOff' | 'turnOn' | 'turnOff', string>>;
 
 function toggleText(item: UpgradeItem): ToggleText {
@@ -621,7 +625,7 @@ function toggleText(item: UpgradeItem): ToggleText {
 
 /**
  * 改装的第二行：说明，已经买过，没开放的提示，或者要先选一座站。文字都取自词表。
- * 就近降落和空中接单买下之后第二行是开关，由 UpgradeRow 自己画，不走这里。
+ * 就近降落和返程接单买下之后第二行是开关，由 UpgradeRow 自己画，不走这里。
  */
 function upgradeLine(item: UpgradeItem): string {
   switch (item.note) {
@@ -640,7 +644,7 @@ function upgradeLine(item: UpgradeItem): string {
 
 /**
  * 改装单里的一个节点：名称和价格，第二行是说明或者状态，下面是适用条件和对应指标两行小字。
- * 已经买过的节点也写这两行。就近降落和空中接单买下之后名称不带价格，第二行写已开启或已关闭，旁边的按钮是切换的文字，只有按钮能点。
+ * 已经买过的节点也写这两行。就近降落和返程接单买下之后名称不带价格，第二行写已开启或已关闭，旁边的按钮是切换的文字，只有按钮能点。
  * 起降口 3 级在这座站还没到 2 级时不能点。
  */
 function UpgradeRow({ item, info }: { item: UpgradeItem; info: ForecastInfo | null }) {
@@ -1010,7 +1014,7 @@ export function Menu({ d }: { d: UiData }) {
       </div>
     );
   }
-  // 站长手册：菜单开着，手册代替菜单。内容在手册打开之后下一次算界面数据时到，这一刻还没有就先显示菜单
+  // 成就：菜单开着，成就代替菜单。内容在成就打开之后下一次算界面数据时到，这一刻还没有就先显示菜单
   if (handbook && d.handbook !== null) return <HandbookPanel view={d.handbook} />;
   if (pickerOpen) return <MapPicker />;
   if (guide) return <TutorialGuide />;

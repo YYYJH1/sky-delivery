@@ -10,7 +10,7 @@ export const WINDOW = { start: 1000, end: 1600 } as const;
  * 长方形环路，长 330、宽 220，和 tests/ground-helpers.ts 的 RECT 相同：
  * 0 号节点（0, 0），1 号节点（330, 0）挨着店 0，2 号节点（330, 220）挨着楼 0，3 号节点（0, 220）挨着店 1 和楼 1。
  * 限飞区盖住 (330, 220) 的楼 0，也就是 2 号节点：限飞时只有车送得进去。
- * 地面站可以建在 0 号和 3 号节点，最多 2 座，每座放 2 辆车。建站和原城的开局片区（片区 0）挂钩，片区一开始就是开通的。
+ * 车库可以建在 0 号和 3 号节点，最多 2 座，每座放 2 辆车。建站和原城的开局片区（片区 0）挂钩，片区一开始就是开通的。
  */
 export const GROUND_TABLE: CityGroundV1 = {
   roads: {
@@ -27,7 +27,7 @@ export const GROUND_TABLE: CityGroundV1 = {
 };
 
 export interface CampaignGround {
-  /** 无人机停在哪：near 在地面站旁（0, 0），far 在很远的地方（1500, 1500），缺省 far，这样车预计比无人机早到。 */
+  /** 无人机停在哪：near 在车库旁（0, 0），far 在很远的地方（1500, 1500），缺省 far，这样车预计比无人机早到。 */
   drone?: 'near' | 'far';
   table?: CityGroundV1;
   /** 给不给钱，缺省给很多。 */
@@ -38,7 +38,7 @@ export interface CampaignGround {
 
 /**
  * 原城的经营状态，不产生订单，开局已经结束。店 0、1 和楼 0、1 挪到环路上，站和无人机停在 drone 指定的位置，
- * 内容表（缺省 GROUND_TABLE）接在状态上，还没有地面站，也没有车。
+ * 内容表（缺省 GROUND_TABLE）接在状态上，还没有车库，也没有车。
  */
 export function groundCampaign(options: CampaignGround = {}): SimState {
   const { drone = 'far', table = GROUND_TABLE, money = 1_000_000, unlocked = true } = options;

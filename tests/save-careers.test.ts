@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { advance, createState, hashState } from '../src/core/index.ts';
-import { CHECKPOINT_SLOTS, MemoryStore, SLOTS, careerSlotOptions, citySlotOptions, lastCareerSlot, listCheckpoints,
-  loadGame, readCareerCatalog, readCareerProgress, rememberCareer, renameCareer, saveGame, slotKey, startCareer, writeCheckpoint } from '../src/save/index.ts';
-import { FaultyStore, WALL } from './save-helpers.ts';
+import { CHECKPOINT_SLOTS, MemoryStore, SLOTS, careerSlotOptions, citySlotOptions, encodeSaveText, inspectCareer, lastCareerSlot, listCheckpoints,
+  loadGame, readCareerCatalog, readCareerEvidence, readCareerProgress, rememberCareer, renameCareer, saveGame, slotKey, startCareer, writeCheckpoint } from '../src/save/index.ts';
+import { campaignOf } from './campaign-helpers.ts';
+import { FaultyStore, WALL, asNewer, readJson, threeSaves } from './save-helpers.ts';
 
 describe('独立经营档', () => {
   it('两城旧档仍是第一份，主档、备份和手动档不改动', async () => {
@@ -129,5 +130,95 @@ describe('独立经营档', () => {
     await expect(startCareer(store, 'original', 2, fresh, { savedAt: WALL, expectedToken: '{', replace: true }))
       .rejects.toMatchObject({ kind: 'invalid' });
     expect(store.snapshot()).toEqual(before);
+  });
+});
+
+// ---- 预览与读档一致 ----
+
+describe('经营档的预览与读档一致', () => {
+  const LAYOUTS: readonly [string, (store: MemoryStore) => Promise<void>, string][] = [
+    ['主存档读得出来', async () => undefined, 'ok'],
+    ['主存档缺失', async (store) => store.remove(slotKey('main')), 'restored'],
+    ['主存档读不出来', async (store) => store.set(slotKey('main'), 'garbage'), 'restored'],
+    ['主存档是更新的版本写的', async (store) => store.set(slotKey('main'), asNewer(await readJson(store, 'main'))), 'newer-version'],
+    ['主存档是更新的版本写的且存成压缩的写法', async (store) => store.set(slotKey('main'), await encodeSaveText(asNewer(await readJson(store, 'main')))), 'newer-version'],
+    ['主存档读不出来且备份一是更新的版本写的', async (store) => {
+      await store.set(slotKey('main'), 'garbage');
+      await store.set(slotKey('backup1'), asNewer(await readJson(store, 'backup1')));
+    }, 'newer-version'],
+    ['主存档读得出来且备份一是更新的版本写的', async (store) => store.set(slotKey('backup1'), asNewer(await readJson(store, 'backup1'))), 'ok'],
+    ['主存档是更新的版本写的且备份一读不出来', async (store) => {
+      await store.set(slotKey('main'), asNewer(await readJson(store, 'main')));
+      await store.set(slotKey('backup1'), 'garbage');
+    }, 'newer-version'],
+    ['每一份都读不出来', async (store) => {
+      for (const slot of SLOTS) await store.set(slotKey(slot), 'garbage');
+    }, 'corrupt'],
+    ['一份存档也没有', async (store) => {
+      for (const slot of SLOTS) await store.remove(slotKey(slot));
+    }, 'empty'],
+  ];
+
+  it.each(LAYOUTS)('%s：预览得到的进度、损坏和较新的判断与读档的结果一致', async (_name, apply, status) => {
+    const store = new MemoryStore();
+    await threeSaves(store);
+    await apply(store);
+    // 读档会另存坏档的副本，所以预览和读档各用一份存储的拷贝
+    const seen = await inspectCareer(new MemoryStore(store.snapshot()), 'original', 1);
+    const loaded = await loadGame(new MemoryStore(store.snapshot()), WALL + 100, citySlotOptions('original'));
+    expect(loaded.status).toBe(status);
+    expect(seen.newer).toBe(loaded.status === 'newer-version');
+    expect(seen.damaged).toBe(loaded.damaged);
+    expect(seen.progress?.state.step ?? null).toBe(loaded.state?.step ?? null);
+    expect(seen.progress?.recovered ?? null).toBe(loaded.state === null ? null : loaded.source !== 'main');
+  });
+
+  it('主存档是更新的版本写的而备份可读：目录标出 newer 且没有进度', async () => {
+    const store = new MemoryStore();
+    const [, second] = await threeSaves(store);
+    await store.set(slotKey('main'), asNewer(await readJson(store, 'main')));
+    const catalog = await readCareerCatalog(store, 'original');
+    expect(catalog.slots[0]).toEqual({ slot: 1, name: '', occupied: true, damaged: false, newer: true, step: null, savedAt: null });
+    expect(catalog.slots[1]).toMatchObject({ occupied: false, newer: false });
+    expect(await readCareerProgress(store, 'original', 1)).toBeNull();
+    // 对照：主存档读不出来（版本没有问题）时，目录和读档都用备份一。这一档不算 newer
+    await store.set(slotKey('main'), 'garbage');
+    expect((await readCareerCatalog(store, 'original')).slots[0]).toMatchObject({ occupied: true, damaged: true, newer: false, step: second });
+    expect((await readCareerProgress(store, 'original', 1))?.state.step).toBe(second);
+  });
+
+  it('玩家到没到过的判断越过较新的存档去看备份', async () => {
+    const store = new MemoryStore();
+    const state = createState({ mode: 'campaign', seed: 9 });
+    state.step = 3600;
+    campaignOf(state).ending = { step: 3600, days: 1, orders: 20 };
+    expect((await saveGame(store, state, WALL)).ok).toBe(true);
+    advance(state, 20);
+    expect((await saveGame(store, state, WALL + 1)).ok).toBe(true);
+    await store.set(slotKey('main'), asNewer(await readJson(store, 'main')));
+    const evidence = await readCareerEvidence(store, 'original', 1);
+    expect(evidence?.state.campaign?.ending).not.toBeNull();
+    expect(evidence?.recovered).toBe(true);
+    // 读档和预览用的读法不越过它
+    expect(await readCareerProgress(store, 'original', 1)).toBeNull();
+    expect((await inspectCareer(store, 'original', 1)).newer).toBe(true);
+    // 主存档读得出来时两种读法给的是同一份
+    const healthy = new MemoryStore();
+    await threeSaves(healthy);
+    expect((await readCareerEvidence(healthy, 'original', 1))?.state.step).toBe((await readCareerProgress(healthy, 'original', 1))?.state.step);
+  });
+
+  it('第二经营档的主存档是更新的版本写的：只有这一档标为 newer', async () => {
+    const store = new MemoryStore();
+    const [first] = await threeSaves(store);
+    await startCareer(store, 'original', 2, createState({ mode: 'campaign', seed: 3 }), { savedAt: WALL, expectedToken: null });
+    const second = await careerSlotOptions(store, 'original', 2);
+    await threeSaves(store, second, 3);
+    await store.set(slotKey('main', second.namespace), asNewer(await readJson(store, 'main', second.namespace)));
+    const catalog = await readCareerCatalog(store, 'original');
+    expect(catalog.slots.map((slot) => slot.newer)).toEqual([false, true]);
+    expect(catalog.slots[0]).toMatchObject({ step: first, occupied: true });
+    expect(catalog.slots[1]).toMatchObject({ step: null, savedAt: null, occupied: true });
+    expect((await loadGame(store, WALL + 10, second)).status).toBe('newer-version');
   });
 });

@@ -1,5 +1,5 @@
 // 原城和水乡的经营模式（没有路网，没有定时限飞）的逐步哈希基线：定义哪些运行、怎样把每一步的状态哈希折成一个校验链。
-// 校验链在加地面车和定时限飞之前的提交（6552d25）上生成，存在 tests/fixtures/city-baseline.json。
+// 校验链在加配送车和定时限飞之前的提交（6552d25）上生成，存在 tests/fixtures/city-baseline.json。
 // 生成和比对用同一份运行定义，所以这个文件里只能用 6552d25 就有的接口。
 import { createState, hashState, previewDispatch, step } from '../src/core/index.ts';
 import type { CityId, SimState } from '../src/core/index.ts';

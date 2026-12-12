@@ -96,7 +96,7 @@ function referenceRoute(state: SimState, drone: Drone, route: readonly RouteStop
   }
   const back = restrictedReturn(state, drone, position, time);
   if (back === null) return null;
-  // 有中转站，路线可以借中转站，并且送完最后一站剩下的电不够直接飞回站时，先飞到中转站补电再回站，需要的电量只算到中转站
+  // 有充电站，路线可以借充电站，并且送完最后一站剩下的电不够直接飞回站时，先飞到充电站充电再回站，需要的电量只算到充电站
   let tail = back.leg.distance;
   let backArrival = back.leg.arrival;
   if (hasTransfers(state)) {
@@ -330,7 +330,7 @@ function scatteredState(config: ConfigOverrides, steps: number, setup?: (state: 
   return state;
 }
 
-/** 三座中转站：续航系数 0.4（满电航程 2800）的飞机，沙盒里不少订单满电也直接回不了站，要借中转站。 */
+/** 三座充电站：续航系数 0.4（满电航程 2800）的飞机，沙盒里不少订单满电也直接回不了站，要借充电站。 */
 function withTransfers(state: SimState): void {
   attachTransfers(state, { stations: [{ x: 600, y: 400 }, { x: 1700, y: 1350 }, { x: 1100, y: 300 }] });
 }
@@ -392,8 +392,8 @@ const RANDOM_CASES: Case[] = [
   { name: '每天定时的限飞', config: { ...BUSY_CITY, dailyRestriction: DAILY } },
   { name: '一次性的限飞', config: { ...BUSY_CITY, flightRestriction: ONCE } },
   { name: '每天定时的限飞，就近降落，货箱载量 2', config: { ...BUSY_CITY, capacity: 2, returnRule: 'nearest', dailyRestriction: { ...AREA, start: 300, end: 1100 } } },
-  { name: '每天定时的限飞，续航系数 0.4，三座中转站', config: { ...BUSY_CITY, rangeFactor: 0.4, dailyRestriction: { ...AREA, start: 400, end: 1200 } }, setup: withTransfers },
-  { name: '每天定时的限飞，续航系数 0.4，就近降落，三座中转站', config: { ...BUSY_CITY, rangeFactor: 0.4, returnRule: 'nearest', dailyRestriction: { ...AREA, start: 400, end: 1200 } }, setup: withTransfers },
+  { name: '每天定时的限飞，续航系数 0.4，三座充电站', config: { ...BUSY_CITY, rangeFactor: 0.4, dailyRestriction: { ...AREA, start: 400, end: 1200 } }, setup: withTransfers },
+  { name: '每天定时的限飞，续航系数 0.4，就近降落，三座充电站', config: { ...BUSY_CITY, rangeFactor: 0.4, returnRule: 'nearest', dailyRestriction: { ...AREA, start: 400, end: 1200 } }, setup: withTransfers },
 ];
 
 describe('有限飞区时的预测：随机的飞机、路线和现在的步，与参照实现逐位相同', () => {
@@ -466,7 +466,7 @@ const SANDBOX: Case[] = [
   { name: '每天定时的限飞，一个游戏日里每一轮', config: { ...BUSY_CITY, dailyRestriction: { ...AREA, start: 500, end: 1100 } } },
   { name: '一次性的限飞', config: { ...BUSY_CITY, flightRestriction: { ...AREA, start: 600, end: 1500 } } },
   { name: '每天定时的限飞，就近降落，载量 2，同店合并', config: { ...CITY, capacity: 2, returnRule: 'nearest', drones: 12, peakRate: 80, rules: { select: 'roundtrip', zone: 'hybrid', pool: 'same' }, dailyRestriction: { ...AREA, start: 900, end: 1400 } } },
-  { name: '每天定时的限飞，续航系数 0.4，三座中转站，载量 3', config: { ...BUSY_CITY, rangeFactor: 0.4, drones: 14, dailyRestriction: { ...AREA, start: 700, end: 1300 } }, setup: withTransfers },
+  { name: '每天定时的限飞，续航系数 0.4，三座充电站，载量 3', config: { ...BUSY_CITY, rangeFactor: 0.4, drones: 14, dailyRestriction: { ...AREA, start: 700, end: 1300 } }, setup: withTransfers },
 ];
 
 describe('有限飞区时的派单：沙盒里沿真实的运行，每一轮的预测、插入和整轮方案与参照实现逐位相同', () => {
@@ -487,7 +487,7 @@ describe('有限飞区时的派单：沙盒里沿真实的运行，每一轮的�
   it('山城：自动玩家（开局多给一笔钱，早早买到双层货箱）打到第三天，夜市限飞前后每一轮的预测、插入和整轮方案逐位相同', () => {
     const tally = emptyTally();
     const window = MOUNTAIN_NIGHT_MARKET_AIRSPACE;
-    // 参照实现只算无人机，所以用不建第二座站的玩法：它不买地面站和车，订单不会派给车
+    // 参照实现只算无人机，所以用不建第二座站的玩法：它不买车库和车，订单不会派给车
     playGame('singleStation', 42, {
       city: 'mountain', days: 3, newCareer: true, startMoney: 30000,
       onStep(state) {

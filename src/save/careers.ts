@@ -17,6 +17,8 @@ export interface CareerSummary {
   readonly name: string;
   readonly occupied: boolean;
   readonly damaged: boolean;
+  /** 读档会得到 newer-version。这一档的存档由更新的版本写成。这个版本既读不了也不能往里写，所以没有进度可看。 */
+  readonly newer: boolean;
   readonly step: number | null;
   readonly savedAt: number | null;
 }
@@ -42,7 +44,7 @@ export interface StartCareerOptions {
 }
 
 export class CareerError extends Error {
-  readonly kind: 'conflict' | 'occupied' | 'invalid';
+  readonly kind: 'conflict' | 'occupied' | 'invalid' | 'newer';
 
   constructor(kind: CareerError['kind'], message: string) {
     super(message);
@@ -112,23 +114,59 @@ export async function careerSlotOptions(store: KeyValueStore, city: CityId, slot
   return scopedOptions(city, slot, catalog.slots[slot - 1]!.generation, namespace);
 }
 
-/** 地图和存档页预览采用主档和备份的顺序，只读，不隔离坏档，也不结算离线进账。 */
-async function inspectProgress(store: KeyValueStore, options: SlotOptions): Promise<{ progress: CareerProgress | null; damaged: boolean }> {
+/** 一个经营档的预览结果。 */
+export interface CareerInspection {
+  readonly progress: CareerProgress | null;
+  /** 有存档校验不通过。更新的版本写的存档不算损坏。 */
+  readonly damaged: boolean;
+  /** 读档会停在更新的版本写的存档上并得到 newer-version。 */
+  readonly newer: boolean;
+}
+
+/**
+ * 地图和存档页的预览，读法与读档（slots.ts 的 readSlots）一致。只读，不隔离坏档，也不结算离线进账。
+ * 按主档、备份一到三的顺序读。没有的跳过。校验不通过的记为损坏并试下一份。读到的第一份就是进度。
+ * 更新的版本写的存档例外。它不算损坏，也不往下试备份。备份是更早的进度。用它开局时，之后的保存会顶掉更新版本写的主档。
+ * 读档停在这里并返回 newer-version。预览同样停下。它不给进度，只标出 newer。
+ * beyondNewer 为 true 时越过它继续往备份找。这只用来判断玩家到没到过某处，见 readCareerEvidence。
+ */
+async function inspectProgress(store: KeyValueStore, options: SlotOptions, beyondNewer = false): Promise<CareerInspection> {
   let damaged = false;
+  let newer = false;
   for (const slot of SLOTS) {
     const raw = await store.get(slotKey(slot, options.namespace));
     if (raw === null) continue;
     const parsed = await parseStoredSave(raw, options);
     if (parsed.ok && parsed.state.campaign !== null && (parsed.state.config.city ?? 'original') === options.expectedCity) {
-      return { progress: { state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt, recovered: slot !== 'main' }, damaged };
+      return { progress: { state: parsed.state, savedAt: parsed.writtenAt ?? parsed.savedAt, recovered: slot !== 'main' }, damaged, newer };
+    }
+    if (!parsed.ok && parsed.reason.code === 'newer-version') {
+      newer = true;
+      if (beyondNewer) continue;
+      break;
     }
     damaged = true;
   }
-  return { progress: null, damaged };
+  return { progress: null, damaged, newer };
 }
 
+/** 一个经营档读档时会得到什么：进度、有没有损坏的存档、是不是停在更新的版本写的存档上。 */
+export async function inspectCareer(store: KeyValueStore, city: CityId, slot: CareerSlot, namespace?: string): Promise<CareerInspection> {
+  return inspectProgress(store, await careerSlotOptions(store, city, slot, namespace));
+}
+
+/** 读档会读到的进度。遇到更新的版本写的存档时返回 null。不往下试备份。 */
 export async function readCareerProgress(store: KeyValueStore, city: CityId, slot: CareerSlot, namespace?: string): Promise<CareerProgress | null> {
-  return (await inspectProgress(store, await careerSlotOptions(store, city, slot, namespace))).progress;
+  return (await inspectCareer(store, city, slot, namespace)).progress;
+}
+
+/**
+ * 玩家在这个经营档里到过哪里的证据，只用来判断城市和关卡有没有开放。
+ * 读法比读档宽。遇到更新的版本写的存档时继续往备份找。备份是更早的进度。到过的地方不会比它更少。
+ * 不能用来预览、读档或导出。
+ */
+export async function readCareerEvidence(store: KeyValueStore, city: CityId, slot: CareerSlot, namespace?: string): Promise<CareerProgress | null> {
+  return (await inspectProgress(store, await careerSlotOptions(store, city, slot, namespace), true)).progress;
 }
 
 async function hasManualSave(store: KeyValueStore, options: SlotOptions): Promise<boolean> {
@@ -145,10 +183,10 @@ export async function readCareerCatalog(store: KeyValueStore, city: CityId, name
   const slots = await Promise.all(CAREER_SLOTS.map(async (slot): Promise<CareerSummary> => {
     const { name, generation } = catalog.slots[slot - 1]!;
     const options = scopedOptions(city, slot, generation, namespace);
-    const { progress, damaged } = await inspectProgress(store, options);
+    const { progress, damaged, newer } = await inspectProgress(store, options);
     return {
-      slot, name, damaged,
-      occupied: progress !== null || damaged || await hasManualSave(store, options),
+      slot, name, damaged, newer,
+      occupied: progress !== null || damaged || newer || await hasManualSave(store, options),
       step: progress?.state.step ?? null,
       savedAt: progress?.savedAt ?? null,
     };

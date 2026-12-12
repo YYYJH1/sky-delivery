@@ -240,7 +240,7 @@ describe('降落站的预约：别的飞机选站', () => {
   });
 });
 
-describe('降落站的预约：空中接单和打开开关', () => {
+describe('降落站的预约：返程接单和打开开关', () => {
   /** 一架刚送完单的无人机在店 12 旁边，正飞回站 0。 */
   function backToZero(state: SimState, battery: number): Drone {
     const d = state.drones[0] as Drone;
@@ -250,7 +250,7 @@ describe('降落站的预约：空中接单和打开开关', () => {
     return d;
   }
 
-  it('空中接单：接单时取消回站的预约，按新的一趟重新算，飞不到每一座站就预约', () => {
+  it('返程接单：接单时取消回站的预约，按新的一趟重新算，飞不到每一座站就预约', () => {
     const state = twoStations();
     state.equipment.airPickup = true;
     state.step = 700; // 午高峰里，记派出的趟数
@@ -266,7 +266,7 @@ describe('降落站的预约：空中接单和打开开关', () => {
     expect(campaignOf(state).tally.peak.sorties[0]).toBe((before[0] ?? 0) + 1);
   });
 
-  it('空中接单：电量够飞到每一座站时不预约，回站的预约也取消了', () => {
+  it('返程接单：电量够飞到每一座站时不预约，回站的预约也取消了', () => {
     const state = twoStations();
     state.equipment.airPickup = true;
     const d = backToZero(state, 6000);
@@ -409,7 +409,7 @@ describe('降落站的预约：自动玩家打出来的局面里逐步核对', (
     expect(audit.longestWait).toBeLessThanOrEqual(100);
   });
 
-  it('空中接单也开着时同样成立：回站路上接了单的飞机预约重新算，电量没有耗尽，在上空等降落不超过 10 秒', () => {
+  it('返程接单也开着时同样成立：回站路上接了单的飞机预约重新算，电量没有耗尽，在上空等降落不超过 10 秒', () => {
     const state = midGame(33, 16);
     state.equipment.airPickup = true;
     const audit = runAudit(state, 2 * DAY_STEPS);
@@ -493,7 +493,7 @@ describe('每趟单数按派出的趟数算', () => {
     return { takeoffs, pickups, recorded };
   }
 
-  it('没开空中接单：只数放行起飞的架次，与原来相同', () => {
+  it('没开返程接单：只数放行起飞的架次，与原来相同', () => {
     const state = midGame(37, 14);
     const { takeoffs, pickups, recorded } = countTrips(state, DAY_STEPS, false);
     expect(pickups).toBe(0);
@@ -501,7 +501,7 @@ describe('每趟单数按派出的趟数算', () => {
     expect(recorded).toBe(takeoffs);
   });
 
-  it('开着空中接单：回站路上接下的趟也算一趟，每趟单数不会因为少数起飞而偏高', () => {
+  it('开着返程接单：回站路上接下的趟也算一趟，每趟单数不会因为少数起飞而偏高', () => {
     const state = midGame(38, 14);
     state.equipment.airPickup = true;
     const { takeoffs, pickups, recorded } = countTrips(state, DAY_STEPS, true);
@@ -604,8 +604,8 @@ describe('降落站的预约：有限飞区时同样预约', () => {
   });
 });
 
-describe('降落站的预约：货运机占 2 个停机位', () => {
-  /** 站 0 有 4 个停机位，停着 2 架普通无人机和 1 架货运机，站 1 在东边，有 2 个停机位。 */
+describe('降落站的预约：货运无人机占 2 个停机位', () => {
+  /** 站 0 有 4 个停机位，停着 2 架普通无人机和 1 架货运无人机，站 1 在东边，有 2 个停机位。 */
   function withCargo(): { state: SimState; cargo: Drone } {
     const state = twoStations();
     must(state, { type: 'buyBay', station: 0 });
@@ -619,9 +619,9 @@ describe('降落站的预约：货运机占 2 个停机位', () => {
   }
   const stopsOf = (o: Order) => [{ kind: StopKind.Pickup, order: o.id }, { kind: StopKind.Drop, order: o.id }];
 
-  it('货运机预约一座站占 2 个：预约算进占用和 inboundTo，自己停着的位置让出去', () => {
+  it('货运无人机预约一座站占 2 个：预约算进占用和 inboundTo，自己停着的位置让出去', () => {
     const { state, cargo } = withCargo();
-    cargo.battery = 4800; // 保留的电量按货运机的满电航程算（1120），剩下的够飞到站 1（1527）、不够飞到站 0（1771）
+    cargo.battery = 4800; // 保留的电量按货运无人机的满电航程算（1120），剩下的够飞到站 1（1527）、不够飞到站 0（1771）
     const o = farOrder(state);
     expect(planLanding(state, cargo, stopsOf(o))).toEqual({ reserve: 1 });
     assignToDockedDrone(state, cargo, o);
@@ -630,7 +630,7 @@ describe('降落站的预约：货运机占 2 个停机位', () => {
     expect(hasFreeBay(state, state.stations[1]!, 1)).toBe(false);
   });
 
-  it('站里只剩 1 个空位时，货运机预约不到这座站，普通无人机预约得到', () => {
+  it('站里只剩 1 个空位时，货运无人机预约不到这座站，普通无人机预约得到', () => {
     const { state, cargo } = withCargo();
     fillStation(state, 1, 1);
     cargo.battery = 4800;
@@ -641,10 +641,10 @@ describe('降落站的预约：货运机占 2 个停机位', () => {
     expect(planLanding(state, a, stopsOf(o))).toEqual({ reserve: 1 });
   });
 
-  it('货运机送完单选站：最近的站只剩 1 个空位时，改去放得下 2 个的站', () => {
+  it('货运无人机送完单选站：最近的站只剩 1 个空位时，改去放得下 2 个的站', () => {
     const { state, cargo } = withCargo();
     fillStation(state, 1, 1);
-    state.stations[0]!.occupied -= 2; // 货运机已经起飞
+    state.stations[0]!.occupied -= 2; // 货运无人机已经起飞
     const east = state.stations[1]!;
     expect(finishAt(state, cargo, east.x, east.y)).toBe(0);
     expect(inboundTo(state, 0)).toBe(2);
@@ -667,7 +667,7 @@ function mountainWorld(): World {
 
 describe('降落站的预约：山城的混编机队', () => {
   /**
-   * 西坡站 6 个停机位（4 架普通无人机加 1 架货运机），谷地站 4 个停机位（2 架普通无人机加 1 架货运机），续航系数 0.6，就近降落，随机订单。
+   * 西坡站 6 个停机位（4 架普通无人机加 1 架货运无人机），谷地站 4 个停机位（2 架普通无人机加 1 架货运无人机），续航系数 0.6，就近降落，随机订单。
    * 每步核对占用加预约不超过停机位数，飞机占的停机位总数不超过停机位总数，电量没有耗尽。
    */
   function mixedRun(config: ConfigOverrides, seed: number, perMinute: number): { state: SimState; claimed: number; cargoClaimed: number; worstOver: number; longestWait: number } {

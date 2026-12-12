@@ -118,7 +118,8 @@ describe('提示文字', () => {
     expect(failureText('droneBusy')).toBe(STR.reasons.droneBusy);
     // 退不了的原因只写状态，不附带建议
     expect(STR.reasons.droneBusy).toBe('无人机尚未回站');
-    expect(STR.reasons.vehicleBusy).toBe('地面车尚未回站');
+    expect(STR.reasons.vehicleBusy).toBe('配送车尚未返回车库');
+    expect(STR.reasons.transferBusy).toBe('充电站正在使用');
     expect(failureText('baysInUse')).toBe(STR.reasons.bayInUse);
     expect(failureText('stationNotEmpty')).toBe(STR.reasons.stationDronesAway);
   });
@@ -155,15 +156,15 @@ describe('提示文字', () => {
     }
   });
 
-  it('中转站的四个代码各有自己的文字，不用通用提示：位置已有站，站数到上限，有无人机在用，有远途订单在送', () => {
+  it('充电站的四个代码各有自己的文字，不用通用提示：位置已有站，站数到上限，有无人机在用，有远途订单在送', () => {
     expect(REASON_KEYS.transferSpotTaken).toBe('transferSpotTaken');
     expect(REASON_KEYS.transferStationLimit).toBe('transferStationLimit');
     expect(REASON_KEYS.transferBusy).toBe('transferBusy');
     expect(REASON_KEYS.transferNeeded).toBe('transferNeeded');
-    expect(failureText('transferSpotTaken')).toBe('该位置已有中转站');
-    expect(failureText('transferStationLimit')).toBe('中转站已达上限');
-    expect(failureText('transferBusy')).toBe('需要先等无人机离开中转站');
-    expect(failureText('transferNeeded')).toBe('有远途订单的无人机需要在此补电');
+    expect(failureText('transferSpotTaken')).toBe('该位置已有充电站');
+    expect(failureText('transferStationLimit')).toBe('充电站已达上限');
+    expect(failureText('transferBusy')).toBe('充电站正在使用');
+    expect(failureText('transferNeeded')).toBe('送远途订单的无人机需要在此充电');
     const texts = ['transferSpotTaken', 'transferStationLimit', 'transferBusy', 'transferNeeded'].map((code) => failureText(code as CommandFailure));
     expect(new Set(texts).size).toBe(4);
     expect(texts).not.toContain(STR.reasons.generic);

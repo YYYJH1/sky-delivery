@@ -1,10 +1,11 @@
 // 合单插入的算法：bestInsertion 与逐个位置生成新路线、沿路线预测的参照实现，选中的飞机、路线、预计送达时刻和增加量逐位相同。
 // 参照实现是 insert.ts 重写之前的做法（提交 9fefd06，下面的 referenceInsertion 及其辅助函数照抄那一版）：
 // 对每架飞机的每一对取点和送点位置生成整条新路线，检查同乘，沿路线预测并检查载量、已有订单的推迟和电量，增加量最小的留下，相同时留先试到的。
+// 参照实现里的每步飞行距离取 fleetStepDistance。下雨时它变小。预测和实际飞行用同一个数，所以经营模式的局里下雨的时段也要逐位相同。
 // 对照沿真实的运行取状态：每一轮派单按真实的排序逐张订单调用两种实现，两边的选择相同时按 planRound 的规则采纳，试算随之演变，
 // 所以连续插入之后路线变长、试算被改过的情形也在其中。最后整轮的方案与真实的 planRound 逐项相同。
 import { describe, expect, it } from 'vitest';
-import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, SPEED, STEP_DIST, StopKind, TAKEOFF_STEPS, createState, dayOf, orderById, step } from '../src/core/index.ts';
+import { DROP_STEPS, DroneState, HOVER_MARGIN, PICK_STEPS, RESERVE, SPEED, StopKind, TAKEOFF_STEPS, createState, dayOf, fleetStepDistance, orderById, step } from '../src/core/index.ts';
 import type { ConfigOverrides, Drone, Order, RouteStop, SimState } from '../src/core/index.ts';
 import { buildRound, canPool, planRound, roundSequence } from '../src/core/dispatch/run.ts';
 import type { PlanItem, Round } from '../src/core/dispatch/run.ts';
@@ -61,7 +62,7 @@ function forecastRoute(state: SimState, d: Drone, route: readonly RouteStop[], t
     const pickup = stop.kind === StopKind.Pickup;
     const place = pickup ? (merchants[order.merchant] as { x: number; y: number }) : (buildings[order.building] as { x: number; y: number });
     if (idx >= locked) {
-      t += dist(x, y, place.x, place.y) / (STEP_DIST * state.equipment.speedFactor);
+      t += dist(x, y, place.x, place.y) / fleetStepDistance(state);
       if (pickup) {
         if (t < order.prepDone) t = order.prepDone;
         t += PICK_STEPS * state.equipment.handlingFactor;
@@ -106,7 +107,7 @@ function checkRoute(
     if (idx >= locked) {
       const leg = dist(x, y, place.x, place.y);
       travel += leg;
-      t += leg / (STEP_DIST * state.equipment.speedFactor);
+      t += leg / fleetStepDistance(state);
       if (pickup) {
         if (t < order.prepDone) t = order.prepDone;
         t += PICK_STEPS * state.equipment.handlingFactor;

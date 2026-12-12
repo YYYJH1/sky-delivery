@@ -1,4 +1,4 @@
-// 中转站的画法取数：平台的大小和充电位的位置，排队的位置，补电和排队的飞机各落在哪里（位置稳定、落下来的过程），选址时候选位置的虚影，
+// 充电站的画法取数：平台的大小和充电位的位置，排队的位置，充电和排队的飞机各落在哪里（位置稳定、落下来的过程），选址时候选位置的虚影，
 // 画法本身（只用色板里的颜色，画在纹理里），渲染器怎样用它们。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -29,7 +29,7 @@ function valley(): SimState {
   return state;
 }
 
-/** 让一架飞机停在中转站里：补电或排队，写成核心里状态机的样子。 */
+/** 让一架飞机停在充电站里：充电或排队，写成核心里状态机的样子。 */
 function seatDrone(state: SimState, id: number, station: number, as: 'charge' | 'queue'): Drone {
   const t = state.transfer!.stations[station]!;
   const base = state.drones[0]!;
@@ -82,8 +82,8 @@ describe('排队的位置', () => {
   });
 });
 
-describe('每座中转站在地图上的样子', () => {
-  it('没有中转站的状态没有；建了的按编号排，位置是候选位置，大小随充电位数；退回的不出现', () => {
+describe('每座充电站在地图上的样子', () => {
+  it('没有充电站的状态没有；建了的按编号排，位置是候选位置，大小随充电位数；退回的不出现', () => {
     const none = quietState({});
     expect(transferSites(none)).toEqual([]);
     expect(candidateSites(none)).toEqual([]);
@@ -140,8 +140,8 @@ describe('每座中转站在地图上的样子', () => {
   });
 });
 
-describe('补电和排队的飞机落在哪里', () => {
-  it('补电的飞机各取一个充电位：进来时取编号最小的空位，别的飞机的位置不动，离开之后让出来', () => {
+describe('充电和排队的飞机落在哪里', () => {
+  it('充电的飞机各取一个充电位：进来时取编号最小的空位，别的飞机的位置不动，离开之后让出来', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 0 });
     const seats = new TransferSeats();
@@ -186,7 +186,7 @@ describe('补电和排队的飞机落在哪里', () => {
     expect(now.get(2)).toMatchObject({ kind: 'charge', index: 0 });
   });
 
-  it('退回的中转站没有座位，没有补电和排队的飞机时空表', () => {
+  it('退回的充电站没有座位，没有充电和排队的飞机时空表', () => {
     const state = valley();
     const id = must(state, { type: 'buildTransferStation', spot: 0 });
     const seats = new TransferSeats();
@@ -203,7 +203,7 @@ describe('落下来的过程', () => {
     must(state, { type: 'buildTransferStation', spot: 0 });
     const seats = new TransferSeats();
     const d = seatDrone(state, 0, 0, 'charge');
-    // 先看到它飞往中转站
+    // 先看到它飞往充电站
     d.state = DroneState.Fly;
     expect(seats.update(state, 50).size).toBe(0);
     d.state = DroneState.Charge;
@@ -263,7 +263,7 @@ describe('落下来的过程', () => {
   });
 });
 
-describe('补电的标记', () => {
+describe('充电的标记', () => {
   it('在平台上沿的外面，正对着飞机停的充电位', () => {
     const state = valley();
     must(state, { type: 'buildTransferStation', spot: 0 });
@@ -384,7 +384,7 @@ function inPalette(color: string, look: Look): boolean {
 describe('画法', () => {
   const LOOKS: readonly Look[] = ['day', 'dusk', 'night', 'rain'];
 
-  it('平台、虚影、选中的圈、补电的标记都只用色板里的颜色，四种状态下都是', () => {
+  it('平台、虚影、选中的圈、充电的标记都只用色板里的颜色，四种状态下都是', () => {
     for (const look of LOOKS) {
       const theme = themeFor(look);
       for (const draw of [
@@ -413,7 +413,7 @@ describe('画法', () => {
     expect(fake.colors.some((c) => c === theme.pal.ink)).toBe(true);
   });
 
-  it('画在纹理里：平台、虚影、选中的圈和补电标记的笔画都在各自的纹理范围里，原点在平台中心', () => {
+  it('画在纹理里：平台、虚影、选中的圈和充电标记的笔画都在各自的纹理范围里，原点在平台中心', () => {
     const theme = themeFor('day');
     for (const slots of [1, 2, 3]) {
       const { w, h } = transferSize(slots);
@@ -485,7 +485,7 @@ describe('渲染器怎样用它们', () => {
     expect(renderer).toContain('this.placeTransfers(frame, roofRects, occupied, P);');
   });
 
-  it('平台在站点屋顶的上面，选中圈和停着的飞机的下面，补电的标记在停着的飞机上面，都在飞行的飞机下面', () => {
+  it('平台在站点屋顶的上面，选中圈和停着的飞机的下面，充电的标记在停着的飞机上面，都在飞行的飞机下面', () => {
     const layers = renderer.slice(renderer.indexOf('private readonly layers = {'), renderer.indexOf('private statics!'));
     const order = ['stations', 'transfers', 'selection', 'parked', 'ground', 'marks', 'drones'].map((name) => layers.indexOf(`${name}: new Container()`));
     expect(order.every((at) => at >= 0)).toBe(true);
@@ -494,7 +494,7 @@ describe('渲染器怎样用它们', () => {
     expect(renderer).toContain("transferMarks: mk(layers.marks, this.atlas.get('chargeMark')),");
   });
 
-  it('补电和排队的飞机：落定之后画成停着的样子（没有衬边和影子），落下来的过程里是飞着的样子越落越小，只有补电的飞机旁边有闪电', () => {
+  it('充电和排队的飞机：落定之后画成停着的样子（没有衬边和影子），落下来的过程里是飞着的样子越落越小，只有充电的飞机旁边有闪电', () => {
     expect(renderer).toContain('case DroneState.Charge:');
     expect(renderer).toContain('case DroneState.TransferQueue: {');
     expect(renderer).toContain('const rest = cargoDrone ? SEAT_SCALE_CARGO : SEAT_SCALE;');
@@ -502,7 +502,7 @@ describe('渲染器怎样用它们', () => {
     expect(renderer).toContain('this.transferSeats.reset();');
   });
 
-  it('游戏页面把选中的中转站和候选位置的虚影交给渲染器，点选的目标每帧换新', () => {
+  it('游戏页面把选中的充电站和候选位置的虚影交给渲染器，点选的目标每帧换新', () => {
     const game = code('src/ui/game.ts');
     expect(game).toContain('selectedTransfer: selectedTransfer.peek(),');
     expect(game).toContain("transfers: challenge === null ? transferSites(game).map((site) => ({ key: site.station, rect: transferRect(site) })) : [],");

@@ -24,18 +24,18 @@ export function startingMapForCity(city: CityId = 'original'): MapV1 {
   return city === 'waterTown' ? WATER_TOWN_MAP : city === 'mountain' ? MOUNTAIN_MAP : MAP_V1;
 }
 
-/** 城市的地面配送内容表：地图表里的 ground。没有路网的城市（原城、水乡）没有，经营模式里没有地面站和车，也没有定时限飞。 */
+/** 城市的地面配送内容表：地图表里的 ground。没有路网的城市（原城、水乡）没有，经营模式里没有车库和车，也没有定时限飞。 */
 export function groundForCity(city: CityId = 'original'): CityGroundV1 | undefined {
   return mapForCity(city).ground;
 }
 
-/** 城市的中转站内容表：地图表里的 transfer。没有中转站的城市（原城、水乡）没有，经营模式里也不能建中转站。 */
+/** 城市的充电站内容表：地图表里的 transfer。没有充电站的城市（原城、水乡）没有，经营模式里也不能建充电站。 */
 export function transferForCity(city: CityId = 'original'): TransferRules | undefined {
   return mapForCity(city).transfer;
 }
 
 /**
- * 城市自带的配置项：山城的无人机续航系数和货运机开放。原城和水乡没有，返回空对象，配置和状态哈希与没有这两项时逐位相同。
+ * 城市自带的配置项：山城的无人机续航系数和货运无人机开放。原城和水乡没有，返回空对象，配置和状态哈希与没有这两项时逐位相同。
  * makeConfig 在调用方没给这两项时用它，所以新开的山城档从第一架飞机起就按系数算满电航程，配置跟着存档走，读档后不用再补。
  */
 export function cityConfigDefaults(city: CityId | undefined): Pick<SimConfig, 'rangeFactor' | 'cargo'> {

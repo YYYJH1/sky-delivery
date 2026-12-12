@@ -2,6 +2,7 @@
 // 城市生成时给每家店挑了一个店名的位置，但那时字按原大小算，也不知道镜头会不会缩小。镜头缩小之后字和票杆都放大了，
 // 开在片区边沿的店，字会被挤到片区外面，看着像飘在纸上。这里在渲染时按现在的字号重新挑一次：
 // 字尽量放在片区的街区里面，或者紧贴店的门面，压到别的东西越少越好，实在放不下才放到外面。
+import { districtNameBox } from './city.ts';
 import type { City, ShopFront } from './city-types.ts';
 import { assignDistricts } from './districts.ts';
 import { inflate, overlapArea } from './geometry.ts';
@@ -33,12 +34,20 @@ export interface NameSite {
   readonly footprint: readonly Rect[];
 }
 
+export function nameWorld(city: City, districtName: (district: number) => string): NameWorld {
+  return {
+    buildings: city.buildings.map((b) => b.rect), roofs: city.stations.map((r) => r.rect),
+    labels: city.labels.map(label => districtNameBox(label, districtName(label.district))),
+  };
+}
+
 /** 摆店名时要躲开的东西。 */
 export interface NameWorld {
   /** 城市里全部屋顶，按 city.buildings 的下标。 */
   readonly buildings: readonly Rect[];
   /** 候选屋顶，站建在上面，字不要压住。 */
   readonly roofs: readonly Rect[];
+  readonly labels?: readonly Rect[];
 }
 
 /** 每个片区的街区范围：片区里的每个街区各外扩 pad，下标是片区序号。 */
@@ -148,7 +157,7 @@ function covered(box: Rect, parts: readonly Rect[]): number {
  */
 export function placeNames(sites: readonly NameSite[], world: NameWorld): Map<number, Vec> {
   const result = new Map<number, Vec>();
-  const placed: Rect[] = [];
+  const placed: Rect[] = [...(world.labels ?? [])];
   for (const site of sites) {
     const building = world.buildings[site.front.building] as Rect;
     const others = world.buildings.filter((_, i) => i !== site.front.building);

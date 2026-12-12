@@ -46,19 +46,19 @@
 //
 // ---- 山城 ----
 // 山城（city 为 mountain）里均衡和全程不换卡两种玩法在上面的清单之外，多做下面几件事。其余玩法（只扩建一座站、只买飞机、不操作）不建谷地和东坡的站，用不上它们。
-//   甲 谷地建站是地面车的底座：谷地有了第一座普通站之后，在环路上挂着的店和楼最多的路口建一座地面站，买满两辆车。
-//      谷地最近一天的准时率不到 90% 时，再建第二座地面站，也买满两辆车。
-//   乙 东坡开通并建了站之后，东坡最近一天的退单率不低于四星线（4%）时，按顺序补一样办法：第一座中转站（便宜、早期），第一架货运机（贵、中期），
-//      第二座中转站，就近降落，长续航电池，第二架货运机。
-//      中转站建在离东坡站最近的空位上。货运机放进西坡最后建的那座站（跨谷单从西坡的店出发），没有两个空停机位时先加停机位。
+//   甲 谷地建站是配送车的底座：谷地有了第一座普通站之后，在环路上挂着的店和楼最多的路口建一座车库，买满两辆车。
+//      谷地最近一天的准时率不到 90% 时，再建第二座车库，也买满两辆车。
+//   乙 东坡开通并建了站之后，东坡最近一天的退单率不低于四星线（4%）时，按顺序补一样办法：第一座充电站（便宜、早期），第一架货运无人机（贵、中期），
+//      第二座充电站，就近降落，长续航电池，第二架货运无人机。
+//      充电站建在离东坡站最近的空位上。货运无人机放进西坡最后建的那座站（跨谷单从西坡的店出发），没有两个空停机位时先加停机位。
 //      每补一样，隔两个游戏日再看，让日结的统计看得到效果。东坡的退单率低于四星线之后不再补。
-//      钱够了（余额不少于货运机价格的三倍）也买货运机，不看退单率。
+//      钱够了（余额不少于货运无人机价格的三倍）也买货运无人机，不看退单率。
 //   丙 站位按片区留：谷地、东坡、山顶景区各留一座普通站的名额，名额用完之前不在别处建第二座站。
 //      东坡开通并建了站之后，西坡再建第二座站（跨谷单从西坡的店出发，要有足够的飞机），有名额才建。
 //      新片区建了第一座站之后，先给它配到 4 架本地飞机，再看别的购买。
-//   丁 货运机的两个停机位：东坡有了站、货运机开放、一架也没买过、东坡还没到四星时，放货运机的那座站留着两个停机位不放普通无人机
+//   丁 货运无人机的两个停机位：东坡有了站、货运无人机开放、一架也没买过、东坡还没到四星时，放货运无人机的那座站留着两个停机位不放普通无人机
 //      （买飞机、加停机位和采购员的目标都按这个数留）。
-// PlayOptions 的 skipMethods 让自动玩家不用其中几样办法（甲的地面站和车、乙的中转站、就近降落、货运机和长续航电池、丙的西坡第二座站），核对各样办法的作用时用。
+// PlayOptions 的 skipMethods 让自动玩家不用其中几样办法（甲的车库和车、乙的充电站、就近降落、货运无人机和长续航电池、丙的西坡第二座站），核对各样办法的作用时用。
 import { createPlay } from '../src/app/play.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import type { CityId } from '../src/content/cities_v1.ts';
@@ -251,7 +251,7 @@ export interface RunRecord {
   final: { money: number; spent: number; stars: number[]; open: boolean[]; stations: number; drones: number; bays: number; rules: { select: string; zone: string; pool: string } };
   shadow?: ShadowStat;
   expansion?: { milestones: number; claimed: number; pending: number; firstUnlock: Record<string, number> };
-  /** 山城才有：几样办法的使用量，整局合计。送达的订单里，地面车送的、货运机送的，以及飞机到中转站补电的次数 */
+  /** 山城才有：几样办法的使用量，整局合计。送达的订单里，配送车送的、货运无人机送的，以及飞机到充电站充电的次数 */
   mountain?: MountainUse;
   hash: string;
 }
@@ -481,9 +481,9 @@ function hasStationIn(state: SimState, district: number): boolean {
 
 /** 两次补救之间隔的步数：两个游戏日，让日结的统计看得到上一样的效果。 */
 const REMEDY_GAP = 2 * DAY_STEPS;
-/** 货运机最多买几架。 */
+/** 货运无人机最多买几架。 */
 const MOUNTAIN_CARGO_LIMIT = 2;
-/** 谷地最近一天的准时率（百分数）不到这条线，就建第二座地面站。 */
+/** 谷地最近一天的准时率（百分数）不到这条线，就建第二座车库。 */
 const VALLEY_ONTIME_LINE = 90;
 
 /** 山城里的几样办法，核对各样办法的作用时可以让自动玩家不用其中几样（PlayOptions 的 skipMethods）。 */
@@ -520,19 +520,19 @@ function eastStation(state: SimState): Station | undefined {
   return liveStations(state).find((station) => !isLandingPad(state, station.id) && stationDistrict(state, station.id) === CAMPUS);
 }
 
-/** 没有退回的货运机数。 */
+/** 没有退回的货运无人机数。 */
 function cargoCount(state: SimState): number {
   return state.drones.filter((drone) => !drone.removed && drone.kind === 'cargo').length;
 }
 
-/** 货运机放在哪座站：西坡最后建的那座普通站（跨谷单从西坡的店出发），没有时为 undefined。 */
+/** 货运无人机放在哪座站：西坡最后建的那座普通站（跨谷单从西坡的店出发），没有时为 undefined。 */
 function cargoHost(state: SimState): Station | undefined {
   const west = liveStations(state).filter((station) => !isLandingPad(state, station.id) && stationDistrict(state, station.id) === OLD);
   return west[west.length - 1];
 }
 
 /**
- * 放货运机的站要留着不放普通无人机的停机位数：东坡有了站、货运机开放、还没买过、东坡还没到四星时留两个，给第一架货运机。
+ * 放货运无人机的站要留着不放普通无人机的停机位数：东坡有了站、货运无人机开放、还没买过、东坡还没到四星时留两个，给第一架货运无人机。
  * 买飞机、加停机位和采购员都按这个数留。
  */
 function heldBays(state: SimState, station: number, memory: MountainMemory): number {
@@ -556,7 +556,7 @@ function starterCommands(state: SimState, memory: MountainMemory): Command[] {
   return out;
 }
 
-/** 地面站的路口：还没有站的路口里，挂着的店和楼最多的一个，并列取编号小的。没有可建的路口时返回 -1。 */
+/** 车库的路口：还没有站的路口里，挂着的店和楼最多的一个，并列取编号小的。没有可建的路口时返回 -1。 */
 function groundNode(state: SimState): number {
   const ground = state.ground;
   const rules = ground?.rules;
@@ -576,7 +576,7 @@ function groundNode(state: SimState): number {
 }
 
 /**
- * 甲：谷地建站是地面车的底座。谷地有了第一座普通站之后，先建第一座地面站，把车位买满，
+ * 甲：谷地建站是配送车的底座。谷地有了第一座普通站之后，先建第一座车库，把车位买满，
  * 谷地最近一天的准时率不到 VALLEY_ONTIME_LINE 时再建第二座。
  */
 function groundCommands(state: SimState, memory: MountainMemory): Command[] {
@@ -593,7 +593,7 @@ function groundCommands(state: SimState, memory: MountainMemory): Command[] {
   return node < 0 ? [] : [{ type: 'buildGroundStation', node }];
 }
 
-/** 中转站的位置：没有站的候选位置里离东坡站最近的一处，没有时返回 -1。 */
+/** 充电站的位置：没有站的候选位置里离东坡站最近的一处，没有时返回 -1。 */
 function transferSpot(state: SimState): number {
   const transfer = state.transfer;
   const rules = transfer?.rules;
@@ -612,7 +612,7 @@ function transferSpot(state: SimState): number {
   return best;
 }
 
-/** 货运机放进 cargoHost：有两个空停机位就买，没有就加停机位（没到屋顶上限时）。 */
+/** 货运无人机放进 cargoHost：有两个空停机位就买，没有就加停机位（没到屋顶上限时）。 */
 function cargoCommand(state: SimState): Command | null {
   const host = cargoHost(state);
   if (host === undefined || !cargoAvailable(state) || cargoCount(state) >= MOUNTAIN_CARGO_LIMIT) return null;
@@ -633,8 +633,8 @@ function westSecondCommands(state: SimState, memory: MountainMemory): Command[] 
 
 /**
  * 乙：东坡开通并建了站之后，东坡最近一天的退单率不低于四星线时，按顺序补一样办法，上一次补过之后隔够两个游戏日：
- * 第一座中转站，第一架货运机，第二座中转站，就近降落，长续航电池，第二架货运机。返回还没买的几样，按这个顺序。
- * 就近降落排在中转站和货运机之后：买了就近降落，回站按最近的站算，跨谷单大多不再需要中转站，中转站就没有用武之地了。
+ * 第一座充电站，第一架货运无人机，第二座充电站，就近降落，长续航电池，第二架货运无人机。返回还没买的几样，按这个顺序。
+ * 就近降落排在充电站和货运无人机之后：买了就近降落，回站按最近的站算，跨谷单大多不再需要充电站，充电站就没有用武之地了。
  */
 function remedyCommands(state: SimState, memory: MountainMemory): Command[] {
   const campaign = campaignOf(state);
@@ -658,7 +658,7 @@ function remedyCommands(state: SimState, memory: MountainMemory): Command[] {
   return out;
 }
 
-/** 钱够了买货运机：余额不少于货运机价格的三倍时买，不看退单率。 */
+/** 钱够了买货运无人机：余额不少于货运无人机价格的三倍时买，不看退单率。 */
 function richCargoCommands(state: SimState, memory: MountainMemory): Command[] {
   if (memory.skip.has('cargo')) return [];
   const command = cargoCommand(state);
@@ -752,7 +752,7 @@ export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: Ma
       if (roof >= 0) list.push({ type: 'buildStation', roof });
     }
   }
-  // 山城的几样办法：谷地的地面站和车，东坡退单多时补的中转站、就近降落和货运机
+  // 山城的几样办法：谷地的车库和车，东坡退单多时补的充电站、就近降落和货运无人机
   if (mountain && spec.buys.station) list.push(...(spec.buys.drone ? starterCommands(state, memory) : []), ...groundCommands(state, memory), ...westSecondCommands(state, memory), ...remedyCommands(state, memory), ...richCargoCommands(state, memory));
   // 第二座站建成且已有基本运力后，先用双层货箱再看全机队改装。
   if (expanded && spec.buys.box && state.capacity < ECONOMY_V1.doubleBoxCapacity &&
@@ -1130,7 +1130,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
       // 一天最后一步结束，日结之前
       collectOrders();
       if (use !== null) {
-        // 这一天里送达的订单：车送的和货运机送的各有几单。送达的订单还留在 state.orders 里
+        // 这一天里送达的订单：车送的和货运无人机送的各有几单。送达的订单还留在 state.orders 里
         for (const order of state.orders) {
           if (order.status !== OrderStatus.Delivered || order.tDeliver <= useScanStep || order.tDeliver > state.step) continue;
           if (order.vehicle !== undefined) use.vehicleOrders += 1;

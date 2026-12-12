@@ -25,6 +25,7 @@ function recentRow(record: DistrictActivityRecord) {
   const total = record.onTime + record.late + record.cancelled;
   const head = { day: record.day + 1, mode: TEXT.modes[record.mode], onTime: record.onTime, total };
   const [early, late] = record.batches;
+  const train = record.district === DISTRICT_EAST_STATION;
   return {
     day: record.day,
     first: record.crew === null ? fmt(TEXT.recentLine, head) : fmt(TEXT.recentCrewLine, {
@@ -33,7 +34,9 @@ function recentRow(record: DistrictActivityRecord) {
     second: record.peakPct === null ? fmt(TEXT.recentOutcome, { late: record.late, cancelled: record.cancelled }) : fmt(TEXT.recentOutcomePeak, {
       late: record.late, cancelled: record.cancelled, district: districtName(record.peakDistrict as DistrictIndex), rate: record.peakPct,
     }),
-    batches: record.mode !== 'split' || record.batches.length !== 2 || early === undefined || late === undefined ? null : fmt(STR.staff.status.packerSplitResult, {
+    south: record.southEvening && fmt(STR.operatingWeek.southDetail, { ...record.southEvening }),
+    batches: (!train && record.mode !== 'split') || record.batches.length !== 2 || early === undefined || late === undefined ? null
+      : fmt(train ? TEXT.trains : STR.staff.status.packerSplitResult, {
       firstOnTime: early.onTime, firstTotal: early.total, secondOnTime: late.onTime, secondTotal: late.total,
     }),
   };

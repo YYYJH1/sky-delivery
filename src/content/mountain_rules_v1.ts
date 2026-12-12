@@ -1,6 +1,6 @@
 // 山城的经营规则：各片区的来单率、开通价格和显示条件、山顶景区的周末倍数、开局订单、店的菜品类别、医院的急送占比。
 // 地图（店、楼、屋顶、环路）在 mountain_v1.ts，由脚本生成。这里的数是手写的。
-// 片区下标同 mountain_v1.ts：0 西坡餐街，1 谷地广场，2 东坡住宅，3 山顶景区。
+// 片区下标同 mountain_v1.ts：0 西坡餐街，1 谷地广场，2 东坡小区，3 山顶景区。
 import type { DishKind } from './shop_kinds_v1.ts';
 import type { CityPricesV1, DistrictRateV1, OpeningOrderV1 } from './table_types.ts';
 
@@ -10,7 +10,7 @@ const DAY_POINTS = [0, 45, 60, 75, 120, 135, 150, 170, 178, 186, 205, 220, 232, 
 /**
  * 各片区的订单规律，写法同 districts_v1.ts。
  * 西坡的曲线和基础来单率同老街：晚高峰略高于午高峰，开局就开通。
- * 谷地广场的晚高峰是夜市，午高峰是它的六成。东坡住宅同大学城的曲线，晚高峰集中。
+ * 谷地广场的晚高峰是夜市，午高峰是它的六成。东坡小区同大学城的曲线，晚高峰集中。
  * 山顶景区午间游客多，晚上少，每七天里最后两天的周末倍数见 MOUNTAIN_SUMMIT_WEEKEND。
  */
 export const MOUNTAIN_DISTRICT_RATES: readonly DistrictRateV1[] = [
@@ -45,8 +45,8 @@ export const MOUNTAIN_DISTRICT_RATES: readonly DistrictRateV1[] = [
 ];
 
 /**
- * 山城的价格表：飞机、停机位、建站、起降口、双层货箱、就近降落、货运机和机务员的改装。
- * 地面站、车和中转站的价格在地图表里（mountain_v1.ts 的 MOUNTAIN_GROUND_RULES 和 MOUNTAIN_TRANSFER，由生成脚本写出），开通片区的价格是下面的 MOUNTAIN_DISTRICT_OPEN_PRICE。
+ * 山城的价格表：飞机、停机位、建站、起降口、双层货箱、就近降落、货运无人机和机务员的改装。
+ * 车库、车和充电站的价格在地图表里（mountain_v1.ts 的 MOUNTAIN_GROUND_RULES 和 MOUNTAIN_TRANSFER，由生成脚本写出），开通片区的价格是下面的 MOUNTAIN_DISTRICT_OPEN_PRICE。
  */
 export const MOUNTAIN_PRICES: CityPricesV1 = {
   droneBase: 75,
@@ -123,7 +123,7 @@ export const MOUNTAIN_EXPRESS_HOSPITAL_SHARE = 0.5;
 export const MOUNTAIN_EXPRESS_HOSPITAL_SHOPS = 3;
 
 /**
- * 山城里货运机开放：新开的山城经营档配置里带 cargo: true（和城市续航系数 MOUNTAIN_RANGE_FACTOR 一起，由 core/cities.ts 的 cityConfigDefaults 给出）。
- * 改成 false 时山城里买不了货运机，货运机本身的数在 cargo_v1.ts。
+ * 山城里货运无人机开放：新开的山城经营档配置里带 cargo: true（和城市续航系数 MOUNTAIN_RANGE_FACTOR 一起，由 core/cities.ts 的 cityConfigDefaults 给出）。
+ * 改成 false 时山城里买不了货运无人机，货运无人机本身的数在 cargo_v1.ts。
  */
 export const MOUNTAIN_CARGO_OPEN = true;

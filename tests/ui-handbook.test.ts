@@ -1,4 +1,4 @@
-// 站长手册的界面：菜单里第一次日结之后才有「站长手册」，水乡没有；手册的十二行写目标和达成的游戏日，没达成的写最好的一次；
+// 成就的界面：菜单里第一次日结之后才有「成就」，水乡没有；手册的十二行写目标和达成的游戏日，没达成的写最好的一次；
 // 达成的项数换来的三种屋顶装饰在站点小卡里的选项；界面接线（菜单、关闭、Esc、键盘、焦点）和样式。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -36,7 +36,7 @@ function booked(done: Partial<Record<HandbookGoalId, number>> = {}, best: Partia
   return state;
 }
 
-describe('菜单里什么时候有「站长手册」', () => {
+describe('菜单里什么时候有「成就」', () => {
   it('原城的经营档，第一次日结之后才有', () => {
     const fresh = quietState();
     expect(handbookShown(fresh)).toBe(false);
@@ -86,14 +86,14 @@ describe('手册的内容', () => {
     expect(text('allFiveStars')).toContain('五星');
   });
 
-  it('达成的一行写达成的游戏日（从 1 数起），没达成的写最好的一次，一次也没有写尚无记录', () => {
+  it('达成的一行写达成的游戏日（从 1 数起），没达成的写最佳，一次也没有写尚无记录', () => {
     const view = handbookView(booked({ cleanPeak: 2, incomeDay: 40 }, { eveningOnTime: 87, droneDay: 19, noCancelDay: 4 }));
     const row = (id: HandbookGoalId) => view?.rows.find((entry) => entry.id === id);
     expect(row('cleanPeak')).toMatchObject({ done: true, day: 3, status: '第 3 天' });
     expect(row('incomeDay')).toMatchObject({ done: true, day: 41, status: '第 41 天' });
-    expect(row('eveningOnTime')).toMatchObject({ done: false, day: null, status: '最好一次 87%' });
-    expect(row('droneDay')?.status).toBe('最好一次 19 单');
-    expect(row('noCancelDay')?.status).toBe('最好一次 取消 4 单');
+    expect(row('eveningOnTime')).toMatchObject({ done: false, day: null, status: '最佳　87%' });
+    expect(row('droneDay')?.status).toBe('最佳　19 单');
+    expect(row('noCancelDay')?.status).toBe('最佳　取消 4 单');
     expect(row('groupMeal')?.status).toBe(TEXT.noRecord);
   });
 
@@ -102,23 +102,23 @@ describe('手册的内容', () => {
     expect(view?.rows.find((row) => row.id === 'onTimeDay')?.status).toBe('第 1 天');
   });
 
-  it('每一项没达成时最好一次的写法：业务按「条」数，片区只写已达到的个数', () => {
-    expect(bestText('noonOnTime', 91)).toBe('最好一次 91%');
-    expect(bestText('cleanPeak', 3)).toBe('最好一次 超时和取消共 3 单');
-    expect(bestText('incomeDay', 4210)).toBe('最好一次 ¥4210');
-    expect(bestText('steadyDays', 2)).toBe('最好一次 连续 2 天');
-    expect(bestText('groupMeal', 83)).toBe('最好一次 83%');
-    expect(bestText('businessTier', 2)).toBe('最好一次 2 条业务达到三档');
-    expect(bestText('fewStations', 2)).toBe('最好一次 2 个片区达到三星');
-    expect(bestText('allFiveStars', 3)).toBe('最好一次 3 个片区达到五星');
+  it('每一项没达成时最佳的写法：业务按「条」数，片区只写已达到的个数', () => {
+    expect(bestText('noonOnTime', 91)).toBe('最佳　91%');
+    expect(bestText('cleanPeak', 3)).toBe('最佳　超时和取消共 3 单');
+    expect(bestText('incomeDay', 4210)).toBe('最佳　¥4210');
+    expect(bestText('steadyDays', 2)).toBe('最佳　连续 2 天');
+    expect(bestText('groupMeal', 83)).toBe('最佳　准时率 83%');
+    expect(bestText('businessTier', 2)).toBe('最佳　2 条业务达到三档');
+    expect(bestText('fewStations', 2)).toBe('最佳　2 个片区达到三星');
+    expect(bestText('allFiveStars', 3)).toBe('最佳　3 个片区达到五星');
   });
 
   it('目标的写法同核心的判定：片区写出名称，星级写「达到」，业务写「条」，数量写「不少于」', () => {
     expect(goalText('fewStations')).toBe(`老街、写字楼区和大学城同时达到三星时，站点和起降点合计不超过 ${HANDBOOK_V1.fewStations.maxStations} 个`);
-    expect(goalText('allFiveStars')).toBe('结局之后，原城的每个片区都达到五星');
-    expect(goalText('businessTier')).toBe(`签下不少于 ${HANDBOOK_V1.businessTier.minSigned} 条业务且全部在三档及以上`);
-    expect(goalText('onTimeDay')).toBe(`一天准时送达不少于 ${HANDBOOK_V1.onTimeDay.orders} 单`);
-    expect(goalText('droneDay')).toBe(`一架无人机一天送达不少于 ${HANDBOOK_V1.droneDay.orders} 单`);
+    expect(goalText('allFiveStars')).toBe('结局后原城各片区均达到五星');
+    expect(goalText('businessTier')).toBe(`签约业务不少于 ${HANDBOOK_V1.businessTier.minSigned} 条且均在三档及以上`);
+    expect(goalText('onTimeDay')).toBe(`单日准时送达不少于 ${HANDBOOK_V1.onTimeDay.orders} 单`);
+    expect(goalText('droneDay')).toBe(`单架无人机单日送达不少于 ${HANDBOOK_V1.droneDay.orders} 单`);
     // 少量站点一项里写的三个片区，就是核心判定的前三个片区，名称取自词表
     expect(goalText('fewStations')).toContain([DISTRICTS[0], DISTRICTS[1]].join('、') + `和${DISTRICTS[2]}`);
     for (const id of HANDBOOK_GOAL_IDS) expect(goalText(id), id).not.toMatch(/(?<!达)到[一二三四五]星|份业务/);
@@ -160,7 +160,7 @@ describe('站点小卡里的三种装饰选项', () => {
     expect(lock('windsock')).toBe(fmt(STR.cityLife.decorationHandbookGate, { count: 4 }));
     expect(lock('dovecote')).toBe(fmt(STR.cityLife.decorationHandbookGate, { count: 8 }));
     expect(lock('clothesline')).toBe(fmt(STR.cityLife.decorationHandbookGate, { count: 12 }));
-    expect(lock('windsock')).toBe('达成 4 项站长手册目标后解锁');
+    expect(lock('windsock')).toBe('达成 4 项成就后解锁');
   });
 
   it('每满四项放开一种，已经放开的不再写条件', () => {
@@ -186,7 +186,7 @@ describe('站点小卡里的三种装饰选项', () => {
     expect(decorationView(state, 0, false)?.selected).toBe('windsock');
   });
 
-  it('水乡和山城没有手册：小卡里只有撤下、盆栽、灯串、条纹遮阳棚、信号旗，没有手册的三种，也没有「站长手册」的锁定说明', () => {
+  it('水乡和山城没有手册：小卡里只有撤下、盆栽、灯串、条纹遮阳棚、信号旗，没有手册的三种，也没有「成就」的锁定说明', () => {
     const ids = ['none', 'plants', 'lantern', 'awning', 'flag'];
     for (const city of ['waterTown', 'mountain'] as const) {
       const state = withMoney(quietState({ city }));
@@ -194,7 +194,7 @@ describe('站点小卡里的三种装饰选项', () => {
       const view = decorationView(state, 0, true);
       expect(view?.choices.map((choice) => choice.id), city).toEqual(ids);
       expect(view?.choices.map((choice) => choice.label), city).toEqual(ids.map((id) => STR.cityLife.decorations[id as keyof typeof STR.cityLife.decorations]));
-      expect(view?.choices.some((choice) => (choice.locked ?? '').includes('站长手册')), city).toBe(false);
+      expect(view?.choices.some((choice) => (choice.locked ?? '').includes('成就')), city).toBe(false);
       // 界面数据里是同一份
       expect(computeUiData(state, DEFAULT_VIEW)?.stations[0]?.decorations?.choices.map((choice) => choice.id), city).toEqual(ids);
       // 存档里即使有手册的记录，也不多出这三种
@@ -252,7 +252,7 @@ describe('界面接线', () => {
     expect(game).toContain('handbookOpen: handbookOpen.peek(),');
   });
 
-  it('菜单：「站长手册」按钮只在有这一项时画，手册开着时代替菜单，收起之后焦点回到这个按钮', () => {
+  it('菜单：「成就」按钮只在有这一项时画，手册开着时代替菜单，收起之后焦点回到这个按钮', () => {
     expect(components).toContain('{!d.handbookShown ? null : (');
     expect(components).toContain('data-part="menu-handbook"');
     expect(components).toContain('onClick={actions.openHandbook}');

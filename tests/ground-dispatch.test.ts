@@ -9,7 +9,7 @@ import { getPoolRule } from '../src/core/dispatch/index.ts';
 import { groundState, orderOn, run, runTo } from './ground-helpers.ts';
 
 /**
- * 店和地面站在同一个节点上，楼在 length 之外：车取餐不用走，送达走 length。
+ * 店和车库在同一个节点上，楼在 length 之外：车取餐不用走，送达走 length。
  * 无人机停在店里，店到楼 110，所以无人机从派单到送达是 8 + 12 + 10 + 12 = 42 步。
  */
 function tieState(length: number, mode: GroundDispatchMode = 'eta'): SimState {

@@ -127,7 +127,10 @@ export function noteView(state: SimState, district: number, canPlotPad = false, 
     text,
     rest: text.startsWith(name) ? text.slice(name.length) : text,
     extra: noteExtra(note),
-    opening: phase === null ? null : fmt(STR.hud.districtNote.campusOpening, { day: phase.day, percent: Math.round(100 * phase.multiplier) }),
+    opening: phase === null ? null : fmt(
+      isOriginalCity(city) && phase.day > 2 ? STR.hud.districtNote.campusRamp : STR.hud.districtNote.campusOpening,
+      { day: phase.day, percent: Math.round(100 * phase.multiplier) },
+    ),
     padRoofs: canPlotPad && district === 1 && isOriginalCity(city) && note.star === 3 && !isUnlocked(state, 'showCampus'),
     campusFleet,
   };

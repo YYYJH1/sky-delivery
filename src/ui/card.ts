@@ -58,7 +58,7 @@ export function stationRecent(state: SimState, station: number): StationRecent {
  * 不是钱的原因不能买（停机位已达上限，没有空闲停机位，起降口已经是 3 级）时，在下面一行写原因。
  */
 export interface BuyLine {
-  /** 点击的效果：新增停机位、购买无人机、购买货运机，或者升级起降口，与地图上的价签和改装单相同。 */
+  /** 点击的效果：新增停机位、购买无人机、购买货运无人机，或者升级起降口，与地图上的价签和改装单相同。 */
   readonly key: 'bay' | 'drone' | 'cargo' | 'gate';
   /** 价签上的文字，例如「新增停机位 ¥120」。 */
   readonly text: string;
@@ -70,7 +70,7 @@ export interface BuyLine {
    * 没有按钮，为 null。只是钱不够的项照常有，推演不受资金限制。
    */
   readonly forecast: ForecastOption | null;
-  /** 名称下面一行的说明。只有购买货运机有：占几个停机位、速度、航程、载量。 */
+  /** 名称下面一行的说明。只有购买货运无人机有：占几个停机位、速度、航程、载量。 */
   readonly spec?: string;
 }
 
@@ -81,7 +81,7 @@ function tagReason(state: SimState, command: Command, tag: TagState): string | n
 }
 
 /**
- * 这座站现在的购买：新增停机位、购买无人机、购买货运机（山城才有）、起降口的下一级。
+ * 这座站现在的购买：新增停机位、购买无人机、购买货运无人机（山城才有）、起降口的下一级。
  * 价格和能不能买取自价签（stationTags）和改装（gateItem），不重算。起降口已经是 3 级时仍列 3 级，写已购买。
  * 「推演」按钮只给能买的项：不是钱的原因买不了的，有原因写在名称下面，没有按钮。
  */
@@ -108,7 +108,7 @@ export function buyLines(state: SimState, station: number, tags: StationTags, ga
       text: fmt(STR.hud.price.addCargo, { price: tags.addCargo.price }),
       dim: tags.addCargo.dim,
       reason: tagReason(state, { type: 'buyCargoDrone', station }, tags.addCargo),
-      // 推演只认已有的几项购买，货运机没有对应的推演选项
+      // 推演只认已有的几项购买，货运无人机没有对应的推演选项
       forecast: null,
       spec: fmt(STR.hud.card.cargoSpec, { bays: CARGO_V1.bayUnits, capacity: CARGO_V1.capacity }),
     }]),

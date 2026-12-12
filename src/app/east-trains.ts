@@ -2,11 +2,10 @@
 // 留机复用片区活动的专班：专班飞机在每班前后的窗口里只接列车单，派单的限制由核心现成的专班规则负责。
 // 临时支援把南岸站的飞机借到东站站前，窗口内它们算东站的专班机。窗口结束后改回南岸站的飞机，飞回南岸站。
 // 借出和归还只改飞机的归属、位置和停机位，不改核心的派单和飞行规则。
-import {
-  DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, applyCommand, bayPrice, createState, dayOf, dronePrice, expandEastStation,
-  expandSouthMarket, refreshShops, unlock,
-} from '../core/index.ts';
-import type { CityId, Command, SimState } from '../core/index.ts';
+import { DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, bayPrice, dayOf, dronePrice } from '../core/index.ts';
+import type { SimState } from '../core/index.ts';
+import { prepareOriginalShift, station } from './original-shift.ts';
+import type { OriginalShiftLayout, ShiftStationLayout } from './original-shift.ts';
 
 export type EastTrainsLoanTrains = 'first' | 'second' | 'both';
 
@@ -19,25 +18,12 @@ export interface EastTrainsPlan {
 
 export const EAST_TRAINS_DEFAULT_PLAN: EastTrainsPlan = { staging: false, loanCount: 0, loanTrains: 'both' };
 
-export interface EastTrainsStationLayout {
-  readonly roof: number;
-  readonly bays: number;
-  readonly drones: number;
-  readonly gate: 1 | 2 | 3;
-}
+export type EastTrainsStationLayout = ShiftStationLayout;
 
-/** 开班时的城市布局：三座站的屋顶、停机位、飞机和起降口，以及各片区的口碑星级。 */
-export interface EastTrainsLayout {
-  readonly city: CityId;
-  readonly seed: number;
-  readonly star: number;
-  readonly select: 'fifo' | 'deadline';
-  readonly zone: 'global' | 'hybrid' | 'strict';
-  readonly east: EastTrainsStationLayout;
-  readonly south: EastTrainsStationLayout;
-  readonly campus: EastTrainsStationLayout;
-  readonly budget: number;
-  readonly startStep: number;
+export interface EastTrainsLayout extends OriginalShiftLayout {
+  readonly east: ShiftStationLayout;
+  readonly south: ShiftStationLayout;
+  readonly campus: ShiftStationLayout;
 }
 
 /** 建站之后的站点编号。开局自带的老街站点退回，编号 0 空着。 */
@@ -71,70 +57,9 @@ export function loanSpan(trains: EastTrainsLoanTrains): { readonly start: number
   return { start: first.start, end: second.end + 1 };
 }
 
-function station(state: SimState, id: number) {
-  const found = state.stations[id];
-  if (found === undefined) throw new Error(`missing station ${id}`);
-  return found;
-}
-
 /** 原城五个片区都开通：东站一座站在站前小屋顶，南岸一座，大学城一座。 */
 export function prepareEastTrainsState(layout: EastTrainsLayout): SimState {
-  const state = createState({ mode: 'campaign', city: layout.city, seed: layout.seed, keepHistory: true });
-  const campaign = state.campaign;
-  if (campaign === null) throw new Error('challenge requires a campaign map');
-  const prepare = (command: Command): void => {
-    const result = applyCommand(state, command);
-    if (!result.ok) throw new Error(`challenge setup rejected ${command.type}: ${result.reason}`);
-  };
-  // 站点和机队在开班前的预备阶段买下，预算从开班时才开始算。
-  campaign.money = 1_000_000;
-  campaign.opening = { orders: [0, 1, 2, 3, 4], done: true };
-  for (const key of ['selectColumn', 'priceTags', 'showOffice', 'showCampus', 'roundtrip'] as const) unlock(state, key);
-  // 南岸和东站只在结局之后扩进地图，片区一个接一个开通。
-  campaign.ending = { step: 0, days: 0, orders: 0 };
-  campaign.districts[0]!.star = 3;
-  prepare({ type: 'openDistrict', district: 1 });
-  campaign.districts[1]!.star = 3;
-  prepare({ type: 'openDistrict', district: 2 });
-  campaign.districts[2]!.star = 3;
-  if (!expandSouthMarket(state)) throw new Error('the south market did not open');
-  prepare({ type: 'openDistrict', district: 3 });
-  campaign.districts[3]!.star = 3;
-  if (!expandEastStation(state)) throw new Error('the east station did not open');
-  prepare({ type: 'openDistrict', district: 4 });
-  for (const district of campaign.districts) district.star = layout.star;
-  campaign.business.lines = [];
-  refreshShops(state);
-
-  for (const { roof, bays, drones, gate } of [layout.east, layout.south, layout.campus]) {
-    prepare({ type: 'buildStation', roof });
-    const id = state.stations.length - 1;
-    while (station(state, id).bays < bays) prepare({ type: 'buyBay', station: id });
-    for (let i = 0; i < drones; i++) prepare({ type: 'buyDrone', station: id });
-    for (let level = 1; level < gate; level++) prepare({ type: 'upgradeGate', station: id });
-  }
-  // 开局自带的老街站点这一关用不上，当作已退回处理。
-  const opening = station(state, 0);
-  for (const drone of state.drones) {
-    if (drone.home !== 0) continue;
-    drone.removed = true;
-    drone.station = -1;
-  }
-  opening.removed = true;
-  opening.bays = 0;
-  opening.occupied = 0;
-  opening.queue = [];
-  campaign.roofStation[campaign.stations[0]!.roof] = -1;
-
-  prepare({ type: 'setRules', rules: { select: layout.select, zone: layout.zone } });
-  // 解锁检查会把午晚两套策略补回来，这一关全程只用一套。
-  campaign.ruleSets = null;
-  state.step = layout.startStep;
-  campaign.money = layout.budget;
-  campaign.spent = 0;
-  campaign.tips = [];
-  campaign.effectWatches = [];
-  return state;
+  return prepareOriginalShift(layout, [layout.east, layout.south, layout.campus], true);
 }
 
 type LoanPhase = 'waiting' | 'east' | 'leaving' | 'home';

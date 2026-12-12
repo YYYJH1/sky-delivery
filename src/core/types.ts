@@ -14,7 +14,7 @@ export type LayoutId = 'default' | 'single' | 'three' | 'edge';
 export type GameMode = 'sandbox' | 'campaign';
 /** 飞完回哪：回原站，或者降落到最近的、停机位没满的站（就近降落）。 */
 export type ReturnRule = 'home' | 'nearest';
-/** 无人机的机型。普通无人机没有机型字段，货运机是 'cargo'（数值见 content/cargo_v1.ts）。 */
+/** 无人机的机型。普通无人机没有机型字段，货运无人机是 'cargo'（数值见 content/cargo_v1.ts）。 */
 export type DroneKind = 'cargo';
 
 /** 调度台上三栏各选中的一张卡（规则编号）。 */
@@ -64,7 +64,7 @@ export interface SimConfig {
    */
   rangeFactor?: number;
   /**
-   * 这座城市里货运机开放：缺省表示没有开放。开放与否由 cargoAvailable 判断。
+   * 这座城市里货运无人机开放：缺省表示没有开放。开放与否由 cargoAvailable 判断。
    * 原城和水乡没有这一项。山城的配置里有，由 makeConfig 按 cityConfigDefaults（cities.ts）和 rangeFactor 一起写入。
    */
   cargo?: boolean;
@@ -119,7 +119,7 @@ export interface Station {
   x: number;
   y: number;
   bays: number; // 停机位数
-  occupied: number; // 占着的停机位数：停着、等起飞、起飞中、降落中的飞机各占自己的停机位数（普通无人机 1 个，货运机 2 个）
+  occupied: number; // 占着的停机位数：停着、等起飞、起飞中、降落中的飞机各占自己的停机位数（普通无人机 1 个，货运无人机 2 个）
   queue: number[]; // 起降口的队列（飞机编号），起飞和降落共用
   gateFree: number; // 起降口下一次可以开始动作的步
   gateInterval: number; // 两次动作开始之间的最小间隔（步）
@@ -151,7 +151,7 @@ export interface Drone {
   stranded: boolean; // 电量已经耗尽（只记一次）
   departed: number; // 这一趟从哪座站的停机位起飞，落地后为 -1
   removed: boolean; // 已退回：编号不回收，不参与派单，不产生统计，不画出来
-  /** 机型。普通无人机没有这一项（按 1 个停机位、全队的速度和载量、基础航程算），货运机见 content/cargo_v1.ts。 */
+  /** 机型。普通无人机没有这一项（按 1 个停机位、全队的速度和载量、基础航程算），货运无人机见 content/cargo_v1.ts。 */
   kind?: DroneKind;
   /**
    * 就近降落开着时，这一趟预约的降落站：派单时算出送完之后电量不够飞到每一座站，就先在够得着的站里占一个空位，
@@ -160,14 +160,14 @@ export interface Drone {
    */
   reserve?: number;
   /**
-   * 去中转站补电途中、在中转站旁边排队、在中转站补电时，这座中转站的编号（TransferState.stations 的下标），其余时候是 undefined。
+   * 去充电站充电途中、在充电站旁边排队、在充电站充电时，这座充电站的编号（TransferState.stations 的下标），其余时候是 undefined。
    * 有这一项时飞机在回站（returning 为真，target 是回哪座站，手上没有任务），补完电之后清掉，再飞回 target。
    * 和 reserve 一样，核心创建的飞机都带着这个属性，存档里没有的省略，读档时补上，所有飞机的对象形状相同。
    */
   transfer?: number;
   /**
-   * 这一趟的路线里有满电也直接回不了站的订单（见 transfer/plan.ts 的 orderNeedsTransfer）：送完最后一单，直接回站电量不够时可以经中转站补电。
-   * 派单、合单插入时记下，手上有任务期间一直保留，送完单（finishMission）或这一趟作废时清掉。没有这一项的趟送完直接回站，不借中转站。
+   * 这一趟的路线里有满电也直接回不了站的订单（见 transfer/plan.ts 的 orderNeedsTransfer）：送完最后一单，直接回站电量不够时可以经充电站充电。
+   * 派单、合单插入时记下，手上有任务期间一直保留，送完单（finishMission）或这一趟作废时清掉。没有这一项的趟送完直接回站，不借充电站。
    * 和 reserve、transfer 一样，核心创建的飞机都带着这个属性，存档里没有的省略，读档时补上，所有飞机的对象形状相同。
    */
   farTrip?: true;
@@ -450,6 +450,8 @@ export interface BusinessState {
   officeOpenedDay: number | null;
   lines: BusinessLineState[];
   expansion?: BusinessExpansion;
+  /** 结局之前的事件日程。没有这一项就是还没有排过事件。结局之后由 expansion 接手。 */
+  events?: BusinessEvents;
 }
 
 export type BusinessEvent = { day: number; start: number; end: number } & (
@@ -465,6 +467,17 @@ export interface LargeOrderOffer {
   accepted: boolean;
   batch: BusinessBatch | null;
   result: BusinessResult | null;
+}
+
+/** 事件日程：今天的事件和明天的预报。 */
+export interface EventSchedule {
+  today: BusinessEvent | null;
+  tomorrow: BusinessEvent | null;
+}
+
+/** 结局之前的事件日程。last 是最近一次排进日程的事件种类，下一次排它的下一种。 */
+export interface BusinessEvents extends EventSchedule {
+  last?: BusinessEvent['kind'];
 }
 
 export interface BusinessExpansion {
@@ -548,12 +561,19 @@ export interface PeakStationRow {
   landWaitAvg: number; // 平均等待降落的架数，口径与现在 peakSummary 里的 landWaitAvg 相同
   takeoffWaitPct: number; // 至少有 1 架无人机等待起飞的时间占这一场的百分数，下取整
   queuePct: number; // 至少有 1 架无人机排队的时间占这一场的百分数，下取整
-  sorties: number; // 这一场从这座站派出的趟数：放行起飞的架次，加上空中接单时在回这座站的路上接了单的趟数
+  sorties: number; // 这一场从这座站派出的趟数：放行起飞的架次，加上返程接单时在回这座站的路上接了单的趟数
   fleet: PeakFleet | null; // 归属这座站的无人机的机队时间构成，没有无人机时为 null
 }
 
 /** 一场高峰小结的记录，在小结时刻（summaryStep）生成。 */
+export interface DeliveryCount {
+  onTime: number;
+  total: number;
+}
+
 export interface PeakRecord {
+  /** 开通大学城后第一场完整晚高峰的快照，后续增购不改变这张小结。 */
+  campusReview?: { local: number; fromOffice: number; campus: number; office: DeliveryCount };
   day: number;
   peak: PeakName;
   step: number; // 生成的步
@@ -678,7 +698,7 @@ export interface PeakTally {
   back: number[];
   takeoffWait: number[]; // 按无人机所在的站（station）：至少有 1 架无人机等待起飞的步数
   queue: number[]; // 按无人机所在的站：至少有 1 架无人机排队的步数，排队包括等待起飞和等待降落
-  sorties: number[]; // 从这座站派出的趟数：放行起飞的架次，加上空中接单时在回这座站的路上接了单的趟数
+  sorties: number[]; // 从这座站派出的趟数：放行起飞的架次，加上返程接单时在回这座站的路上接了单的趟数
 }
 
 /** 当天的计数：一天按时刻分 24 段，每段 150 步（15 秒），第 i 段是天内的第 150i 到 150i + 149 步。 */
@@ -705,7 +725,7 @@ export interface ForecastState {
  * 购买后写效果的改装，各自对应一个指标：
  * gate 起降口升级：这座站的起降排队秒数（PeakStationRow.gateWait）；
  * doubleBox、tripleBox 货箱：全场每趟单数，即这一场已送达的订单数（onTime 加 late 减 lateOpen）除以各站 sorties 的合计，合计为 0 时没有这项数据。
- * 一趟从接第一单算起，到回站或在回站路上改接下一趟为止，所以空中接单接下的趟也算一趟；
+ * 一趟从接第一单算起，到回站或在回站路上改接下一趟为止，所以返程接单接下的趟也算一趟；
  * nearest 就近降落：全场回站飞行占机队时间的百分数（PeakRecord.fleetBack），只算送完单回站的飞行，不含去店铺取餐的飞行。
  * flightSpeed 机型提速：已送达订单的平均在途秒数。handling 快速交接：每单作业秒数，不含等待出餐。
  * 就近降落的开关、买无人机、加停机位和建站不记。
@@ -797,6 +817,9 @@ export interface OperatingWeekSupport extends OperatingWeekFocus {
 }
 
 export interface OperatingWeekDay extends OperatingWeekFocus {
+  donor?: { district: number; ordinary: DeliveryCount };
+  mealBatches?: DeliveryCount[];
+  fair?: { slot: SouthMarketFairSlot; market: DeliveryCount; tea: DeliveryCount; south: DeliveryCount };
   onTime: number;
   total: number;
   otherOnTime: number;
@@ -862,6 +885,8 @@ export interface DistrictActivityBatch {
  * 准时、超时、取消加起来是这场活动发出的全部订单：没有结果的订单到结算时也已经过了承诺时间，算超时。
  */
 export interface DistrictActivityRecord {
+  /** 列车接驳另列南岸普通单，不把南岸记成留机的站点。 */
+  southEvening?: DeliveryCount;
   /** 出餐日，从 0 开始。 */
   day: number;
   district: DistrictActivityDistrict;
@@ -897,6 +922,8 @@ export interface DailyReward {
 }
 
 export interface CampaignState {
+  /** 只在原城大学城开通后记到首次完整晚高峰。旧档不推测开通时间。 */
+  campusOpenedAt?: number;
   contentVersion: number; // 内容表的版本号，存档只记它，不记内容本身
   money: number; // 余额
   spent: number; // 全部购买的合计
@@ -938,13 +965,13 @@ export interface CampaignState {
   /** 日结二选一。没有这一项就是没有开通这项内容。 */
   dailyReward?: DailyReward;
   /**
-   * 站长手册：每项目标第一次达成的日子和至今最好的一次。只在原城的经营档里有，第一场高峰小结生成时才出现，
-   * 没有这一项就是手册还是空的（旧档读进来时就是这样）。只记录，不进状态哈希，不影响任何决定。
+   * 成就：每项目标第一次达成的日子和至今最好的一次。只在原城的经营档里有，第一场高峰小结生成时才出现，
+   * 没有这一项就是成就还是空的（旧档读进来时就是这样）。只记录，不进状态哈希，不影响任何决定。
    */
   handbook?: HandbookState;
 }
 
-/** 站长手册的记录，判定的规则见 campaign/handbook.ts，门槛在内容表 handbook_v1.ts。 */
+/** 成就的记录，判定的规则见 campaign/handbook.ts，门槛在内容表 handbook_v1.ts。 */
 export interface HandbookState {
   /** 每项目标第一次达成的游戏日，从 0 数起，与 DayRecord.day 同口径。没有达成的项没有这个键。 */
   done: Partial<Record<HandbookGoalId, number>>;
@@ -985,9 +1012,9 @@ export interface SimState {
   /** stats 里按秒记的三张表（landWait、bayEmpty、bayTotal）每一行里第一个数对应的秒：第 k 个数记的是第 secondBase + k 秒。 */
   secondBase: number;
   campaign: CampaignState | null; // 沙盒模式为 null
-  /** 地面配送：路网、地面站和车。没有车的状态没有这个字段，哈希和存档都与没有这个功能时相同；有这个字段但没有车时，哈希也相同。 */
+  /** 地面配送：路网、车库和车。没有车的状态没有这个字段，哈希和存档都与没有这个功能时相同；有这个字段但没有车时，哈希也相同。 */
   ground?: GroundState;
-  /** 中转站：回站电量不够的飞机先到这里补电。没有中转站的状态没有这个字段，哈希和存档都与没有这个功能时相同。有这个字段但没有建过站时，哈希也相同。 */
+  /** 充电站：回站电量不够的飞机先到这里充电。没有充电站的状态没有这个字段，哈希和存档都与没有这个功能时相同。有这个字段但没有建过站时，哈希也相同。 */
   transfer?: TransferState;
 }
 
@@ -997,7 +1024,7 @@ export interface FleetEquipment {
   handlingFactor: number;
   starterSpeedFactor?: number; // 新开办的经营档可采用较慢的基础机型
   batteryFactor?: number; // 长续航电池的容量倍数，缺省为 1
-  airPickup?: boolean; // 空中接单：有这一项就是买下了，值是开关现在开着还是关着。没有这一项和关着时的派单、飞行完全一样
+  airPickup?: boolean; // 返程接单：有这一项就是买下了，值是开关现在开着还是关着。没有这一项和关着时的派单、飞行完全一样
 }
 
 export interface ProcurementTarget {

@@ -1,6 +1,7 @@
+import { DELIVERY_PHASES } from './original-shift.ts';
 import {
   DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, EVENING_WINDOW, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, OrderStatus,
-  PROMISE_STEPS, STEP_PHASES, addOrder, applyCommand, applyDispatcher, bayPrice, createState, dronePrice, fleetOf, landingPadCount, mapForCity,
+  PROMISE_STEPS, addOrder, applyCommand, applyDispatcher, bayPrice, createState, dronePrice, fleetOf, landingPadCount, mapForCity,
   orderPromiseSteps, peakWindow, refreshShops, refreshUnlocks, summaryStep, switchRuleSet, unlock, windowStats,
 } from '../core/index.ts';
 import type { Command, CommandResult, DispatchPlan, Order, SimState } from '../core/index.ts';
@@ -512,6 +513,7 @@ function prepareState(definition: SessionDefinition): SimState {
   prepare({ type: 'openDistrict', district: 1 });
   campaign.districts[1]!.star = 3;
   prepare({ type: 'openDistrict', district: 2 });
+  delete campaign.campusOpenedAt; // 关卡预设的片区不触发经营开业回顾。
   for (const district of campaign.districts) district.star = stars;
   campaign.business.lines = [];
   for (const roof of definition.stationRoofs) prepare({ type: 'buildStation', roof });
@@ -649,10 +651,6 @@ function sumScores(first: DoublePeakScore, second: DoublePeakScore): DoublePeakS
   return { n: first.n + second.n, onTime: first.onTime + second.onTime, late: first.late + second.late,
     cancelled: first.cancelled + second.cancelled, pending: first.pending + second.pending };
 }
-
-const DELIVERY_PHASES = STEP_PHASES.filter((phase) =>
-  phase.name !== 'daily' && phase.name !== 'arrivals' && phase.name !== 'tips',
-);
 
 function createSession<Definition extends SessionDefinition>(definition: Definition, orders: number): Challenge<Definition> & {
   readonly eastTrains: EastTrainsControls | null;

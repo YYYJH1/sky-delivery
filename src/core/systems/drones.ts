@@ -1,4 +1,4 @@
-// 飞机：状态机。每趟送完回自己的站，回到停机位之后才能再接单。买了空中接单并且开着时，回站路上的飞机也能接单。
+// 飞机：状态机。每趟送完回自己的站，回到停机位之后才能再接单。买了返程接单并且开着时，回站路上的飞机也能接单。
 // 就近降落开着时，派单时按电量决定要不要预约降落的站（planLanding），送完单再选站（returnStation）。
 import { hasFlightRestriction, restrictionAt } from '../airspace.ts';
 import { recordSortie } from '../campaign/fleet.ts';
@@ -75,8 +75,8 @@ function orderOf(state: SimState, id: number): Order {
 
 // ---- 降落站的预约 ----
 // 就近降落开着时，送完单的飞机选「最近的、有空位的站」，这座站可能离它很远。电量够飞到每一座站的飞机，选到哪座都飞得到，
-// 不用预约：飞机占的停机位总数不超过停机位总数，在外面的飞机放出来的位置总够每一架飞回来（货运机占两个，零散的空位不一定放得下它，
-// 所以货运机总要预约）。电量不够飞到每一座站的飞机，派单时就要在够得着的站里占空位（reserve），手上有任务期间这个位置不让别的飞机选；
+// 不用预约：飞机占的停机位总数不超过停机位总数，在外面的飞机放出来的位置总够每一架飞回来（货运无人机占两个，零散的空位不一定放得下它，
+// 所以货运无人机总要预约）。电量不够飞到每一座站的飞机，派单时就要在够得着的站里占空位（reserve），手上有任务期间这个位置不让别的飞机选；
 // 送完单选站时放掉，预约过的站和别的空位一起参加选择。
 
 /** 一趟路线的终点：最后一个点的位置，以及从飞机现在的位置按顺序飞完每个点的距离。路线是空的时，终点就是飞机现在的位置。 */
@@ -104,12 +104,12 @@ export interface LandingPlan {
  * 就近降落开着时，一架飞机按 route 飞完这一趟的降落安排。电量检查与派单一致：路线、悬停余量、保留电量之后剩下的电量，要飞得到降落的站。
  * - 占一个停机位的飞机，剩下的电量够飞到每一座站：不用预约（reserve 为 null）。飞机占的停机位总数不超过停机位总数，每一座站的空位都是一个一个的，总有一座放得下它。
  * - 否则预约离终点最近的、对它有空位的站（它自己占着的停机位和预约不算占用），飞得到才行。exclude 是不考虑的站（-1 为没有）。
- *   货运机占两个停机位，各站零散的空位拼不成一个站里放得下它的位置，所以电量再多也要预约。
+ *   货运无人机占两个停机位，各站零散的空位拼不成一个站里放得下它的位置，所以电量再多也要预约。
  * - 没有这样的站：返回 null，这一趟不能派。
  * 占一个停机位的飞机，所有的站都没有空位时（飞机总数不超过停机位总数的局面里不会出现）只要飞得到最近的站，就不预约。
- * 有中转站时，满电也直接回不了站的路线（远途，见 transfer/plan.ts 的 routeNeedsTransfer）够不着任何一座有空位的站、
- * 但剩下的电飞得到补完电能飞到每一座站的最近的中转站，也能派，不预约：送完单选好站，先到中转站补电再回那座站
- * （transferReturn），选中的站在选的时候已经占了位置。别的路线不借中转站，够不着就派不了。
+ * 有充电站时，满电也直接回不了站的路线（远途，见 transfer/plan.ts 的 routeNeedsTransfer）够不着任何一座有空位的站、
+ * 但剩下的电飞得到补完电能飞到每一座站的最近的充电站，也能派，不预约：送完单选好站，先到充电站充电再回那座站
+ * （transferReturn），选中的站在选的时候已经占了位置。别的路线不借充电站，够不着就派不了。
  * takenOf 取每座站占着或预约了的停机位数（committedBays），只在要找空位时才取，一轮派单里可以共用一份。
  */
 export function planLanding(state: SimState, d: Drone, route: readonly RouteStop[], exclude = -1, takenOf?: () => readonly number[]): LandingPlan | null {
@@ -183,15 +183,15 @@ export function assignToDockedDrone(state: SimState, d: Drone, order: Order, lan
 }
 
 /**
- * 空中接单里可以接新单的飞机：手上没有任务，正在飞回站，或者已经到了站点上空等降落。
- * 开始降落（Land）之后已经占了停机位，不能再接。还没补完电的飞机（正在飞往中转站、在中转站排队或补电）也不能接，补完电在回站路上时才可以。
+ * 返程接单里可以接新单的飞机：手上没有任务，正在飞回站，或者已经到了站点上空等降落。
+ * 开始降落（Land）之后已经占了停机位，不能再接。还没补完电的飞机（正在飞往充电站、在充电站排队或充电）也不能接，补完电在回站路上时才可以。
  */
 export function isAirFree(d: Drone): boolean {
   return !d.removed && d.returning && d.route.length === 0 && d.transfer === undefined && (d.state === DroneState.Fly || d.state === DroneState.LandQueue);
 }
 
 /**
- * 路线定下来（或改了）之后，路线上有满电也直接回不了站的订单，这一趟就记为远途（farTrip），送完单可以借中转站补电。
+ * 路线定下来（或改了）之后，路线上有满电也直接回不了站的订单，这一趟就记为远途（farTrip），送完单可以借充电站充电。
  * 手上有任务期间一直保留，不会因为后来飞过了那张订单而放掉：剩下的电量就是照着它派的。送完单（finishMission）或这一趟作废时清掉。
  */
 function markFarTrip(state: SimState, d: Drone): void {
@@ -199,7 +199,7 @@ function markFarTrip(state: SimState, d: Drone): void {
 }
 
 /**
- * 空中接单：把一张待派订单交给一架回站路上、手上没有任务的飞机，它不降落，直接转向取餐点。
+ * 返程接单：把一张待派订单交给一架回站路上、手上没有任务的飞机，它不降落，直接转向取餐点。
  * 回站时的预约取消，之后和每架在送单的飞机一样，送完最后一单再选站。在上空等降落的飞机先离开起降口的队列。
  * 这一趟从它原来要回的站算起：协同策略和订单上记的出发站都是这一座。没有起飞，所以订单没有起降排队。
  */
@@ -291,7 +291,7 @@ function landingStation(state: SimState, d: Drone): number {
   live.sort((p, q) => p.away - q.away || p.s.id - q.s.id);
   for (const { s } of live) {
     if ((taken[s.id] as number) + units <= s.bays) return s.id;
-    // 货运机占的停机位不止一个，让出一架飞机的预约不一定够：让出之后再核对
+    // 货运无人机占的停机位不止一个，让出一架飞机的预约不一定够：让出之后再核对
     if (units === 1 && yieldBay(state, s.id, taken)) return s.id;
     if (units > 1 && yieldBays(state, s.id, units, taken)) return s.id;
   }
@@ -322,11 +322,11 @@ function baseStation(state: SimState, d: Drone, kept: number | undefined): numbe
 }
 
 /**
- * 电量不够直接飞回想回的站（要留出保留的电量）时，先经哪座中转站补电再回站，返回中转站的编号和要回的站。直接飞得回去，
- * 或者没有一座中转站飞得到，返回 null，照原来的做法回站，预约也照原来的留着。想回的站和选中转站的办法，与派单前的电量检查是同一套（transfer/plan.ts），
- * 只是飞到中转站不再要求留着保留的电量：路上等出餐多悬停了一会儿，剩下的电比派单时算的少一点，也要去中转站，不能直接飞回站把电飞光。
+ * 电量不够直接飞回想回的站（要留出保留的电量）时，先经哪座充电站充电再回站，返回充电站的编号和要回的站。直接飞得回去，
+ * 或者没有一座充电站飞得到，返回 null，照原来的做法回站，预约也照原来的留着。想回的站和选充电站的办法，与派单前的电量检查是同一套（transfer/plan.ts），
+ * 只是飞到充电站不再要求留着保留的电量：路上等出餐多悬停了一会儿，剩下的电比派单时算的少一点，也要去充电站，不能直接飞回站把电飞光。
  * 有限飞区时按绕飞的路程算，想回的站不看电量够不够飞到（restrictedReturn 的第六个参数）。
- * 选想回的站要先放掉预约（returnStation 也是这样），去中转站时不再恢复：回站的预约由 returning 和 target 记。
+ * 选想回的站要先放掉预约（returnStation 也是这样），去充电站时不再恢复：回站的预约由 returning 和 target 记。
  */
 function transferReturn(state: SimState, d: Drone, now: number): { station: number; transfer: number } | null {
   const kept = d.reserve;
@@ -341,7 +341,7 @@ function transferReturn(state: SimState, d: Drone, now: number): { station: numb
 }
 
 /**
- * 空中接单开着时，飞机接了好几单才回站，电量比每趟都从站里出发的飞机少。选中的站飞不到时，改去飞得到的最近的站，
+ * 返程接单开着时，飞机接了好几单才回站，电量比每趟都从站里出发的飞机少。选中的站飞不到时，改去飞得到的最近的站，
  * 那里的停机位满了就在上空等降落。派单前的电量检查留了回到最近的站的余量，飞得到最近的站，所以不会在路上耗尽电量。
  * 就近降落开着时，派单已经按电量预约了够得着的站，选中的站飞得到，这里只在飞机没有预约的局面里用到（读进来的存档里没有预约，或者就近降落刚打开时已经电量不够的飞机）。选中的站飞得到时不改。
  */
@@ -468,7 +468,7 @@ function onArrive(state: SimState, d: Drone, t: number): void {
       d.tEnd = t + fleetActionSteps(state, DROP_STEPS);
     }
   } else if (d.returning && d.transfer !== undefined) {
-    // 飞到了中转站：占一个充电位补电，充电位满了就在旁边落地排队
+    // 飞到了充电站：占一个充电位充电，充电位满了就在旁边落地排队
     arriveAtTransfer(state, d, t);
   } else if (d.returning) {
     // 回到站点上空，进入起降口队列盘旋等待
@@ -506,8 +506,8 @@ function startLeg(state: SimState, d: Drone, now: number): void {
 /**
  * 手上的任务做完：回站，途中不接单。
  * 有限飞区时按绕飞的路径选站（restrictedReturn）：先放掉派单时预约的站，预约过的站和别的空位一起参加选择，预约的站仍然够得着。
- * 远途（farTrip：路线上有满电也直接回不了站的订单），电量不够直接飞回想回的站、但是先到某座中转站补电再回站够电时，
- * 先飞中转站，补电，再回站（transferReturn）：飞往中转站的途中，回站的预约照旧占着，补完电之后继续算回站路上的飞机。
+ * 远途（farTrip：路线上有满电也直接回不了站的订单），电量不够直接飞回想回的站、但是先到某座充电站充电再回站够电时，
+ * 先飞充电站，充电，再回站（transferReturn）：飞往充电站的途中，回站的预约照旧占着，补完电之后继续算回站路上的飞机。
  * 别的趟直接回站，派单时留够了回站的电。远途的标记在这里清掉。
  */
 function finishMission(state: SimState, d: Drone, now: number): void {
@@ -580,7 +580,7 @@ function afterLand(d: Drone): void {
   d.home = d.station;
 }
 
-/** 补完电，离开中转站，飞回 d.target 号站。路上和别的回站的飞机一样，买了空中接单并且开着时可以接单。 */
+/** 补完电，离开充电站，飞回 d.target 号站。路上和别的回站的飞机一样，买了返程接单并且开着时可以接单。 */
 function leaveTransfer(state: SimState, d: Drone, now: number): void {
   const s = state.stations[d.target] as Station;
   d.transfer = undefined;
@@ -647,7 +647,7 @@ function tickDrone(state: SimState, d: Drone): void {
         hover(d);
         return;
       case DroneState.TransferQueue:
-        return; // 在中转站旁边落地等充电位，不耗电。充电位空出来时由 grantTransferSlots 放行
+        return; // 在充电站旁边落地等充电位，不耗电。充电位空出来时由 grantTransferSlots 放行
       case DroneState.Charge: {
         // 补到够飞回站并留出保留的电量和悬停余量为止（不超过满电），充电的速度与停机位上相同。补够了当场起飞，同一步内接着飞
         const target = chargeTarget(state, d);
@@ -673,7 +673,7 @@ export function removeLoaned(state: SimState, d: Drone): void {
 }
 
 /**
- * 飞机阶段：按编号逐架推进，已退回的飞机不动。有中转站时，先把空出来的充电位放给排队的飞机。有地面配送车时，车在飞机之后按编号推进。
+ * 飞机阶段：按编号逐架推进，已退回的飞机不动。有充电站时，先把空出来的充电位放给排队的飞机。有地面配送车时，车在飞机之后按编号推进。
  * 到了收回时候的借用无人机，手上的单送完、落地之后当场收走。
  */
 export function tickDrones(state: SimState): void {

@@ -293,13 +293,13 @@ describe('开班纸条上的派单方式和补机', () => {
   it('默认选「按预计送达派单」，不补机；补机按钮上写价格，价格取自关卡的补机价', () => {
     const challenge = createPlazaGroundChallenge();
     const choices = plazaGroundChoices(challenge.view().plazaGround!);
-    expect(choices.modes.map(({ text, pressed }) => [text, pressed])).toEqual([['按预计送达派单', true], ['限飞时车留给广场内订单', false]]);
+    expect(choices.modes.map(({ text, pressed }) => [text, pressed])).toEqual([['按预计送达派单', true], ['限飞时只接广场内订单', false]]);
     expect(choices.extraDrone).toMatchObject({ text: `给写字楼站补一架无人机${GAP}¥127`, pressed: false, change: { extraDrone: true } });
     expect(choices.modes.map(({ change }) => change)).toEqual([{ mode: 'eta' }, { mode: 'reserveDuringRestriction' }]);
     expect(challenge.view().plazaGround!.extraDronePrice).toBe(127);
   });
 
-  it('选了限飞时车留给广场内订单和补机，按下的是新选的，再点补机取消', () => {
+  it('选了限飞时只接广场内订单和补机，按下的是新选的，再点补机取消', () => {
     const challenge = prepare({ mode: 'reserveDuringRestriction', extraDrone: true });
     const choices = plazaGroundChoices(challenge.view().plazaGround!);
     expect(choices.modes.map(({ pressed }) => pressed)).toEqual([false, true]);
@@ -316,7 +316,7 @@ describe('开班纸条上的派单方式和补机', () => {
     ]) expect(parts, part).toContain(part);
     for (const text of [
       '广场地面配送', '原城 · 写字楼广场', '1 个站点，4 架无人机', '准备预算 ¥127', STR.challenge.stages['plaza-ground'].help, '即将限飞', '15:20 至 16:20',
-      '广场内订单准时率至少 70%', '其余订单准时率至少 75%', '下单时段 15:20 至 16:20', '两项目标准时率都达到 90%，可获进阶成绩。', '按预计送达派单', '限飞时车留给广场内订单',
+      '广场内订单准时率至少 70%', '其余订单准时率至少 75%', '下单时段 15:20 至 16:20', '两项目标准时率都达到 90%，可获进阶成绩。', '按预计送达派单', '限飞时只接广场内订单',
       `给写字楼站补一架无人机${GAP}¥127`, '开始值班', '返回经营',
     ]) expect(texts, text).toContain(text);
     // 没选补机，预算一行不写剩余
@@ -426,7 +426,7 @@ describe('开班之后不能再改', () => {
     for (const part of ['challenge-plaza-plan', 'challenge-plaza-mode-eta', 'challenge-plaza-mode-reserveDuringRestriction', 'challenge-plaza-extra-drone', 'challenge-start']) {
       expect(view.parts, part).not.toContain(part);
     }
-    expect(view.texts).toEqual(expect.arrayContaining([`派单方式${GAP}限飞时车留给广场内订单`, '已给写字楼站补一架无人机']));
+    expect(view.texts).toEqual(expect.arrayContaining([`派单方式${GAP}限飞时只接广场内订单`, '已给写字楼站补一架无人机']));
     expect(view.texts).not.toContain('按预计送达派单');
     // 飞机数：开班买下的这一架已经在状态里
     expect(challenge.view().remainingBudget).toBe(0);
@@ -465,10 +465,10 @@ describe('结算的两项目标和重试提示', () => {
     expect(view.texts).not.toContain('进阶达标');
   });
 
-  it('限飞时车留给广场内订单加补一架无人机进阶：广场内 10/10，其余 30/30，写进阶达标、所选的做法', () => {
+  it('限飞时只接广场内订单加补一架无人机进阶：广场内 10/10，其余 30/30，写进阶达标、所选的做法', () => {
     const view = render(panelView(play({ mode: 'reserveDuringRestriction', extraDrone: true })));
     expect(view.texts).toEqual(expect.arrayContaining([
-      '挑战通过', '进阶达标', '准时 10/10 单（100%）', '准时 30/30 单（100%）', `派单方式${GAP}限飞时车留给广场内订单`, '已给写字楼站补一架无人机',
+      '挑战通过', '进阶达标', '准时 10/10 单（100%）', '准时 30/30 单（100%）', `派单方式${GAP}限飞时只接广场内订单`, '已给写字楼站补一架无人机',
     ]));
     expect(view.parts).toContain('challenge-advanced');
     expect(view.parts.filter((part) => part.startsWith('challenge-retry-hint'))).toEqual([]);
@@ -488,7 +488,7 @@ describe('结算的两项目标和重试提示', () => {
     const view = render(panelView(challenge));
     expect(view.parts).toEqual(expect.arrayContaining(['challenge-retry-hint-0', 'challenge-retry-hint-1']));
     expect(view.texts).toEqual(expect.arrayContaining([
-      '挑战未通过', '准时 0/10 单（0%）', '试选「限飞时车留给广场内订单」。', '试选「按预计送达派单」，或给写字楼站补一架无人机。', '重试建议',
+      '挑战未通过', '准时 0/10 单（0%）', '试选「限飞时只接广场内订单」。', '试选「按预计送达派单」，或给写字楼站补一架无人机。', '重试建议',
     ]));
     const clusters = view.hosts.filter((host) => String(host.props['data-part']).startsWith('challenge-retry-cluster-'));
     expect(clusters).toHaveLength(2);
@@ -498,7 +498,7 @@ describe('结算的两项目标和重试提示', () => {
     expect(view.parts).not.toContain('challenge-next');
   });
 
-  it('只有一项没达标时只给这一项写提示：广场内订单没达标写「试选「限飞时车留给广场内订单」。」，其余订单没达标写另一句', () => {
+  it('只有一项没达标时只给这一项写提示：广场内订单没达标写「试选「限飞时只接广场内订单」。」，其余订单没达标写另一句', () => {
     const finished = panelView(play());
     const goals = finished.goals as { key: string; result: Record<string, unknown>; missedCluster: unknown }[];
     const cluster = (goal: string, district: number) => ({ district, orderSpan: { start: 1750, end: 2050 }, missed: 2, goal });
@@ -511,13 +511,13 @@ describe('结算的两项目标和重试提示', () => {
     const inside = render(fail(0));
     expect(inside.parts).toContain('challenge-retry-hint-0');
     expect(inside.parts).not.toContain('challenge-retry-hint-1');
-    expect(inside.texts).toContain('试选「限飞时车留给广场内订单」。');
+    expect(inside.texts).toContain('试选「限飞时只接广场内订单」。');
     expect(inside.texts).not.toContain('试选「按预计送达派单」，或给写字楼站补一架无人机。');
     const other = render(fail(1));
     expect(other.parts).toContain('challenge-retry-hint-1');
     expect(other.parts).not.toContain('challenge-retry-hint-0');
     expect(other.texts).toContain('试选「按预计送达派单」，或给写字楼站补一架无人机。');
-    expect(other.texts).not.toContain('试选「限飞时车留给广场内订单」。');
+    expect(other.texts).not.toContain('试选「限飞时只接广场内订单」。');
     expect(inside.texts).toContain('还差 2 单准时');
   });
 
@@ -525,7 +525,7 @@ describe('结算的两项目标和重试提示', () => {
     const panel = code('challenge-panel.tsx');
     expect(panel).toContain('return retryHint.goals[goal.key];');
     expect(panel).toContain('{result.passed ? null : <ChallengeRetryHint view={view} goal={goal} index={index} />}');
-    expect(STR.challenge.retryHint.goals['plaza-ground-inside']).toBe('试选「限飞时车留给广场内订单」。');
+    expect(STR.challenge.retryHint.goals['plaza-ground-inside']).toBe('试选「限飞时只接广场内订单」。');
     expect(STR.challenge.retryHint.goals['plaza-ground-other']).toBe('试选「按预计送达派单」，或给写字楼站补一架无人机。');
   });
 
@@ -660,18 +660,18 @@ describe('广场地面配送的文字', () => {
     expect(STR.challenge.stages['plaza-ground']).toEqual({
       title: '广场地面配送',
       area: '原城 · 写字楼广场',
-      brief: '广场限飞时，只有地面车能把单送进广场。车慢，但不用绕。',
+      brief: '广场限飞时，只有配送车能把订单送进广场。配送车较慢，但不受限飞影响。',
       help: '开班前选派单方式。也可以给写字楼站补一架无人机，为广场外的订单留运力。',
     });
     expect(STR.challenge.goals['plaza-ground-inside']).toBe('广场内订单');
     expect(STR.challenge.goals['plaza-ground-other']).toBe('其余订单');
-    expect(STR.challenge.retryHint.goals['plaza-ground-inside']).toBe('试选「限飞时车留给广场内订单」。');
+    expect(STR.challenge.retryHint.goals['plaza-ground-inside']).toBe('试选「限飞时只接广场内订单」。');
     expect(STR.challenge.retryHint.goals['plaza-ground-other']).toBe('试选「按预计送达派单」，或给写字楼站补一架无人机。');
   });
 
   it('派单方式、补机、开放条件，补机一句里的空格是全角空格', () => {
     const text = STR.challenge.plazaGround;
-    expect(text.modes).toEqual({ eta: '按预计送达派单', reserveDuringRestriction: '限飞时车留给广场内订单' });
+    expect(text.modes).toEqual({ eta: '按预计送达派单', reserveDuringRestriction: '限飞时只接广场内订单' });
     expect(text.extraDrone).toBe(`给写字楼站补一架无人机${GAP}¥{price}`);
     expect(text.extraDrone).toContain('　');
     expect(text.extraDroneChosen).toBe('已给写字楼站补一架无人机');
@@ -785,7 +785,7 @@ describe('值班纸条上数订单原因的一行', () => {
     expect(classOf(view.part('challenge-plaza-reasons')!)).toBe('challenge-reasons');
     expect(view.texts).toContain(`地面配送 2 单${GAP}等待解禁 1 单${GAP}绕飞中 1 单`);
     expect(view.parts).toEqual(expect.arrayContaining(['challenge-running', 'challenge-plaza-lines', 'challenge-plaza-line-mode']));
-    expect(view.texts).toContain(`派单方式${GAP}限飞时车留给广场内订单`);
+    expect(view.texts).toContain(`派单方式${GAP}限飞时只接广场内订单`);
     // 纸条上先写做法，再写这一行，都在同一块里
     const lines = view.parts.filter((part) => part.startsWith('challenge-plaza-line') || part === 'challenge-plaza-reasons');
     expect(lines).toEqual(['challenge-plaza-lines', 'challenge-plaza-line-mode', 'challenge-plaza-reasons']);

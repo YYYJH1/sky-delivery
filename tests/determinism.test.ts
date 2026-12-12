@@ -118,7 +118,7 @@ function missedFields(state: SimState, sections: readonly (keyof SimState)[]): s
   const paths: Path[] = [];
   for (const key of sections) leaves(state[key], [key], paths);
   expect(paths.length).toBeGreaterThan(500);
-  // 站长手册是从小结和日结的记录判定出来的只读记录，没有模拟代码读它，不进哈希，见 hash.ts 里的说明和下面单独的一条
+  // 成就是从小结和日结的记录判定出来的只读记录，没有模拟代码读它，不进哈希，见 hash.ts 里的说明和下面单独的一条
   for (let i = paths.length - 1; i >= 0; i--) {
     const path = paths[i] as Path;
     if (path[0] === 'campaign' && path[1] === 'handbook') paths.splice(i, 1);
@@ -255,7 +255,7 @@ describe('状态哈希的覆盖：经营模式', () => {
     expect(missedFields(state, CAMPAIGN_SECTIONS)).toEqual([]);
   });
 
-  it('站长手册不进哈希：手册里有内容，删掉它或改动它，哈希不变', () => {
+  it('成就不进哈希：手册里有内容，删掉它或改动它，哈希不变', () => {
     const state = richCampaign();
     const campaign = campaignOf(state);
     expect(campaign.handbook).toBeDefined();

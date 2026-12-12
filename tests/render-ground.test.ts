@@ -1,4 +1,4 @@
-// 地面配送的画法取数：车能走的路段，地面站和广场内收货点的小标记，车的位置插值、朝向、车顶的货箱和取送动作，读档之后车还在原处。
+// 地面配送的画法取数：车能走的路段，车库和广场内收货点的小标记，车的位置插值、朝向、车顶的货箱和取送动作，读档之后车还在原处。
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,8 +81,8 @@ describe('车能走的路段', () => {
   });
 });
 
-describe('地面站和广场内收货点的小标记', () => {
-  it('地面站的标记在路边：东北角的拐角外侧，离节点 12', () => {
+describe('车库和广场内收货点的小标记', () => {
+  it('车库的标记在路边：东北角的拐角外侧，离节点 12', () => {
     const { state } = createPlazaGroundChallenge();
     const node = PLAZA_GROUND_NODES[PLAZA_GROUND_STATION_NODE]!;
     const [mark, ...rest] = groundStationMarks(state);
@@ -129,7 +129,7 @@ describe('地面站和广场内收货点的小标记', () => {
 });
 
 describe('车的位置、朝向和车顶的货箱', () => {
-  it('开班时车停在地面站上：位置在东北角节点，空车，没有取送动作，车头沿着节点上的第一段路，颜色是写字楼站的', () => {
+  it('开班时车停在车库上：位置在东北角节点，空车，没有取送动作，车头沿着节点上的第一段路，颜色是写字楼站的', () => {
     const { state } = started();
     const node = PLAZA_GROUND_NODES[PLAZA_GROUND_STATION_NODE]!;
     const [frame, ...rest] = vehicleFrames(state, undefined, 1, state.step);
@@ -167,7 +167,7 @@ describe('车的位置、朝向和车顶的货箱', () => {
     const south = headingOf(0, 0, 0, 100);
     const east = headingOf(0, 0, 100, 0);
     expect([north, west, south, east].map((h) => Math.round((h * 180) / Math.PI))).toEqual([0, -90, 180, 90]);
-    // 地面站在东北角，节点上的第一段车行路段向西通往广场的东南角，所以停着的车车头朝左
+    // 车库在东北角，节点上的第一段车行路段向西通往广场的东南角，所以停着的车车头朝左
     expect(Math.round((restingHeading(PLAZA_GROUND_NETWORK, PLAZA_GROUND_STATION_NODE) * 180) / Math.PI)).toBe(-90);
   });
 

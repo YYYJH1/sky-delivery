@@ -32,7 +32,7 @@ export const PATCH_TABLES: Readonly<Record<string, unknown>> = {
   // 山城的来单率（写法同 districts）和开通价格（写法同 economy 里的 districtOpenPrice）
   mountainDistricts: MOUNTAIN_DISTRICT_RATES,
   mountainOpenPrice: MOUNTAIN_DISTRICT_OPEN_PRICE,
-  // 山城的价格表、地面站和车的规则、中转站的规则
+  // 山城的价格表、车库和车的规则、充电站的规则
   mountainPrices: MOUNTAIN_PRICES,
   mountainGround: MOUNTAIN_GROUND_RULES,
   mountainTransfer: MOUNTAIN_TRANSFER,

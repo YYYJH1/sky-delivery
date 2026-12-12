@@ -78,8 +78,8 @@ export const DroneState = {
   Drop: 6, // 送达动作
   LandQueue: 7, // 回到站点上空，盘旋等待降落
   Land: 8, // 降落动作中
-  TransferQueue: 9, // 在中转站旁边落地，排队等充电位，不耗电
-  Charge: 10, // 占着中转站的一个充电位补电
+  TransferQueue: 9, // 在充电站旁边落地，排队等充电位，不耗电
+  Charge: 10, // 占着充电站的一个充电位充电
 } as const;
 
 export const StopKind = { Pickup: 0, Drop: 1 } as const;

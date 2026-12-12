@@ -1,6 +1,6 @@
-// 没有地面车时的逐步哈希基线：定义哪些运行、怎样把每一步的状态哈希折成一个校验链。
-// 校验链在加地面车之前的提交（8fa5087）上生成，存在 tests/fixtures/ground-baseline.json。
-// 生成和比对用同一份运行定义，所以这个文件里不能用地面车的接口。
+// 没有配送车时的逐步哈希基线：定义哪些运行、怎样把每一步的状态哈希折成一个校验链。
+// 校验链在加配送车之前的提交（8fa5087）上生成，存在 tests/fixtures/ground-baseline.json。
+// 生成和比对用同一份运行定义，所以这个文件里不能用配送车的接口。
 import { CHALLENGES, createChallenge, createEastTrainsChallenge, createFirstShiftChallenge } from '../src/app/challenge.ts';
 import { createState, hashState, previewDispatch, step, stepLight } from '../src/core/index.ts';
 import type { ConfigOverrides, FlightRestriction, SimState } from '../src/core/index.ts';

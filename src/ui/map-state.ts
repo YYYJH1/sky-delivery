@@ -10,7 +10,7 @@ import { stationBayCap, mapForCity } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import { MAX_ZOOM, fitCamera, snapToDevice, worldRectToScreen } from '../render/camera.ts';
 import type { Camera, Insets } from '../render/camera.ts';
-import { LABEL_METRICS } from '../render/city.ts';
+import { districtNameBox } from '../render/city.ts';
 import type { Label, StationRoof } from '../render/city-types.ts';
 import type { DistrictMode } from '../render/districts.ts';
 import { mapRegion, planMapBoard } from '../render/map-spec.ts';
@@ -111,13 +111,10 @@ export function roofIndexOfStation(state: SimState, station: number): number | n
  * 只算已经显示的片区。选屋顶时文字躲着它，不盖在片区名上。
  */
 export function districtLabelRects(labels: readonly Label[], modes: readonly DistrictMode[], city?: CityId): Rect[] {
-  const { font, spacing } = LABEL_METRICS;
   const out: Rect[] = [];
   for (const label of labels) {
     if ((modes[label.district] ?? 'hidden') === 'hidden') continue;
-    const chars = [...districtName(label.district as DistrictIndex, city)].length;
-    const w = chars * font + (chars - 1) * spacing + 8;
-    out.push({ x: label.x - w / 2, y: label.y - 16, w, h: 36 });
+    out.push(districtNameBox(label, districtName(label.district as DistrictIndex, city)));
   }
   return out;
 }

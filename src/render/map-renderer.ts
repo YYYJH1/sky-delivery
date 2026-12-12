@@ -5,14 +5,14 @@
 //   每种状态一套。整张地图放进窗口时分片区烘焙，片区的显示状态只换透明度。窗口大小变了、烘焙倍率跟着变时才重新烘焙，平时每帧不烘焙。
 //   昼夜渐变时两种状态的静态层叠在一起按比例混合，下一种状态在要用之前就一层一层提前烘焙好，烘焙好的纹理留着复用（setBlend、warmAhead）。
 // - 动态层：每帧更新的精灵和对象池：站点和停机位，起降口的环（围着屋顶上的起降圈），数据员（站在编号最小的站的屋顶上），选中的站，候选屋顶，店的门面和票杆上的小票，飞机和影子，航线（一个网格一次绘制），
-//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，地面配送（车能走的路段，地面站和收货点的小标记，车），中转站（小平台，补电和排队的飞机，补电的标记），雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
+//   等起飞的飞机和它的短线，送餐目的地，送达和退单的记号，等降落的圈，等起飞和等降落的架数，地面配送（车能走的路段，车库和收货点的小标记，车），充电站（小平台，充电和排队的飞机，充电的标记），雨。动态层的画法（色板）不渐变：渐变过半时从一种状态换到另一种，
 //   两种色板混合出来的墨色和纸色会撞在一起，字和飞机的轮廓就看不清了。
-// 航线回看：动态层之上、雨之下还有一层，把地图压暗，再把一场高峰的各趟航线和取消订单的小叉叠上去（route-overlay.ts），跟着镜头一起移动和缩放。
+// 航线回放：动态层之上、雨之下还有一层，把地图压暗，再把一场高峰的各趟航线和取消订单的小叉叠上去（route-overlay.ts），跟着镜头一起移动和缩放。
 // 没有给回看的数据时整层不显示，不占绘制。
 // 画板是屏幕朝向的：世界坐标先转一个固定的角度再摆放（geometry.ts），所以排线永远是 45°。镜头（camera.ts）把画板缩放平移到窗口里，
 // 缩放只作用在整个画板上，不影响烘焙。镜头缩放比 1 小时，会动的东西和字按 camera.ts 的 markerUnits 放大一些，才看得清。镜头在片区第一次显示时拉远，
 // 拉远的过程中静态层的纹理按旧倍率随镜头缩放，挪完才按新倍率重新烘焙（setCamera、prepareMove、refreshStatic）。
-import { Application, Container, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { Application, Container, Sprite, Text, Texture, Ticker, TilingSprite } from 'pixi.js';
 import type { BLEND_MODES } from 'pixi.js';
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
@@ -33,7 +33,7 @@ import { groundDropMarks, groundRoads, groundStationSpots, vehicleFrames } from 
 import { CLERK_HEIGHT, CLERK_WIDTH, clerkScale, clerkSpot, gateOuter, landingCircle, slotSize, stationAttendantSpot } from './layout.ts';
 import { LOOK_NAMES, hexToInt, mapStationColor, mixColor, palFor, themeFor } from './look.ts';
 import type { Look, Theme } from './look.ts';
-import { districtFootprints, placeNames } from './names.ts';
+import { districtFootprints, nameWorld, placeNames } from './names.ts';
 import type { NameSite, NameWorld } from './names.ts';
 import { QuadBatch } from './quads.ts';
 import { createRand, mixSeed } from './rng.ts';
@@ -184,7 +184,7 @@ export interface RoofFrame {
   readonly ok: boolean;
 }
 
-/** 选中转站的位置时，一个候选位置的虚影。 */
+/** 选充电站的位置时，一个候选位置的虚影。 */
 export interface TransferSpotFrame {
   /** 候选位置的下标：规则 spots 里的序号。 */
   readonly spot: number;
@@ -212,11 +212,11 @@ export interface RenderFrame {
   readonly districts?: readonly DistrictMode[];
   /** 选中的站，画一圈粗框。 */
   readonly selected?: number | null;
-  /** 选中的地面站（地面站的编号），小标记外面画一圈。 */
+  /** 选中的车库（车库的编号），小标记外面画一圈。 */
   readonly selectedGround?: number | null;
-  /** 选中的中转站（核心里中转站的编号），平台外面画一圈。 */
+  /** 选中的充电站（核心里充电站的编号），平台外面画一圈。 */
   readonly selectedTransfer?: number | null;
-  /** 选中转站的位置时，要画虚影的候选位置：候选位置的下标，鼠标是否在上面，买不买得起。不给就没有。 */
+  /** 选充电站的位置时，要画虚影的候选位置：候选位置的下标，鼠标是否在上面，买不买得起。不给就没有。 */
   readonly transferSpots?: readonly TransferSpotFrame[];
   /** 选屋顶时要画的候选屋顶。 */
   readonly roofs?: readonly RoofFrame[];
@@ -224,7 +224,7 @@ export interface RenderFrame {
   readonly reserved?: readonly Rect[];
   /** 地图人物的状态：总览还是本区，被点开的人物，各人物的状态一行。不给就每个人物都画名牌，不画状态。 */
   readonly staff?: StaffFrame;
-  /** 航线回看：给了就把地图压暗一层，再叠上这些航线，step 是回看进行到的游戏步。航线里的点是世界坐标。不给就没有这一层。 */
+  /** 航线回放：给了就把地图压暗一层，再叠上这些航线，step 是回看进行到的游戏步。航线里的点是世界坐标。不给就没有这一层。 */
   readonly routes?: RouteFrame;
 }
 
@@ -271,22 +271,22 @@ export interface RenderStats {
   staffDots?: number;
   staffWalking?: number;
   handoverRings?: number;
-  /** 当前帧画了几辆地面配送车，几段车能走的路，几个地面站的标记，几个广场内收货点的标记。 */
+  /** 当前帧画了几辆地面配送车，几段车能走的路，几个车库的标记，几个广场内收货点的标记。 */
   vehicles?: number;
   roads?: number;
   groundStations?: number;
   groundDrops?: number;
-  /** 当前帧画了几座中转站的平台，几个候选位置的虚影，几个补电的标记，几架在旁边排队的飞机。 */
+  /** 当前帧画了几座充电站的平台，几个候选位置的虚影，几个充电的标记，几架在旁边排队的飞机。 */
   transfers?: number;
   transferGhosts?: number;
   chargeMarks?: number;
   transferQueued?: number;
-  /** 当前帧航线回看画了几个四边形（航线和小叉），没有回看时为 0。 */
+  /** 当前帧航线回放画了几个四边形（航线和小叉），没有回看时为 0。 */
   replayQuads?: number;
 }
 
 const PARKED_SCALE = 0.44;
-/** 停在停机位上的货运机放在它占的两个停机位中间，比普通无人机停着时大一圈。 */
+/** 停在停机位上的货运无人机放在它占的两个停机位中间，比普通无人机停着时大一圈。 */
 const CARGO_PARKED_SCALE = 0.5;
 /** 等起飞的飞机，停机位到起降口的环的短线：线宽，不透明度，短于这个长度就不画。 */
 const LINK_WIDTH = 1.7;
@@ -309,7 +309,7 @@ const ROAD_ALPHA = 0.46;
 const ROAD_CAPACITY = 2048;
 /** 地面配送车比纹理里的原大放大一点，放在街上才和旋翼撑开的飞机一样醒目。 */
 const VEHICLE_SCALE = 1.2;
-/** 航线回看：线宽，虚线的长度和间隔，线的不透明度（线叠得多的地方颜色自然变深），小叉的半臂长和线宽，压暗那一层的不透明度（夜间纸面已经很深，压得轻一点）。 */
+/** 航线回放：线宽，虚线的长度和间隔，线的不透明度（线叠得多的地方颜色自然变深），小叉的半臂长和线宽，压暗那一层的不透明度（夜间纸面已经很深，压得轻一点）。 */
 const REPLAY_WIDTH = 4;
 const REPLAY_DASH = 12;
 const REPLAY_GAP = 7;
@@ -409,7 +409,7 @@ export class MapRenderer {
   private units: MarkerUnits;
   private grain: TilingSprite | null = null;
   private readonly slotTracker = new SlotTracker();
-  /** 补电和排队的飞机在中转站里的位置，和落下来的过程。 */
+  /** 充电和排队的飞机在充电站里的位置，和落下来的过程。 */
   private readonly transferSeats = new TransferSeats();
   private readonly trails = new TrailTracker();
   private readonly headings = new Map<number, number>();
@@ -417,7 +417,7 @@ export class MapRenderer {
   private readonly vehicleHeadings = new Map<number, number>();
   /** 车能走的路段，一个网格一次绘制。 */
   private roads!: QuadBatch;
-  /** 航线回看：压暗的一层铺满窗口，不随镜头动，航线在随镜头移动的那一层里，两层都盖在动态层上面。 */
+  /** 航线回放：压暗的一层铺满窗口，不随镜头动，航线在随镜头移动的那一层里，两层都盖在动态层上面。 */
   private readonly replayRoot = new Container();
   private readonly replayWorld = new Container();
   private replayVeil: Sprite | null = null;
@@ -467,6 +467,8 @@ export class MapRenderer {
   private rainFar: TilingSprite | null = null;
   private rainNear: TilingSprite | null = null;
   private lastSeconds = 0;
+  /** 上一次 warmAhead 烘焙了一层：后面可能还有，空闲时也要继续画，让它做完。 */
+  private warming = false;
   /** 上一次 update 的墙上时间，毫秒。片区的淡入淡出按它走，游戏暂停时也在走。第一次 update 时没有，片区直接到位。 */
   private lastWallMs: number | null = null;
   private readonly frontByShop = new Map<number, ShopFront>();
@@ -498,7 +500,7 @@ export class MapRenderer {
     this.contactSpot = eastContactSpot(opts.city);
     this.stationRoofs = roofsByIndex(opts.city);
     if (this.layout.kind === 'districts') {
-      this.nameWorld = { buildings: opts.city.buildings.map((b) => b.rect), roofs: opts.city.stations.map((r) => r.rect) };
+      this.nameWorld = nameWorld(opts.city, opts.districtName);
       this.footprints = districtFootprints(opts.city, this.layout.districts);
       this.districtOfBuilding = assignDistricts(opts.city, this.layout.districts).buildings;
     } else {
@@ -745,12 +747,30 @@ export class MapRenderer {
       ms = this.statics.bakeOne(look, scale, this.visible());
       if (ms > 0) break;
     }
+    this.warming = ms > 0;
     if (ms > 0) {
       // 显示着的状态的某一层重新烘焙过（窗口比烘焙的范围大了）时，换上新的纹理
       this.showStatics();
       this.syncBakeStats();
     }
     return ms;
+  }
+
+  /**
+   * 画面里有靠墙上时间在变的东西，游戏暂停了也要继续画：人物在走，片区在淡入淡出，提前烘焙还没做完。
+   * 镜头在挪和航线回放由界面层自己知道，不在这里。
+   */
+  get animating(): boolean {
+    return this.warming || this.statics.fading || this.walkers.walking().length > 0;
+  }
+
+  /**
+   * 渲染器内部有一个一直转的系统定时器（PixiJS 的 Ticker.system，每个屏幕刷新一次），只用来定时标记纹理回收。
+   * 不画地图的时候让它停下，免得白白唤醒页面。要画的时候再开，回收的标记在下一次画之后照常处理。
+   */
+  setActive(active: boolean): void {
+    if (active) Ticker.system.start();
+    else Ticker.system.stop();
   }
 
   /**
@@ -965,7 +985,7 @@ export class MapRenderer {
     }
 
     // 站点
-    // 货运机占两个停机位，要知道每座站的屋顶分几段、每段几个停机位，才排得出整整一行。没有货运机时不用这一步
+    // 货运无人机占两个停机位，要知道每座站的屋顶分几段、每段几个停机位，才排得出整整一行。没有货运无人机时不用这一步
     const hasCargo = state.drones.some((d) => !d.removed && d.kind === 'cargo');
     const slotOf = this.slotTracker.update(state, hasCargo ? (st) => {
       const { rect } = stationRoofRect(this.stationRoofs, state, st.id, this.opts.roofOfStation(state, st.id));
@@ -1333,7 +1353,7 @@ export class MapRenderer {
     this.stats.updateMs = performance.now() - t0;
   }
 
-  // ---- 航线回看 ----
+  // ---- 航线回放 ----
   /** 压暗的一层用白天的蓝黑，四种状态下都比纸面深。夜间纸面本来就深，压得轻一点。 */
   private veilAlpha(): number {
     return this.theme.dark ? REPLAY_VEIL_ALPHA_DARK : REPLAY_VEIL_ALPHA;
@@ -1379,7 +1399,7 @@ export class MapRenderer {
   }
 
   /**
-   * 航线回看：把地图压暗一层，叠上各趟航线和取消订单的小叉。线是起飞站的颜色，半透明，叠得多的地方颜色自然变深，超时的一段画虚线。
+   * 航线回放：把地图压暗一层，叠上各趟航线和取消订单的小叉。线是起飞站的颜色，半透明，叠得多的地方颜色自然变深，超时的一段画虚线。
    * 每趟航线到它的时刻才开始画，用 overlay.reveal 步画完。没有回看时整层不显示，数据、进度和线宽的倍数都没变时不重画。
    */
   private updateRoutes(frame: RouteFrame | undefined): void {
@@ -1429,7 +1449,7 @@ export class MapRenderer {
   }
 
   /**
-   * 地面配送：车能走的路段沿街画成蓝黑的浅色虚线（被站点屋顶盖住的部分去掉），地面站和广场内收货点各一个小标记，
+   * 地面配送：车能走的路段沿街画成蓝黑的浅色虚线（被站点屋顶盖住的部分去掉），车库和广场内收货点各一个小标记，
    * 车按两步之间的插值位置画，朝着前进方向，载货时车顶有小箱，取餐和送达时外面转一圈。没有地面配送的状态什么也不画。
    */
   private placeGround(frame: RenderFrame, roofRects: readonly Rect[], P: MapRenderer['pools']): void {
@@ -1451,7 +1471,7 @@ export class MapRenderer {
     this.stats.roads = roads.length;
     const stations = groundStationSpots(state);
     const drops = groundDropMarks(state);
-    // 选中的地面站：先放外面的一圈，小标记画在圈上面
+    // 选中的车库：先放外面的一圈，小标记画在圈上面
     const chosen = frame.selectedGround === undefined || frame.selectedGround === null ? undefined : stations.find((spot) => spot.station === frame.selectedGround);
     if (chosen !== undefined) {
       const ring = P.groundMarks.next();
@@ -1603,7 +1623,7 @@ export class MapRenderer {
     const cargoDrone = d.kind === 'cargo';
     const station = d.station >= 0 ? geo.get(d.station) : undefined;
     const firstSlot = station !== undefined && slotOf.has(d.id) ? station.slots[slotOf.get(d.id) as number] : undefined;
-    // 货运机占一行的两个停机位，画在两个位置的中间
+    // 货运无人机占一行的两个停机位，画在两个位置的中间
     const secondSlot = cargoDrone && station !== undefined && firstSlot !== undefined ? station.slots[(slotOf.get(d.id) as number) + 1] : undefined;
     const slotPos = firstSlot !== undefined && secondSlot !== undefined ? { x: (firstSlot.x + secondSlot.x) / 2, y: (firstSlot.y + secondSlot.y) / 2 } : firstSlot;
     let x = lerp(frame.prevX[d.id] ?? d.x, d.x, alpha);
@@ -1675,7 +1695,7 @@ export class MapRenderer {
         altitude = 0.8;
         break;
       }
-      // 在中转站补电或排队：从平台中心落到充电位或排队的位置，落定之后和停着的飞机一样画。落下来的过程里是飞着的样子，越落越小
+      // 在充电站充电或排队：从平台中心落到充电位或排队的位置，落定之后和停着的飞机一样画。落下来的过程里是飞着的样子，越落越小
       case DroneState.Charge:
       case DroneState.TransferQueue: {
         if (seat === undefined) break;
@@ -1758,7 +1778,7 @@ export class MapRenderer {
   }
 
   /**
-   * 中转站：每座一块小平台，选中的外面再画一圈，选址时候选位置上画虚影。平台和站点屋顶一样占着地方：航线在它上面断开，等降落的字躲开它。
+   * 充电站：每座一块小平台，选中的外面再画一圈，选址时候选位置上画虚影。平台和站点屋顶一样占着地方：航线在它上面断开，等降落的字躲开它。
    * 平台是地图上的东西，跟着镜头缩放，不像记号那样放大。
    */
   private placeTransfers(frame: RenderFrame, roofRects: Rect[], occupied: Rect[], P: MapRenderer['pools']): void {
@@ -1811,7 +1831,7 @@ export class MapRenderer {
     this.stats.transferGhosts = ghosts;
   }
 
-  /** 正在补电的飞机旁边的闪电：在平台上沿的外面，正对着飞机停的充电位，随地图转角，大小和别的记号一样。 */
+  /** 正在充电的飞机旁边的闪电：在平台上沿的外面，正对着飞机停的充电位，随地图转角，大小和别的记号一样。 */
   private placeChargeMark(seat: TransferSeat, P: MapRenderer['pools']): void {
     const board = this.opts.board;
     const at = chargeMarkSpot(seat);

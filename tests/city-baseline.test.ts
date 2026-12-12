@@ -1,6 +1,7 @@
-// 原城和水乡的经营模式没有路网，也没有定时限飞：加了经营模式的地面站、车和每天定时的限飞之后，逐步的状态哈希与加之前完全相同。
+// 原城和水乡的经营模式没有路网，也没有定时限飞：加了经营模式的车库、车和每天定时的限飞之后，逐步的状态哈希与加之前完全相同。
 // 每一步的状态哈希（和每 25 步一次的派单预览）折成的校验链，要和提交 6552d25 上生成的基线一致。
 // 基线在 tests/fixtures/city-baseline.json，运行的定义在 tests/city-baseline-runs.ts。
+import './baseline-content-14.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ const fixture = JSON.parse(readFileSync(join(here, 'fixtures', 'city-baseline.js
   runs: Record<string, CityChain>;
 };
 
-describe('原城和水乡的经营模式与加地面车和定时限飞之前逐步一致', () => {
+describe('原城和水乡的经营模式与加配送车和定时限飞之前逐步一致', () => {
   it('基线覆盖原城和水乡各两局，每局三个多游戏日', () => {
     const names = CITY_RUNS.map((run) => run.name);
     expect(names.filter((name) => name.startsWith('original'))).toHaveLength(2);

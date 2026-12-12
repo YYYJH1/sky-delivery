@@ -107,7 +107,7 @@ export interface FailureContext {
   readonly city?: CityId;
   /** 一笔钱的数，价签还没开放时写要攒到多少，取自内容表。 */
   readonly amount?: number;
-  /** 买货运机要空着几个停机位。给了它，没有空停机位的原因写成「货运机需要 N 个空闲停机位」。 */
+  /** 买货运无人机要空着几个停机位。给了它，没有空停机位的原因写成「货运无人机需要 N 个空闲停机位」。 */
   readonly cargoBays?: number;
 }
 
@@ -123,7 +123,7 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
       return reasonText('notEnoughMoney', { shortfall: need(context.shortfall, 'shortfall') });
     case 'noFreeBay':
     case 'fleetFull':
-      // 买货运机要空着两个停机位，写要几个，不按屋顶是否放满选句子
+      // 买货运无人机要空着两个停机位，写要几个，不按屋顶是否放满选句子
       if (context.cargoBays !== undefined) return reasonText('cargoNeedsBays', { count: context.cargoBays });
       // 两条提示：屋顶还能加停机位时让玩家先加，屋顶已经放满时让玩家去别的站
       return context.roofFull === true

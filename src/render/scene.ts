@@ -229,7 +229,7 @@ export type SlotRows = readonly (readonly number[])[];
 
 /**
  * 按各段的停机位个数排行。站点的屋顶和扩建的屋顶各是一段，每段自己两个一行，一行不跨段。
- * 货运机占两个停机位，要整整一行。
+ * 货运无人机占两个停机位，要整整一行。
  */
 export function slotRows(sections: readonly number[]): SlotRows {
   const rows: number[][] = [];
@@ -250,9 +250,9 @@ export interface SlotOccupant {
 
 /**
  * 一座站里占着停机位的飞机各落在哪个位置：返回 飞机编号 到 第一个位置的表。before 是上一次的结果，位置还能用的不动。
- * 普通无人机占一个位置，进来时取最小的空位。货运机占一整行（第一个位置和它后面相邻的一个），进来时取第一整行空着的，
+ * 普通无人机占一个位置，进来时取最小的空位。货运无人机占一整行（第一个位置和它后面相邻的一个），进来时取第一整行空着的，
  * 没有整行空着时，从只停着一架普通无人机的一行里把它挪到别处的空位，腾出这一行。放不下的不给位置，画在站点中心。
- * 没有货运机时，结果与每架占一个位置的排法完全相同。
+ * 没有货运无人机时，结果与每架占一个位置的排法完全相同。
  */
 export function assignSlots(occupants: readonly SlotOccupant[], before: ReadonlyMap<number, number>, bays: number, rows: SlotRows): Map<number, number> {
   const now = new Map<number, number>();
@@ -321,7 +321,7 @@ export class SlotTracker {
   }
 
   /**
-   * 按当前状态更新，返回 飞机编号 到 位置的表（只含占着停机位的飞机，货运机给的是占着的两个位置里的第一个）。
+   * 按当前状态更新，返回 飞机编号 到 位置的表（只含占着停机位的飞机，货运无人机给的是占着的两个位置里的第一个）。
    * sectionsOf 给出这座站每段屋顶的停机位个数，缺省整座站是一段。
    */
   update(state: SimState, sectionsOf?: (station: Station) => readonly number[]): Map<number, number> {
@@ -882,7 +882,7 @@ export interface Destination {
   readonly active: boolean;
 }
 
-/** 载着货的飞机和地面车要去的楼：屋顶上的接收垫。楼的位置读状态里的世界，关卡挪过的楼也画在挪后的位置。 */
+/** 载着货的飞机和配送车要去的楼：屋顶上的接收垫。楼的位置读状态里的世界，关卡挪过的楼也画在挪后的位置。 */
 export function destinations(state: SimState): Destination[] {
   const out: Destination[] = [];
   for (const d of state.drones) {

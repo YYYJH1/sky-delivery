@@ -1,4 +1,4 @@
-// 中转站在地图上画什么：每座站的小平台（位置和大小），平台上的充电位，旁边排队的位置，每架补电或排队的飞机落在哪里，
+// 充电站在地图上画什么：每座站的小平台（位置和大小），平台上的充电位，旁边排队的位置，每架充电或排队的飞机落在哪里，
 // 选址时候选位置上的虚影。纯函数和一个小的跟踪器，只读状态，不碰画布和 Pixi，输出只由状态和参数决定，所以测试可以直接调用。
 // 平台和飞机的位置都是世界坐标。平台是正的矩形，转角由画板带上，和站点屋顶一样。
 import { DroneState } from '../core/index.ts';
@@ -17,11 +17,11 @@ export const PLATFORM_HEIGHT = 38;
 /** 排队的飞机离平台下沿的距离（到飞机的中心），和每一排之间的距离。 */
 export const QUEUE_GAP = 16;
 export const QUEUE_ROW = 22;
-/** 补电标记离平台上沿的距离（到标记的中心）。 */
+/** 充电标记离平台上沿的距离（到标记的中心）。 */
 export const MARK_RISE = 10;
 /** 飞机从平台中心落到充电位或排队位置，用多少步：10 步是一秒。 */
 export const LANDING_STEPS = 6;
-/** 落在平台上的飞机画多大：普通无人机在 20 的充电位里，货运机比它长，占一个充电位的宽，所以画小一点。 */
+/** 落在平台上的飞机画多大：普通无人机在 20 的充电位里，货运无人机比它长，占一个充电位的宽，所以画小一点。 */
 export const SEAT_SCALE = 0.5;
 export const SEAT_SCALE_CARGO = 0.45;
 
@@ -43,7 +43,7 @@ export function queueOffset(slots: number, k: number): Vec {
   return { x: column, y: PLATFORM_HEIGHT / 2 + QUEUE_GAP + Math.floor(k / n) * QUEUE_ROW };
 }
 
-/** 一座中转站在地图上的样子：编号，中心，充电位数，平台的大小。 */
+/** 一座充电站在地图上的样子：编号，中心，充电位数，平台的大小。 */
 export interface TransferSite {
   readonly station: number;
   readonly x: number;
@@ -58,7 +58,7 @@ function siteOf(t: Pick<TransferStation, 'id' | 'x' | 'y' | 'slots'>): TransferS
   return { station: t.id, x: t.x, y: t.y, slots: t.slots, w, h };
 }
 
-/** 没有退回的中转站，按编号从小到大。没有中转站的状态没有。 */
+/** 没有退回的充电站，按编号从小到大。没有充电站的状态没有。 */
 export function transferSites(state: SimState): TransferSite[] {
   const out: TransferSite[] = [];
   for (const t of state.transfer?.stations ?? []) if (t.removed !== true) out.push(siteOf(t));
@@ -81,7 +81,7 @@ export interface CandidateSite {
 }
 
 /**
- * 选址时要画虚影的候选位置：规则里还没有站的那几处。没有规则（沙盒里直接给的中转站）或者站数到了上限时没有。
+ * 选址时要画虚影的候选位置：规则里还没有站的那几处。没有规则（沙盒里直接给的充电站）或者站数到了上限时没有。
  * 站数到上限时虽然位置空着，但是不能建，选址也进不去，所以不画。
  */
 export function candidateSites(state: SimState): CandidateSite[] {
@@ -104,11 +104,11 @@ export function candidateSites(state: SimState): CandidateSite[] {
   return out;
 }
 
-/** 一架飞机在中转站里的位置：在充电位上，或者在旁边排队。 */
+/** 一架飞机在充电站里的位置：在充电位上，或者在旁边排队。 */
 export interface TransferSeat {
   readonly kind: 'charge' | 'queue';
   readonly station: number;
-  /** 这座中转站的充电位数。 */
+  /** 这座充电站的充电位数。 */
   readonly slots: number;
   /** 充电位或排队位置的序号，从 0 起。 */
   readonly index: number;
@@ -123,14 +123,14 @@ export interface TransferSeat {
 }
 
 /**
- * 补电和排队的飞机各落在哪里。补电的飞机取充电位：进来时取编号最小的空位，补完离开时让出来，别的飞机的位置不动。
+ * 充电和排队的飞机各落在哪里。充电的飞机取充电位：进来时取编号最小的空位，补完离开时让出来，别的飞机的位置不动。
  * 排队的飞机按队列里的先后排，前面的走了，后面的往前挪一位。
- * 落下来的过程只给看着飞过来的飞机：先看到它飞往这座站，再看到它补电或排队，到达的那一刻起算。读档之后或者第一次看的时候飞机已经在平台上，就当它早已落定。
+ * 落下来的过程只给看着飞过来的飞机：先看到它飞往这座站，再看到它充电或排队，到达的那一刻起算。读档之后或者第一次看的时候飞机已经在平台上，就当它早已落定。
  */
 export class TransferSeats {
   private readonly slotOf = new Map<number, Map<number, number>>();
   private readonly since = new Map<number, number>();
-  /** 看到过正飞往中转站的飞机。 */
+  /** 看到过正飞往充电站的飞机。 */
   private readonly inbound = new Set<number>();
 
   reset(): void {
@@ -213,7 +213,7 @@ export function seatPosition(seat: TransferSeat): Vec {
   return { x: lerp(seat.cx, seat.x, p), y: lerp(seat.cy, seat.y, p) };
 }
 
-/** 补电标记的位置，世界坐标：在平台上沿的外面，正对着飞机停的那个充电位。 */
+/** 充电标记的位置，世界坐标：在平台上沿的外面，正对着飞机停的那个充电位。 */
 export function chargeMarkSpot(seat: Pick<TransferSeat, 'cx' | 'cy' | 'slots' | 'index'>): Vec {
   const offsets = slotOffsets(seat.slots);
   return { x: seat.cx + (offsets[Math.min(seat.index, offsets.length - 1)] as number), y: seat.cy - PLATFORM_HEIGHT / 2 - MARK_RISE };

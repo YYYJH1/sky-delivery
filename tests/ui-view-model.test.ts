@@ -253,7 +253,7 @@ describe('退回按钮', () => {
     expect(refundOption(state, station)).toBeNull();
   });
 
-  it('小卡里退回一行按退的东西分别写：无人机、停机位、站点、起降点，货运机见山城的界面测试', () => {
+  it('小卡里退回一行按退的东西分别写：无人机、停机位、站点、起降点，货运无人机见山城的界面测试', () => {
     const state = withMoney(quietState());
     const station = must(state, { type: 'buildStation', roof: 1 });
     must(state, { type: 'buyBay', station });

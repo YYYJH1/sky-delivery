@@ -1,4 +1,4 @@
-// 换一套订单：订单编号，以及按编号生成的订单表。
+// 更换订单组：订单编号，以及按编号生成的订单表。
 //
 // 编号 0 是关卡原来的固定订单（challenge-traffic.ts），逐张不变。别的编号由关卡的种子和编号混成一个新种子，
 // 再按这一关订单的做法重新生成：
@@ -338,7 +338,7 @@ export const CANDIDATE_LIMIT = 2000;
 
 /**
  * 这一关的候选编号：由关卡的种子抽出的 count 个互不相同的四位数。
- * 校准时按这个次序逐个试，换一套订单只用校准后留下的编号。count 不同时，前面的编号相同。
+ * 校准时按这个次序逐个试，更换订单组只用校准后留下的编号。count 不同时，前面的编号相同。
  */
 export function candidateOrders(levelSeed: number, count: number): number[] {
   const rng = createRng(orderSeed(levelSeed, ORIGINAL_ORDERS));
@@ -368,7 +368,7 @@ export function availableOrders(id: string): readonly number[] {
 }
 
 /**
- * 点一次「换一套订单」换到哪个编号：编号表里当前编号的下一个，到头回到第一个。
+ * 点一次「更换订单组」换到哪个编号：编号表里当前编号的下一个，到头回到第一个。
  * 当前编号不在表里（原来的订单，或者手输的编号）时取第一个。没有可换的编号时为 null。
  */
 export function nextOrderNumber(id: string, current: number): number | null {

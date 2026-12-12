@@ -78,3 +78,17 @@ export const BUSINESS_EXPANSION_V1 = {
   eventInterval: 3,
   large: { count: 12, tick: 300, amountMultiplier: 2.2, interval: 4, invitationDays: 5 },
 };
+
+/**
+ * 结局之前的事件。第二个片区开通之后 firstAfterDays 天起，每 interval 天一次，按下雨、店庆、业务突增的顺序轮换，
+ * 没有已签的业务时跳过业务突增。三种事件的数值沿用 BUSINESS_EXPANSION_V1。
+ */
+export const BUSINESS_EVENTS_V1 = {
+  firstAfterDays: 3,
+  interval: 3,
+  /**
+   * 事件所在的高峰里下单的订单只计入升星的判断，不计入掉星的判断：去掉这些订单之后，其余订单够数并且达到保星线，这一次日结不记未达到。
+   * 规则见 core/campaign/rating.ts 的 protectedRanges。
+   */
+  protectStars: true,
+};
