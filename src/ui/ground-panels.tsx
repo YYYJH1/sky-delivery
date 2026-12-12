@@ -57,7 +57,9 @@ export function GroundCardView({ d }: { d: UiData }) {
   const card = ground.stations.find((station) => station.id === id);
   if (card === undefined) return null;
   const view = windowView.value;
-  const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value, upgradesOpen.value);
+  // 值班时车库卡多出几行，底部的片区纸条在小窗口会换行。
+  const reserve = ground.shift ? 44 : 0;
+  const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value + reserve, upgradesOpen.value);
   const style = { left: `${place.left}px`, top: `${place.top}px`, transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}` };
   return (
     <Sheet kind="strip" seed={16} class="block paper card ground-card" part="ground-card" style={style} onSize={trackHeight}>
@@ -72,6 +74,12 @@ export function GroundCardView({ d }: { d: UiData }) {
         </div>
       ))}
       <div class="card-block ground-mode" data-part="ground-card-mode">
+        {ground.shift && <div data-part="coordinator-duty">
+          <strong>{ground.shift.title}</strong>
+          <div>{ground.shift.counts}</div>
+          {ground.shift.previous && <div data-part="coordinator-previous">{ground.shift.previous}</div>}
+          <div>{ground.shift.hint}</div>
+        </div>}
         <div class="card-block-title">{STR.hud.ground.mode}</div>
         {ground.modes.map((option) => (
           <div key={option.mode}>

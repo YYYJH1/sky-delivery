@@ -200,7 +200,7 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
         {week === null ? null : <>
           {(week.activities.weekend || week.activities.planned) && <button type="button" class="business-action week-activity-book"
             data-part={week.activities.weekend ? 'weekend-invite' : 'weekend-planned'}
-            onClick={() => actions.openDistrictActivities(week.activities.marketDistrict)}>{week.activities.planned ?? STR.southFair.weekend.entry}</button>}
+            onClick={() => actions.openDistrictActivities(week.activities.marketDistrict)}>{week.activities.planned ?? (week.activities.festival ? STR.southFair.festival.entry : STR.southFair.weekend.entry)}</button>}
           {week.complete ? null : <Crew week={week} />}
           {week.done > 0 && <section class="week-section" data-part="week-review">
             <h3>{TEXT.review}</h3>

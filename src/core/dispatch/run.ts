@@ -77,14 +77,20 @@ function departureOf(d: Drone): Pick<Drone, 'station'> & Pick<Drone, 'id'> {
   return isAirFree(d) ? { id: d.id, station: d.target } : d;
 }
 
-/** 本轮的可用飞机：停在停机位上、手上没有任务的，返程接单开着时再加上回站路上、手上没有任务的。 */
-function availableDrones(state: SimState): Drone[] {
-  return airPickupOn(state) ? state.drones.filter((d) => isAvailable(d) || isAirFree(d)) : state.drones.filter(isAvailable);
+function festivalPickup(state: SimState): boolean {
+  const fair = state.campaign?.southMarketFair;
+  // 未购买改装时仅第二批夜市单可在返航中直接接取。已手动关闭时沿用玩家的选择。
+  return state.equipment.airPickup === undefined && fair?.weekend?.mode === 'festival' &&
+    fair.result === null && !hasFlightRestriction(state) &&
+    state.pending.some(id => orderById(state, id)?.festivalLeg === 'back' && fair.orderIds.includes(id));
 }
 
-/** 有没有可用飞机，与 availableDrones 的条件相同。 */
+function availability(state: SimState, trial: boolean) {
+  return trial || airPickupOn(state) ? (d: Drone) => isAvailable(d) || isAirFree(d) : isAvailable;
+}
+
 function hasAvailableDrone(state: SimState): boolean {
-  return airPickupOn(state) ? state.drones.some((d) => isAvailable(d) || isAirFree(d)) : state.drones.some(isAvailable);
+  return state.drones.some(availability(state, festivalPickup(state)));
 }
 
 /** 可用飞机里有回站路上的飞机时，每架飞机飞向店之前要多花的秒数（见 Round 的 lead），没有时为 undefined。 */
@@ -110,7 +116,8 @@ export function dispatchable(state: SimState): number[] {
 export function buildRound(state: SimState): Round {
   const now = state.step;
   const zone = roundZoneRule(state);
-  const free = availableDrones(state);
+  const trial = festivalPickup(state);
+  const free = state.drones.filter(availability(state, trial));
   const speeds = Float64Array.from(free, (d) => droneFlightSpeed(state, d));
   const reserves = Float64Array.from(free, (d) => droneReserve(state, d));
   // 可用飞机里有速度和全队不同的机型时，每张订单店到楼这一段按飞到店最快的那架飞机的速度算
@@ -143,8 +150,10 @@ export function buildRound(state: SimState): Round {
     const path = timed ? stopsForOrder(order) : undefined;
     let any = false;
     let bestSpeed = fleetSpeed;
+    const stationOnly = trial && (order.festivalLeg !== 'back' || !state.campaign?.southMarketFair?.orderIds.includes(order.id));
     for (let i = 0; i < nf; i++) {
       const d = free[i] as Drone;
+      if (stationOnly && isAirFree(d)) continue;
       if (path !== undefined) {
         if (!zone.allows(state, now, lead === undefined ? d : departureOf(d), order)) continue;
         const route = predictRestrictedRoute(state, d, path, now, undefined, timedCtx);
@@ -514,8 +523,11 @@ export function dispatchRound(state: SimState, light = false): DispatchResult {
     if (support?.drones.includes(drone.id)) order.weekSupport = true;
     if (crew?.drones.includes(drone.id) && order.districtActivity === crew.district) order.districtActivityCrew = true;
     if ('route' in item) insertIntoRoute(state, drone, order, item.route, landing);
-    else if (isAirFree(drone)) assignToAirDrone(state, drone, order, landing);
-    else assignToDockedDrone(state, drone, order, landing);
+    else if (isAirFree(drone)) {
+      assignToAirDrone(state, drone, order, landing);
+      const plan = state.campaign?.southMarketFair?.weekend;
+      if (order.festivalLeg === 'back' && plan?.mode === 'festival') plan.pickups = (plan.pickups ?? 0) + 1;
+    } else assignToDockedDrone(state, drone, order, landing);
     taken = null; // 派出一项之后，各站的占用和预约变了
     result.dispatched.push(order.id);
   }

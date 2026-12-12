@@ -1,6 +1,6 @@
 // 结局后的七日经营周。每天轮换重点片区和高峰，支援机在指定高峰只接重点片区的订单。
 import { deliveryCount, peakOrdinary, stationArea } from './delivery-review.ts';
-import { AFTERNOON_TEA_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK } from '../../content/business_v1.ts';
+import { AFTERNOON_TEA_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK, LATE_NIGHT_LINE } from '../../content/business_v1.ts';
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
@@ -218,6 +218,9 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
       row.fair.weekend = {
         batches: ticks.map(tick => deliveryCount(orders.filter(o => o.tOrder === tick))),
         ...(assisted === undefined ? {} : { assisted }),
+        ...(fair.weekend.mode === 'festival' ? { festival: {
+          pickups: fair.weekend.pickups ?? 0, supper: deliveryCount(today.filter(o => o.line === LATE_NIGHT_LINE)),
+        } } : {}),
         fee, net: orders.reduce((sum, o) => sum + o.rev, 0) + (fair.result?.bonus ?? 0) - fee,
       };
     }

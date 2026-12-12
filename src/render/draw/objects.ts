@@ -436,7 +436,7 @@ export function drawLateMark(ctx: Ctx, theme: Theme): void {
 }
 
 // ---- 地图人物 ----
-export type StaffRole = 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' | 'stationAttendant' | 'mealPacker' | 'eastContact';
+export type StaffRole = 'clerk' | 'mechanic' | 'procurement' | 'specialist' | 'dispatcher' | 'stationAttendant' | 'mealPacker' | 'eastContact' | 'coordinator';
 /**
  * 人物的头在上，身体在下，工作人员穿着不同的制服，手上的道具表明岗位。
  * 外面一圈纸白的衬边，和飞机一样，压在站点颜色的屋顶上也看得清。
@@ -463,7 +463,7 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
   }
   // 人：身体和腿蓝黑，头纸白，蓝黑描边，身前一块纸白的记事板，板上两道线
   torso();
-  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel, stationAttendant: pal.pad, mealPacker: pal.paper, eastContact: pal.steel };
+  const uniform = { clerk: ink, mechanic: pal.amber, procurement: pal.green, specialist: pal.purple, dispatcher: pal.steel, stationAttendant: pal.pad, mealPacker: pal.paper, eastContact: pal.steel, coordinator: pal.amber };
   fillWith(ctx, uniform[role]);
   legs();
   fillWith(ctx, ink);
@@ -483,6 +483,12 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
     fillWith(ctx, paper);
     strokeWith(ctx, ink, 0.85);
     strokeLine(ctx, 0, 0.7, 0, 2.9, ink, 0.7);
+  } else if (role === 'coordinator') {
+    // 反光背心和手持引导灯。
+    strokeLine(ctx, -3, 1.9, 3, 1.9, paper, 1.6);
+    strokeLine(ctx, 3, 1.8, 6, -4, paper, 3.4, 1, 'round');
+    strokeLine(ctx, 3, 1.8, 6, -4, ink, 2, 1, 'round');
+    strokeLine(ctx, 4.5, -1.1, 6, -4, pal.red, 1.4, 1, 'round');
   } else if (role === 'eastContact') {
     // 接驳员手里举着一面信号旗：旗杆从身侧伸到头顶，旗面是琥珀色，外面一圈纸白的衬边
     strokeLine(ctx, 4.7, 4, 4.7, -8.6, paper, 2 * casing + 0.9, 1, 'round');
@@ -515,6 +521,11 @@ export function drawClerk(ctx: Ctx, theme: Theme, role: StaffRole = 'clerk'): vo
     roundRect(ctx, -3.1, -8.6, 6.2, 2.6, 1);
     fillWith(ctx, paper);
     strokeWith(ctx, ink, 0.8);
+  } else if (role === 'coordinator') {
+    roundRect(ctx, -3.1, -8.6, 6.2, 2.8, 1.25);
+    fillWith(ctx, pal.amber);
+    strokeWith(ctx, ink, 0.85);
+    strokeLine(ctx, -3.8, -6.2, 3.8, -6.2, ink, 0.85, 1, 'round');
   } else if (role === 'eastContact') {
     roundRect(ctx, -3.1, -8.6, 6.2, 2.7, 1.25);
     fillWith(ctx, pal.steel);

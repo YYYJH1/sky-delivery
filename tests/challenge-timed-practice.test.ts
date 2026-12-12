@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPlazaGroundChallenge, createTwinFerriesChallenge, createValleyNightChallenge } from '../src/app/challenge.ts';
-import { fleetOf } from '../src/core/index.ts';
+import { currentRestriction, fleetFlightSpeed, fleetOf } from '../src/core/index.ts';
 
 function finish(g: ReturnType<typeof createValleyNightChallenge | typeof createTwinFerriesChallenge | typeof createPlazaGroundChallenge>) {
   g.start();
@@ -11,6 +11,48 @@ function finish(g: ReturnType<typeof createValleyNightChallenge | typeof createT
 }
 
 describe('加练单独计分，开班前改选保留预算和站位', () => {
+  it.each([['rainEarly',2400],['rainLate',2650]] as const)('山城 %s 改变实际限飞窗口和雨速，原题预算和订单保持一致', (key,start) => {
+    const g = createValleyNightChallenge();
+    const base = createValleyNightChallenge();
+    for (const game of [g, base]) expect(game.valleyNight.setPlan({ extraVehicle: true, reach: 'transfer' })).toBe(true);
+    const budget = g.view().remainingBudget;
+    expect(g.setPractice(key)).toBe(true);
+    expect(g.view().airspace).toMatchObject({start,end:start+300});
+    expect(g.view().remainingBudget).toBe(budget);
+    expect(base.view().airspace?.start).toBe(2500);
+    const dry = fleetFlightSpeed(g.state);
+    g.start();
+    expect(g.setPractice(null)).toBe(false);
+    while (g.phase()==='running') {
+      const now=g.state.step;
+      if (now === start - 1 || now === start+300) expect(fleetFlightSpeed(g.state)).toBe(dry);
+      if (now === start || now === start+299) {
+        expect(fleetFlightSpeed(g.state)).toBeLessThan(dry);
+        expect(g.view().airspace?.phase).toBe('active');
+        expect(currentRestriction(g.state)?.start).toBe(start);
+      }
+      if (now === start+300) expect(g.view().airspace?.phase).toBe('cleared');
+      g.step();
+    }
+    finish(base);
+    const orders = (game: typeof g) => game.state.orders.map(o => [o.merchant,o.building,o.tOrder,o.prepDone-o.tOrder]);
+    expect(orders(g)).toEqual(orders(base));
+    expect(g.view().goals.map(goal=>goal.result!.n)).toEqual([10,8]);
+    expect(g.state.orders.some(o=>o.vehicle!==undefined)).toBe(true);
+  });
+  it('改回收摊或正式班次时，恢复每日时段并清除练习天气', () => {
+    const g = createValleyNightChallenge();
+    expect(g.setPractice('rainLate')).toBe(true);
+    expect(g.setPractice('nightClose')).toBe(true);
+    expect(g.state.campaign!.business.events).toBeUndefined();
+    expect(g.view().airspace?.start).toBe(2500);
+    expect(g.setPractice('rainEarly')).toBe(true);
+    expect(g.setPractice(null)).toBe(true);
+    expect(g.state.campaign!.business.events).toBeUndefined();
+    expect(g.view().practice).toBeUndefined();
+    expect(finish(g)).toEqual(finish(createValleyNightChallenge()));
+  });
+
   it('夜市收摊保留十张夜市单，八张东坡单在解禁前后各四张', () => {
     const g = createValleyNightChallenge();
     expect(g.valleyNight.setPlan({ extraVehicle: true, reach: 'transfer' })).toBe(true);

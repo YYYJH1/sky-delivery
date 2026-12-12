@@ -1121,6 +1121,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
       case 'business':
         if (uiData.peek()?.businessPanel != null) openBusinessPanel(paper.line);
         break;
+      case 'garage':
+        if (selectedGround.peek() !== paper.station) selectGround(paper.station);
+        break;
       case 'station':
         if (selected.peek() !== paper.station) selectStation(paper.station);
         break;
@@ -1134,6 +1137,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       activityDistrict: activityDistrict.peek(),
       upgrades: upgradesOpen.peek(),
       procurement: procurementOpen.peek(),
+      garage: selectedGround.peek(),
       operatingWeek: operatingWeekOpen.peek(),
       business: businessOpen.peek(),
       station: selected.peek(),

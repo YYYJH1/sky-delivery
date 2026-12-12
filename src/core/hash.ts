@@ -182,10 +182,12 @@ function hashOrder(h: Hasher, o: Order): void {
   if (o.regular === true) h.bool(true);
   if (o.weekSupport === true) h.str('weekSupport');
   if (o.southMarketFair === true) h.str('southMarketFair');
+  if (o.festivalLeg) h.str('festival-' + o.festivalLeg);
   if (o.districtActivity !== undefined) {
     h.str('districtActivity');
     h.num(o.districtActivity);
   }
+  if (o.graduation === true) h.str('graduation');
   if (o.districtActivityCrew === true) h.str('districtActivityCrew');
   if (o.vehicle !== undefined) {
     h.str('vehicle');

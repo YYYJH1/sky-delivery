@@ -184,8 +184,11 @@ export interface Order {
   weekSupport?: true;
   /** 玩家约定的南岸赶集活动订单。配送沿用普通订单的规则。 */
   southMarketFair?: true;
+  /** 节庆夜市的两次出餐。只给第二拨货提供本场返程接单。 */
+  festivalLeg?: 'out' | 'back';
   /** 原城片区活动，0 也是有效片区编号。 */
   districtActivity?: DistrictActivityDistrict;
+  graduation?: true; // 同一片区也有社团接力，订单悬停保留当时的活动名
   /** 这张活动单曾由站务员安排的专班飞机接单。 */
   districtActivityCrew?: true;
   /** 承运这张订单的地面配送车的编号。只有派给车的订单有这个字段，此时 drone 为 -1。 */
@@ -572,6 +575,7 @@ export interface DeliveryCount {
 }
 
 export interface PeakRecord {
+  nightReview?: { market: DeliveryCount; outside: DeliveryCount };
   /** 开通大学城后第一场完整晚高峰的快照，后续增购不改变这张小结。 */
   campusReview?: { local: number; fromOffice: number; campus: number; office: DeliveryCount };
   day: number;
@@ -824,7 +828,7 @@ export interface OperatingWeekDay extends OperatingWeekFocus {
     market: DeliveryCount;
     tea: DeliveryCount;
     south: DeliveryCount;
-    weekend?: { batches: DeliveryCount[]; fee: number; net: number; assisted?: number };
+    weekend?: { batches: DeliveryCount[]; fee: number; net: number; assisted?: number; festival?: { pickups: number; supper: DeliveryCount } };
   };
   onTime: number;
   total: number;
@@ -857,13 +861,13 @@ export interface OperatingWeek {
 export type SouthMarketFairSlot = 'early' | 'late';
 
 export interface WeekendMarketPlan {
-  mode: OperatingWeekMealMode;
+  mode: OperatingWeekMealMode | 'festival';
   helper: boolean;
 }
 
 export interface SouthMarketFair {
   /** assisted 记录到店加急的份数。旧预约未记录，继续按原规则提前备餐。 */
-  weekend?: WeekendMarketPlan & { fee: number; assisted?: number };
+  weekend?: WeekendMarketPlan & { fee: number; assisted?: number; pickups?: number };
   /** 出餐日，从 0 开始。 */
   day: number;
   shop: number;
@@ -873,7 +877,7 @@ export interface SouthMarketFair {
 }
 
 export type DistrictActivityDistrict = 0 | 1 | 2 | 4;
-export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated' | 'trainShared' | 'trainStaged';
+export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated' | 'gradTogether' | 'gradWest' | 'gradEast' | 'trainShared' | 'trainStaged';
 
 export interface DistrictActivityCrew {
   station: number;

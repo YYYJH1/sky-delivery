@@ -1,6 +1,11 @@
 // 经营模式里的地面配送：城市内容表里的路网和规则接到状态上，以及玩家建车库、买车时数车库和车位的小函数。
 // 状态里的 ground 字段在没有车库和车时与没有这个字段的行为和哈希完全相同，所以有路网的城市从开局起就带着它。
 import type { CityGroundV1 } from '../../content/table_types.ts';
+import { currentRestriction } from '../airspace.ts';
+import { DAY_STEPS } from '../constants.ts';
+import { touchesRestrictedArea } from '../ground/dispatch.ts';
+import { VehicleState } from '../ground/constants.ts';
+import { orderById } from '../systems/orders.ts';
 import { validateConfig } from '../config.ts';
 import { createRoadNetwork } from '../ground/network.ts';
 import { attachGround } from '../ground/vehicles.ts';
@@ -56,4 +61,41 @@ export function vehiclesOf(ground: GroundState, station: number): number {
   let n = 0;
   for (const vehicle of ground.vehicles) if (vehicle.removed !== true && vehicle.home === station) n++;
   return n;
+}
+
+/** 夜市限飞前半小时开始值班。多座车库时选车最多的一座，同数取先建的，出车不会让人跟着换岗。 */
+export function groundDutyStation(state: SimState): number | null {
+  const ground = state.ground;
+  if (!ground?.rules || !state.campaign?.districts[ground.rules.district]?.open || !state.config.dailyRestriction) return null;
+  const period = currentRestriction(state);
+  const lead = DAY_STEPS / 24; // 营业十二小时，取半小时。
+  if (!period || period.start - state.step > lead || state.step >= period.end) return null;
+  let post: number | null = null;
+  let fleet = 0;
+  for (const id of liveGroundStations(ground)) {
+    const count = vehiclesOf(ground, id);
+    if (count > fleet) {
+      post = id;
+      fleet = count;
+    }
+  }
+  return post;
+}
+
+/** 车队派单方式全城共用。在库只数已回站的车，待派只数取餐或送达在限飞区内的单。 */
+export function groundDuty(state: SimState) {
+  const station = groundDutyStation(state);
+  const period = currentRestriction(state);
+  const ground = state.ground;
+  if (station === null || !period || !ground) return null;
+  const vehicles = ground.vehicles.filter(v => !v.removed);
+  let waiting = 0;
+  for (const id of state.pending) {
+    const order = orderById(state, id);
+    if (order && touchesRestrictedArea(state, order)) waiting++;
+  }
+  return {
+    station, start: period.start, end: period.end, active: state.step >= period.start, waiting,
+    total: vehicles.length, idle: vehicles.filter(v => v.state === VehicleState.Idle).length, mode: ground.mode,
+  };
 }

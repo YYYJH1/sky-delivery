@@ -139,7 +139,7 @@ describe('经营周页：本周的片区活动', () => {
     expect(week(state).offer).toEqual({ district: 4, label: '安排列车接驳' });
     at(state, 1, 100);
     expect(operatingWeekFocus(state, 2)).toMatchObject({ district: 2 });
-    expect(week(state).offer).toEqual({ district: 2, label: '安排社团接力' });
+    expect(week(state).offer).toEqual({ district: 2, label: '安排毕业季或社团接力' });
     at(state, 0, 100);
     expect(operatingWeekFocus(state, 1)).toMatchObject({ district: 1 });
     expect(week(state).offer?.label).toBe(fmt(STR.operatingWeek.bookActivity, { activity: STR.districtActivities.officeLunch.title }));
@@ -181,7 +181,7 @@ describe('经营周页：本周的片区活动', () => {
     runActivity(state, 1, 'compact', ['onTime', 'onTime', 'onTime', 'onTime', 'onTime', 'onTime', 'late', 'cancelled']);
     expect(week(state).rows).toEqual([{ day: 1, settled: true, text: `第 2 天${SPACE}会议午餐${SPACE}准时 6/8` }]);
     expect(operatingWeekFocus(state, 2)).toMatchObject({ district: 2 });
-    expect(week(state).offer).toEqual({ district: 2, label: '安排社团接力' });
+    expect(week(state).offer).toEqual({ district: 2, label: '安排毕业季或社团接力' });
   });
 
   it('按日期排：办完的在前，已安排的在后；本周之外的活动不列', () => {

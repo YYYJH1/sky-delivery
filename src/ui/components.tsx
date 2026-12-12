@@ -274,7 +274,11 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
   const expansion = d.businessPanel?.expansion;
   // 结局之前的事件不经业务面板，结局之后的事件在业务扩展里，两处不会同时有
   const eventMark = expansion === undefined ? d.events?.mark : expansion.eventMark;
-  const eventNotices = expansion === undefined ? d.events?.notices ?? [] : expansion.notices;
+  // 雨天练习用固定订单，不能沿用经营模式的加单和保星提示。
+  const practice = challengePanel.value?.practice;
+  const eventNotices = practice === 'rainEarly' || practice === 'rainLate'
+    ? [STR.challenge.rainPracticeNotice]
+    : expansion === undefined ? d.events?.notices ?? [] : expansion.notices;
   const largeMark = expansion?.offer?.marker;
   const mealBatches = challengePanel.value?.mealBatches ?? [];
   // 挑战里取开班纸条给的限飞时段，经营模式里取每天定时的限飞（山城的夜市限飞）

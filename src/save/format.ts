@@ -63,6 +63,10 @@ export const SAVE_FORMAT = 'sky-delivery-save';
  *     这些字段都可以没有，没有就是没有充电站，飞机的状态也只会是原来的 0 到 8。
  * 挑战换过订单的成绩不在存档里。它们存在存储里的 challenge.{关卡}.v{关卡版本}.orders，读出来时各自校验，不属于存档格式，也不随存档迁移。
  *   southMarketFair.weekend 和经营周每日记录 fair.weekend 可缺省。旧档仍按普通赶集的三批各两份续送。
+ *   大学城毕业季沿用片区活动的 mode、批次和订单编号。订单可有 graduation 标记，旧社团单不带。
+ *   节庆夜市使用 weekend.mode 的 festival 取值。两批用 festivalLeg 区分，pickups 只记第二批直接返程接单。
+ *   晚高峰可带 nightReview，按限飞期间下单的时刻记录夜市和区外准时数。
+ *   配送协调员从车库、路网和当天的限飞时段推算，无需另存人员状态。
  *   operatingWeek.commission 与 previousStamps 可缺省，旧周不追记委托。
  *   周末集市的 assisted 记录现场加急份数。已请帮工但没有该记录的旧预约仍用提前备餐。
  * 迁移只做一件事：读入版本 8 及以前的经营档时开通日结二选一，把 campaign.dailyReward 补成还没有出过卡的初始值。出卡的条件与新档一样：日结做完的那一天不早于内容表里的起始日，这一次日结就出卡。

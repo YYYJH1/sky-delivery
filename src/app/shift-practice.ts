@@ -5,14 +5,14 @@ import type { ChallengeArrival } from './challenge-traffic.ts';
 import { TWIN_FERRIES_BATCH_ORDERS } from './challenge-traffic.ts';
 import { TWIN_FERRIES_SHOPS } from './twin-ferries.ts';
 
-export type ShiftPractice = 'nightClose' | 'plazaExit' | 'westFirst' | 'eastFirst' | 'ferryReturn';
+export type ShiftPractice = 'rainEarly' | 'rainLate' | 'nightClose' | 'plazaExit' | 'westFirst' | 'eastFirst' | 'ferryReturn';
 
 // 双渡口开班于 15:30。渡口的十二单先出，16:06 起每隔五分钟来一张回程单。
 export const FERRY_RETURN_TICK = 180;
 
 export function shiftPractices(id: string): readonly ShiftPractice[] {
   switch (id) {
-    case 'valley-night': return ['nightClose'];
+    case 'valley-night': return ['nightClose', 'rainEarly', 'rainLate'];
     case 'plaza-ground': return ['plazaExit'];
     case 'twin-ferries': return ['westFirst', 'eastFirst', 'ferryReturn'];
     default: return [];
@@ -21,6 +21,7 @@ export function shiftPractices(id: string): readonly ShiftPractice[] {
 
 /** 时间相对开班。按原表顺序给每一波排时间，同步到达时沿用原来的先后。 */
 export function practiceTraffic(state: SimState, key: ShiftPractice, original: readonly ChallengeArrival[]): ChallengeArrival[] {
+  if (key === 'rainEarly' || key === 'rainLate') return original.slice();
   let inside = 0;
   let outside = 0;
   const lateEast = [507, 542, 710, 795];

@@ -788,6 +788,15 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
     setPractice(key) {
       const choices = shiftPractices(definition.id);
       if (phase !== 'setup' || orders !== ORIGINAL_ORDERS || choices.length === 0 || (key !== null && !choices.includes(key))) return false;
+      if (definition.id === 'valley-night') {
+        // 时段只改本次练习。两场雨沿用同一组十张夜市单和八张东坡单，原题计分窗保持固定。
+        const normal = definition.airspace;
+        const offset = key === 'rainEarly' ? -100 : key === 'rainLate' ? 150 : 0;
+        const start = normal.start + offset, end = normal.end + offset;
+        state.config.dailyRestriction = { ...normal, start, end };
+        if (offset) campaign.business.events = { today: {kind: 'rain', day: 0, start, end}, tomorrow: null };
+        else delete campaign.business.events;
+      }
       practice = key;
       traffic = key === null ? original : practiceTraffic(state, key, original);
       // 五张回程单提前到达，最后一单的准时窗口关闭就可结算。
@@ -856,7 +865,7 @@ function createSession<Definition extends SessionDefinition>(definition: Definit
       })) : null;
       let airspace: ChallengeAirspaceView | null = null;
       if (definition.id === 'plaza-relay' || definition.id === 'plaza-ground' || definition.id === 'valley-night') {
-        const { start, end, ...area } = definition.airspace;
+        const { start, end, ...area } = definition.id === 'valley-night' ? state.config.dailyRestriction! : definition.airspace;
         airspace = { area, start, end, phase: state.step < start ? 'upcoming' : state.step < end ? 'active' : 'cleared' };
       }
       let listed: ChallengeListedView | null = null;

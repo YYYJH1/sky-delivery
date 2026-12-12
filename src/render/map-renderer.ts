@@ -16,7 +16,7 @@ import { Application, Container, Sprite, Text, Texture, Ticker, TilingSprite } f
 import type { BLEND_MODES } from 'pixi.js';
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
-import { DROP_STEPS, DroneState, LAND_STEPS, PICK_STEPS, STEPS_PER_SECOND, TAKEOFF_STEPS, droneLowBatteryLine, fleetActionSteps, orderById } from '../core/index.ts';
+import { DROP_STEPS, DroneState, LAND_STEPS, PICK_STEPS, STEPS_PER_SECOND, TAKEOFF_STEPS, droneLowBatteryLine, fleetActionSteps, groundDutyStation, orderById } from '../core/index.ts';
 import type { Drone, SimState } from '../core/index.ts';
 import { grainTile } from './bake.ts';
 import { bakeScaleFor, boardToScreen, markerUnits, screenToBoard, visibleBoardRect } from './camera.ts';
@@ -333,13 +333,14 @@ interface StationGeo {
 
 interface StaffLabel {
   readonly role: StaffRole;
+  readonly avoid?: readonly Rect[];
   readonly at: Vec;
   readonly scale: number;
 }
 
 /** 只给有对应工作面板的人物记录点击位置。 */
 function staffIdOf(role: StaffRole): StaffId | null {
-  return role === 'stationAttendant' || role === 'mealPacker' || role === 'eastContact' ||
+  return role === 'stationAttendant' || role === 'mealPacker' || role === 'eastContact' || role === 'coordinator' ||
     role === 'mechanic' || role === 'procurement' ? role : null;
 }
 
@@ -1234,6 +1235,29 @@ export class MapRenderer {
       occupied.push(this.personBox(at, U.mark));
       this.stats.eastContacts = 1;
     }
+    const garage = groundDutyStation(state);
+    if (garage !== null) {
+      const spot = groundStationSpots(state).find(s => s.station === garage);
+      if (spot) {
+        const center = board.toBoard(spot.x, spot.y);
+        // 限飞框是独立的界面层。把四角投到画板上，让名牌避开红线与车库图标。
+        const zone = state.config.dailyRestriction!;
+        const corners = [zone.x0, zone.x1].flatMap(x => [zone.y0, zone.y1].map(y => board.toBoard(x, y)));
+        const xs = corners.map(v => v.x);
+        const ys = corners.map(v => v.y);
+        const avoid = [{ x: Math.min(...xs), y: Math.min(...ys),
+          w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) },
+          fromCenter(center.x, center.y, 24 * U.mark, 24 * U.mark)];
+        const choices = ([[-24, 0], [24, 0], [0, -24], [0, 24]] as const).map(([dx, dy]) =>
+          ({ x: center.x + dx * U.mark, y: center.y + dy * U.mark }));
+        const target = pickLabelSpot(choices, (CLERK_WIDTH + 4) * U.mark, (CLERK_HEIGHT + 4) * U.mark,
+          occupied, avoid, this.content ?? this.visible());
+        const at = this.walkers.place('coordinator', 'garage-' + String(garage), target, t0);
+        this.placeStaffMember('coordinator', at, U.mark);
+        staffLabels.push({ role: 'coordinator', at, scale: U.mark, avoid });
+        occupied.push(this.personBox(at, U.mark));
+      }
+    }
     this.walkers.end();
     this.stats.staffWalking = this.walkers.walking().length;
     this.placeStaffLabels(staffLabels, occupied, frame.staff);
@@ -1546,7 +1570,7 @@ export class MapRenderer {
     const board = this.opts.board;
     const overview = staff?.overview === true;
     const placed: Rect[] = [];
-    for (const { role, at, scale: personScale } of labels) {
+    for (const { role, at, scale: personScale, avoid } of labels) {
       const id = staffIdOf(role);
       const line = id === null ? null : staff?.lines[id] ?? null;
       const mark = staffMark(overview, id !== null && staff?.opened === id, line !== null);
@@ -1588,7 +1612,7 @@ export class MapRenderer {
         { x: x - dx, y: y - dy * 0.6 }, { x: x + dx, y: y - dy * 0.6 },
         { x: x - dx, y: y + dy * 0.6 }, { x: x + dx, y: y + dy * 0.6 },
       ];
-      const spot = pickLabelSpot(spots, block.w, block.h, occupied, placed, view);
+      const spot = pickLabelSpot(spots, block.w, block.h, occupied, avoid ? [...placed, ...avoid] : placed, view);
       // 名牌靠着人物：这一块在人物上方时状态一行叠在名牌上面，其余时候叠在下面
       const above = status !== null && spot.y < at.y;
       const stacked = status === null ? block : stackLines(above ? [statusSize, tag] : [tag, statusSize], LABEL_LINE_GAP);

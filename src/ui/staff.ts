@@ -5,7 +5,7 @@ import type { DistrictIndex } from '../content/strings.zh.ts';
 import { STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR, WEEKEND_MARKET, weekendWaves,
-  activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, districtActivityWaves, isLandingPad,
+  activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, groundDuty, groundDutyStation, districtActivityWaves, isLandingPad,
   districtActivityRecords, operatingWeekSupportPlan, orderById, orderPromiseSteps, peakWindow, reservesDistrictActivityCrew, resultStep, scoreActivityBatches,
 } from '../core/index.ts';
 import type { DistrictActivity, DistrictActivityBatch, Order, SimState } from '../core/index.ts';
@@ -351,6 +351,7 @@ export function eastContactLine(state: SimState): string | null {
 export type StaffPaper =
   | { readonly kind: 'upgrades' }
   | { readonly kind: 'procurement' }
+  | { readonly kind: 'garage'; readonly station: number }
   | { readonly kind: 'activity'; readonly district: number }
   | { readonly kind: 'week' }
   | { readonly kind: 'business'; readonly line: number }
@@ -367,6 +368,10 @@ export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
       return mechanicStation(state) === null ? null : { kind: 'upgrades' };
     case 'procurement':
       return procurementStation(state) === null ? null : { kind: 'procurement' };
+    case 'coordinator': {
+      const station = groundDutyStation(state);
+      return station === null ? null : { kind: 'garage', station };
+    }
     case 'eastContact':
       return eastTrainActivity(state) === null ? null : { kind: 'activity', district: DISTRICT_EAST_STATION };
     case 'mealPacker': {
@@ -389,6 +394,7 @@ export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
 export interface OpenPapers {
   readonly upgrades?: boolean;
   readonly procurement?: boolean;
+  readonly garage?: number | null;
   readonly activityDistrict: number | null;
   readonly operatingWeek: boolean;
   readonly business: boolean;
@@ -400,6 +406,7 @@ export function staffPaperOpen(paper: StaffPaper, open: OpenPapers): boolean {
   switch (paper.kind) {
     case 'upgrades': return open.upgrades === true;
     case 'procurement': return open.procurement === true;
+    case 'garage': return open.garage === paper.station;
     case 'activity': return open.activityDistrict === paper.district;
     case 'week': return open.operatingWeek;
     case 'business': return open.business;
@@ -418,6 +425,12 @@ export function staffLines(state: SimState): Partial<Record<StaffId, string>> {
   if (packer !== null) lines.mealPacker = packer;
   const contact = eastContactLine(state);
   if (contact !== null) lines.eastContact = contact;
+  const shift = groundDuty(state);
+  if (shift) {
+    const fleet = { idle: shift.idle, total: shift.total };
+    lines.coordinator = shift.active ? fmt(STR.staff.nightShift.active, { ...fleet, waiting: shift.waiting })
+      : fmt(STR.staff.nightShift.before, { ...fleet, start: clockText(shift.start % DAY_STEPS) });
+  }
   return lines;
 }
 

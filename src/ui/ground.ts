@@ -3,7 +3,8 @@
 // 纯函数，不改状态，不碰 DOM。界面每秒最多算十次，所以保持便宜。
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { groundStationAt, groundStationCount, quoteCommand, vehiclesOf } from '../core/index.ts';
+import { clockText } from './schedule.ts';
+import { DAY_STEPS, dayOf, peakRecord, groundDuty, groundStationAt, groundStationCount, quoteCommand, vehiclesOf } from '../core/index.ts';
 import type { Command, GroundDispatchMode, GroundVehicle, SimState } from '../core/index.ts';
 import { failureContext, failureText } from './reasons.ts';
 import { tagFromQuote } from './tags.ts';
@@ -66,6 +67,7 @@ export interface GroundModeOption {
 }
 
 export interface GroundView {
+  readonly shift: { title: string; counts: string; hint: string; previous: string | null } | null;
   readonly build: GroundBuildView;
   readonly stations: readonly GroundStationCard[];
   /** 现在的派单方式。 */
@@ -145,7 +147,17 @@ export function groundView(state: SimState): GroundView | null {
     });
   });
   const labels = groundModeLabels(state.config.city);
+  const duty = groundDuty(state);
+  const text = STR.staff.nightShift;
+  const last = duty ? peakRecord(state, dayOf(state.step) - 1, 'evening')?.nightReview : undefined;
+  const rate = ({ onTime, total }: { onTime: number; total: number }) => total ? `${onTime}/${total}` : STR.operatingWeek.empty;
   return {
+    shift: duty && {
+      title: fmt(text.shift, { start: clockText(duty.start % DAY_STEPS), end: clockText(duty.end % DAY_STEPS) }),
+      counts: fmt(text.counts, { idle: duty.idle, total: duty.total, waiting: duty.waiting }),
+      previous: last ? fmt(text.previous, { market: rate(last.market), outside: rate(last.outside) }) : null,
+      hint: !duty.active ? text.early : duty.mode === 'eta' ? text.shared : text.reserved,
+    },
     build: { tag, canEnter: count < rules.maxStations && free.length > 0, nodes: free, count, limit: rules.maxStations },
     stations,
     mode: ground.mode,

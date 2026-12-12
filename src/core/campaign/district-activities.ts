@@ -1,4 +1,5 @@
-import { deliveryCount, peakOrdinary } from './delivery-review.ts';
+import { GROUP_MEAL_LINE } from '../../content/business_v1.ts';
+import { campusFleet, deliveryCount, peakOrdinary } from './delivery-review.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
 import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER_SECOND } from '../constants.ts';
@@ -13,11 +14,25 @@ import { resultStep } from './rating.ts';
 /** 活动记录留最近这么多场，满了丢最早的一场。 */
 export const DISTRICT_ACTIVITY_LOG_LIMIT = 7;
 
+// 校园西侧七号宿舍和东侧十二号宿舍。和社团接力共用店、承诺、单量、奖励和每日名额。
+export const GRADUATION = {
+  homes: [36, 41], splitTick: 1600,
+  modes: ['gradTogether', 'gradWest', 'gradEast'],
+} as const;
+
+export function isGraduation(mode: unknown): mode is typeof GRADUATION.modes[number] {
+  return mode === 'gradTogether' || mode === 'gradWest' || mode === 'gradEast';
+}
+
+export function graduationSplit(mode: unknown): boolean {
+  return mode === 'gradWest' || mode === 'gradEast';
+}
+
 export const DISTRICT_ACTIVITIES = {
   0: { id: 'oldBreakfast', tick: 100, count: 6, required: 5, reward: 90, modes: ['singleShop', 'twoShops'] },
   // 9:45 和 10:00 出餐，分批承诺最晚到 11:00，给 11:30 午高峰留出回站时间。
   1: { id: 'officeLunch', tick: 75, splitTick: 150, count: 8, required: 7, reward: 110, modes: ['compact', 'split'] },
-  2: { id: 'campusRelay', tick: 1550, waveEvery: 30, crewLead: 40, count: 6, required: 5, reward: 100, modes: ['shared', 'dedicated'] },
+  2: { id: 'campusRelay', tick: 1550, waveEvery: 30, crewLead: 40, count: 6, required: 5, reward: 100, modes: ['shared', 'dedicated', ...GRADUATION.modes] },
   // 14:45、15:15 各四单。每班前后留机十三分钟，两班间放回日常派单。
   4: { id: 'eastStationRelay', tick: 1575, splitTick: 1725, crewLead: 65, crewTail: 65, count: 8, required: 7, reward: 130,
     modes: ['trainShared', 'trainStaged'] },
@@ -39,6 +54,8 @@ export function districtActivityWaves({ district, mode }: Pick<DistrictActivity,
   }
   if (district === DISTRICT_CAMPUS) {
     const { tick, waveEvery, count } = DISTRICT_ACTIVITIES[2];
+    if (mode === 'gradTogether') return [{ tick, count }];
+    if (graduationSplit(mode)) return [{ tick, count: count / 2 }, { tick: GRADUATION.splitTick, count: count / 2 }];
     return [0, 1, 2].map((i) => ({ tick: tick + i * waveEvery, count: count / 3 }));
   }
   const { tick, count } = DISTRICT_ACTIVITIES[district];
@@ -69,6 +86,20 @@ export function districtActivityOffer(state: SimState, district: number): { dist
   }).slice(0, district === DISTRICT_OLD ? 2 : 1);
   if (stores.length < (district === DISTRICT_OLD ? 2 : 1)) return null;
   return { district, day, shops: stores };
+}
+
+/** 每周一次，给第六天的周末预约留出空当。只在有团餐班组时提供何晴分批。 */
+export function graduationOffer(state: SimState) {
+  const week = state.campaign?.operatingWeek;
+  if (!week) return null;
+  const offer = districtActivityOffer(state, DISTRICT_CAMPUS);
+  if (!offer || offer.day < week.startDay || offer.day >= week.startDay + 5 ||
+      districtActivityRecords(state).some(row => row.day >= week.startDay && isGraduation(row.mode)) ||
+      !GRADUATION.homes.every(id => state.world.buildings[id]?.district === DISTRICT_CAMPUS)) return null;
+  const meal = state.campaign?.business.lines[GROUP_MEAL_LINE];
+  const split = meal?.phase === 'active' && meal.shop !== null && !meal.pending?.paused && !meal.pending?.end &&
+    (state.config.orderEndStep === null || offer.day * DAY_STEPS + GRADUATION.splitTick < state.config.orderEndStep);
+  return { ...offer, split, fleet: campusFleet(state) };
 }
 
 /** 每个正常营业站都可借出自己的飞机，按归属选机，不受预约时这一刻是否在飞影响。日结二选一借来的无人机当天就收回，不借给活动。 */
@@ -123,12 +154,16 @@ export function districtActivityArrivals(state: SimState): void {
       const seed = state.config.seed ^ Math.imul(activity.day + 1, 254311) ^ Math.imul(activity.district + 1, 676027);
       const offset = nextInt(createRng(seed), addresses.length);
       for (let i = first; i < first + batch.count; i++) {
-        const rng = createRng(seed ^ Math.imul(i + 1, 225371));
+        // 换先后顺序时，同一栋宿舍的三份餐仍取同一组备餐样本。
+        const index = activity.mode === 'gradEast' ? (i + rule.count / 2) % rule.count : i;
+        const rng = createRng(seed ^ Math.imul(index + 1, 225371));
         const prepSteps = Math.round(nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS) * STEPS_PER_SECOND);
         const merchant = activity.shops[activity.mode === 'twoShops' && i >= rule.count / 2 ? 1 : 0]!;
-        const building = addresses[(offset + i) % addresses.length]!;
+        const building = isGraduation(activity.mode)
+          ? GRADUATION.homes[index < rule.count / 2 ? 0 : 1] : addresses[(offset + i) % addresses.length]!;
         const order = addOrder(state, { merchant, building, prepSteps, portion: 1 });
         order.districtActivity = activity.district;
+        if (isGraduation(activity.mode)) order.graduation = true;
         activity.orderIds.push(order.id);
       }
       return;

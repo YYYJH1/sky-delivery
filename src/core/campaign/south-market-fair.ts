@@ -25,7 +25,16 @@ export const WEEKEND_MARKET = {
   homes: [44, 47],
 } as const;
 
+// 桥南烤串送往西侧，南岸饼铺在收摊前往东送。每家各出一批。
+export const FESTIVAL_MARKET = {
+  ...WEEKEND_MARKET,
+  ticks: { early: 3000, late: 3100 },
+  waveEvery: 150, waveSize: WEEKEND_MARKET.count / 2,
+  shop: 30, returnShop: 28, homes: [42, 45], returnHomes: [47, 49],
+} as const;
+
 const WEEKEND_RULES = {
+  festival: FESTIVAL_MARKET,
   split: { ...WEEKEND_MARKET, waveSize: WEEKEND_MARKET.count / 2 },
   concentrated: { ...WEEKEND_MARKET, waveSize: WEEKEND_MARKET.count },
 };
@@ -37,7 +46,7 @@ export function southFairRules(mode?: WeekendMarketPlan['mode']) {
 export function weekendWaves(slot: SouthMarketFair['slot'], mode: WeekendMarketPlan['mode']) {
   const { ticks, waveEvery, waveSize } = southFairRules(mode);
   const first = { tick: ticks[slot], count: waveSize };
-  return mode === 'split' ? [first, { tick: first.tick + waveEvery, count: waveSize }] : [first];
+  return mode !== 'concentrated' ? [first, { tick: first.tick + waveEvery, count: waveSize }] : [first];
 }
 
 const FINAL_WAVE_OFFSET = ((SOUTH_MARKET_FAIR.count / SOUTH_MARKET_FAIR.waveSize) - 1) * SOUTH_MARKET_FAIR.waveEvery;
@@ -78,6 +87,16 @@ export function weekendMarketOffer(state: SimState) {
   return state.config.orderEndStep !== null && last >= state.config.orderEndStep ? null : offer;
 }
 
+export function festivalMarketOffer(state: SimState) {
+  const offer = weekendMarketOffer(state);
+  const { shop, returnShop, homes, returnHomes, ticks, waveEvery } = FESTIVAL_MARKET;
+  if (!offer || ![shop, returnShop].every(id => state.world.merchants[id]?.district === DISTRICT_SOUTH_MARKET &&
+      state.campaign?.shopOpen[id] === true) ||
+      ![...homes, ...returnHomes].every(id => state.world.buildings[id]?.district === DISTRICT_SOUTH_MARKET)) return null;
+  if (state.config.orderEndStep !== null && offer.day * DAY_STEPS + ticks.late + waveEvery >= state.config.orderEndStep) return null;
+  return { day: offer.day, shop };
+}
+
 /** 派单时仍按普通备餐时间估计。有人等餐才插手，最多省去一半备餐时间。 */
 export function assistMarketPickup(state: SimState, order: Order, arrival: number): void {
   const fair = state.campaign?.southMarketFair;
@@ -99,7 +118,10 @@ export function southMarketFairArrivals(state: SimState): void {
   const first = fair.orderIds.length;
   const offset = state.step % DAY_STEPS - ticks[fair.slot];
   if (first >= count || offset !== first / waveSize * waveEvery) return;
-  const targets = fair.weekend ? WEEKEND_MARKET.homes : state.world.buildingsByDistrict[DISTRICT_SOUTH_MARKET];
+  const festival = fair.weekend?.mode === 'festival';
+  const back = festival && first > 0;
+  const targets = festival ? (back ? FESTIVAL_MARKET.returnHomes : FESTIVAL_MARKET.homes)
+    : fair.weekend ? WEEKEND_MARKET.homes : state.world.buildingsByDistrict[DISTRICT_SOUTH_MARKET];
   if (targets === undefined || targets.length === 0) return;
   const seed = fairSeed(state, fair.day);
   const startingTarget = fair.weekend ? 0 : nextInt(createRng(seed ^ 110527), targets.length);
@@ -108,7 +130,8 @@ export function southMarketFairArrivals(state: SimState): void {
     const prep = Math.round(nextRange(rng, PREP_MIN_SECONDS, PREP_MAX_SECONDS) * STEPS_PER_SECOND);
     const prepSteps = fair.weekend?.helper && fair.weekend.assisted === undefined ? Math.ceil(prep / 2) : prep;
     const building = targets[(startingTarget + i) % targets.length]!;
-    const order = addOrder(state, { merchant: fair.shop, building, prepSteps, portion: 1 });
+    const order = addOrder(state, { merchant: back ? FESTIVAL_MARKET.returnShop : fair.shop, building, prepSteps, portion: 1 });
+    if (festival) order.festivalLeg = back ? 'back' : 'out';
     order.southMarketFair = true;
     fair.orderIds.push(order.id);
   }

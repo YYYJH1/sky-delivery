@@ -2,7 +2,7 @@
 // 送达和退单的记号。全是纯函数和小的记录器，不碰 Pixi 和 DOM，不读系统时钟，输出只由状态和参数决定，所以测试可以直接调用。
 // 画面（map-renderer.ts）每帧调用这里，拿到数据再摆精灵。
 import { PAD_COLOR_INDEX } from '../content/palette.ts';
-import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, VehicleState, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, bayUnits, businessSchedule, dayOf, districtActivityRecords, districtActivityWaves, districtShown, extensionRoof, isLandingPad, isOriginalCity, isUnlocked, mapForCity, orderById, orderPromiseSteps, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_EAST_STATION, DroneState, EXTENSION_TRAITS, GROUP_MEAL_LINE, OrderStatus, PROMISE_STEPS, StopKind, VehicleState, activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, bayCap, bayUnits, businessSchedule, dayOf, districtActivityRecords, districtActivityWaves, districtShown, extensionRoof, graduationSplit, isLandingPad, isOriginalCity, isUnlocked, mapForCity, orderById, orderPromiseSteps, stationBayCap } from '../core/index.ts';
 import type { DistrictActivity, DistrictActivityDistrict, DistrictActivityRecord, Drone, Order, SimState, Station } from '../core/index.ts';
 import type { City, ShopFront, StationRoof } from './city-types.ts';
 import { AWNING_MAX, RAIL_LENGTH } from './city.ts';
@@ -499,18 +499,18 @@ export type MealPackerSource = 'activity' | 'fair' | 'meal';
 export type PackerActivity = Pick<DistrictActivity, 'district' | 'mode' | 'day' | 'shops' | 'orderIds'>;
 
 /**
- * 今天已经办完的老街或写字楼区活动。当天没有别的出餐安排时，何晴办完之后仍留在活动的店里，状态一行写成绩。
+ * 今天已由何晴办完的早市、会议午餐或毕业季分批。当天没有别的出餐安排时，何晴办完之后仍留在活动的店里，状态一行写成绩。
  * campaign.districtActivity 里是今天的活动就取它。玩家在活动结算之后马上预约了明天的活动，槽里已经换成明天的预约时，
  * 改取活动记录里今天的那一条：活动的店取记录各批里出现的店，第一家就是她站的那一家，和槽里的 shops[0] 是同一家。
- * 这时订单编号是空的，成绩只能读记录。今天的活动不在这两个片区，还没有结算，
+ * 这时订单编号是空的，成绩只能读记录。今天的活动没有叫何晴，还没有结算，
  * 或者槽里换了预约又没有记录（旧存档）时为 null。
  */
 export function settledPackerActivity(state: SimState): PackerActivity | null {
   const day = dayOf(state.step);
   const activity = state.campaign?.districtActivity;
-  if (activity !== undefined && activity.day === day) return activity.result !== null && activity.district < 2 ? activity : null;
+  if (activity !== undefined && activity.day === day) return activity.result !== null && (activity.district < 2 || graduationSplit(activity.mode)) ? activity : null;
   const record = activityRecordOn(state, day);
-  if (record === null || record.district >= 2) return null;
+  if (record === null || (record.district >= 2 && !graduationSplit(record.mode))) return null;
   const shops = [...new Set(record.batches.map(({ shop }) => shop))];
   return shops.length === 0 ? null : { district: record.district, mode: record.mode, day, shops, orderIds: [] };
 }
@@ -523,8 +523,10 @@ export function settledPackerActivity(state: SimState): PackerActivity | null {
 export function mealPackerPost(state: SimState): { readonly shop: number; readonly source: MealPackerSource } | null {
   const activity = activeDistrictActivity(state);
   const fair = state.campaign?.southMarketFair;
-  const activityShop = activity !== null && activity.district < 2 ? activity.shops[0] : undefined;
-  const fairShop = fair?.day === dayOf(state.step) && fair.result === null && fair.orderIds.length > 0 ? fair.shop : undefined;
+  const activityShop = activity !== null && (activity.district < 2 || graduationSplit(activity.mode)) ? activity.shops[0] : undefined;
+  const fairShop = fair?.day === dayOf(state.step) && fair.result === null && fair.orderIds.length > 0
+    ? fair.weekend?.mode === 'festival' && fair.orderIds.length > FESTIVAL_MARKET.waveSize ? FESTIVAL_MARKET.returnShop : fair.shop
+    : undefined;
   let shop: number | null | undefined = activityShop;
   let source: MealPackerSource = 'activity';
   if (shop == null) {
@@ -621,7 +623,7 @@ export function eastContactSpot(city: City): Vec | null {
 
 // ---- 地图人物的状态和点选 ----
 /** 地图上有状态一行、可以点选的人物。 */
-export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact' | 'mechanic' | 'procurement';
+export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact' | 'coordinator' | 'mechanic' | 'procurement';
 
 /** 人物这一帧画成什么样：只画人，人头上加小圆点，人加名牌（有事时再加状态一行）。 */
 export type StaffMark = 'bare' | 'dot' | 'tag';

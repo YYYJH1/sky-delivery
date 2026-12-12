@@ -167,6 +167,7 @@ export class Atlas {
       ['stationAttendant', STR.staff.stationAttendantName, STR.staff.stationAttendant],
       ['mealPacker', STR.staff.mealPackerName, STR.staff.mealPacker],
       ['eastContact', STR.staff.eastContactName, STR.staff.eastContact],
+      ['coordinator', STR.staff.coordinatorName, STR.staff.coordinator],
     ] as const) {
       key(role, packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme, role)));
       const w = Math.max(44, Math.max(name.length, title?.length ?? 0) * 14 + 10);

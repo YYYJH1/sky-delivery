@@ -1,6 +1,6 @@
 import { SHOPS, STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, isOriginalCity, mapForCity } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_ACTIVITIES, GRADUATION, graduationOffer, graduationSplit, isGraduation, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, isOriginalCity, mapForCity } from '../core/index.ts';
 import type { Command, DistrictActivityDistrict, DistrictActivityMode, DistrictActivityRecord, SimState } from '../core/index.ts';
 import { clockText } from './schedule.ts';
 import { eastTrainFeedback } from './staff.ts';
@@ -12,8 +12,36 @@ const RECENT_LIMIT = 3;
 
 export type DistrictActivityCommand = Extract<Command, { type: 'bookDistrictActivity' }>;
 
-export function districtActivityName(district: DistrictActivityDistrict): string {
-  return TEXT[DISTRICT_ACTIVITIES[district].id].title;
+export function districtActivityName(district: DistrictActivityDistrict, mode?: DistrictActivityMode): string {
+  return isGraduation(mode) ? TEXT.graduation.title : TEXT[DISTRICT_ACTIVITIES[district].id].title;
+}
+
+export function graduationResults(record: DistrictActivityRecord): string | null {
+  const [a, b] = record.batches;
+  if (!graduationSplit(record.mode) || !a || !b) return null;
+  const westFirst = record.mode === 'gradWest';
+  return fmt(TEXT.graduation.batches, { west: westFirst ? a.onTime : b.onTime, east: westFirst ? b.onTime : a.onTime });
+}
+
+function graduationCard(state: SimState) {
+  const offer = graduationOffer(state);
+  if (!offer) return null;
+  const words = TEXT.graduation;
+  const shop = SHOPS[offer.shops[0]!]?.name;
+  if (!shop) return null;
+  const noon = state.campaign?.peaks.findLast(peak => peak.peak === 'noon')?.districts.find(row => row.district === DISTRICT_CAMPUS);
+  const fleet = fmt(words.fleet, { count: offer.fleet });
+  const options = GRADUATION.modes.filter(mode => offer.split || !graduationSplit(mode)).map(mode => ({
+    mode,
+    label: fmt(TEXT.timing, { mode: mode === 'gradTogether' ? words.together : mode === 'gradWest' ? words.west : words.east,
+      times: waveTimes(DISTRICT_CAMPUS, mode) }),
+  }));
+  return {
+    brief: fmt(words.brief, { shop }), options,
+    load: noon?.n ? [fleet, fmt(words.noon, { done: noon.onTime, total: noon.n })].join(' · ') : fleet,
+    warning: noon?.met === false ? words.busy : null,
+    hint: offer.split ? fmt(words.hint, { time: clockText(GRADUATION.splitTick) }) : words.solo,
+  };
 }
 
 function waveTimes(district: DistrictActivityDistrict, mode: DistrictActivityMode): string {
@@ -35,7 +63,7 @@ function recentRow(record: DistrictActivityRecord) {
       late: record.late, cancelled: record.cancelled, district: districtName(record.peakDistrict as DistrictIndex), rate: record.peakPct,
     }),
     south: record.southEvening && fmt(STR.operatingWeek.southDetail, { ...record.southEvening }),
-    batches: (!train && record.mode !== 'split') || record.batches.length !== 2 || early === undefined || late === undefined ? null
+    batches: isGraduation(record.mode) ? graduationResults(record) : (!train && record.mode !== 'split') || record.batches.length !== 2 || early === undefined || late === undefined ? null
       : fmt(train ? TEXT.trains : STR.staff.status.packerSplitResult, {
       firstOnTime: early.onTime, firstTotal: early.total, secondOnTime: late.onTime, secondTotal: late.total,
     }),
@@ -55,7 +83,8 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
     ? districtActivityWaves(booked).find(({ tick }) => tick >= state.step % DAY_STEPS) : undefined;
   const ready = offer === null ? null : {
     day: offer.day,
-    options: config.modes.map((mode) => {
+    graduation: district === DISTRICT_CAMPUS ? graduationCard(state) : null,
+    options: config.modes.filter(mode => !isGraduation(mode)).map((mode) => {
       const label = train ? TEXT.modes[mode] : fmt(TEXT.timing, { mode: TEXT.modes[mode], times: waveTimes(district, mode) });
       const first = SHOPS[offer.shops[0] ?? -1]?.name;
       const second = SHOPS[offer.shops[1] ?? -1]?.name;
@@ -74,7 +103,9 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
   };
   return {
     district,
-    title: words.title,
+    title: ready?.graduation ? TEXT.graduation.choices : booked?.result === null ? districtActivityName(district, booked.mode) : words.title,
+    nextDorm: booked?.result === null && booked.day === day && graduationSplit(booked.mode) && booked.orderIds.length === config.count / 2
+      ? fmt(TEXT.graduation.next, { time: clockText(GRADUATION.splitTick), side: booked.mode === 'gradEast' ? TEXT.graduation.westSide : TEXT.graduation.eastSide }) : null,
     help: words.help,
     /** 东站两班车都结算之后的反馈句，和孟川说的同一句，只在当天有，写在纸条最上面。 */
     feedback: train ? eastTrainFeedback(state) : null,
@@ -90,7 +121,7 @@ function districtActivityCard(state: SimState, district: DistrictActivityDistric
       station: stationNumeral(booked.crew.station + 1), count: booked.crew.drones.length,
     }) : null,
     progress: booked?.day === day && booked.result === null ? fmt(TEXT.progress, { sent: booked.orderIds.length, total: config.count }) : null,
-    result: booked?.result == null ? null : fmt(TEXT.result, {
+    result: booked?.result == null ? null : fmt(isGraduation(booked.mode) ? TEXT.graduation.result : TEXT.result, {
       day: booked.day + 1, onTime: booked.result.onTime, total: booked.result.total, bonus: booked.result.bonus,
     }),
     crewResult: booked?.result != null && booked.crew !== null ? fmt(train ? STR.eastStation.crewResult : TEXT.crewResult, { onTime: booked.result.crewOnTime }) : null,
@@ -111,11 +142,11 @@ export function districtActivitiesView(state: SimState) {
   const booked = campaign.districtActivity;
   const fair = campaign.southMarketFair;
   const waiting = fair?.result === null && (booked?.result !== null || fair.day > booked.day)
-    ? fmt(TEXT.waiting, { day: fair.day + 1, name: fair.weekend ? STR.southFair.weekend.title : STR.southFair.title })
-    : booked?.result === null ? fmt(TEXT.waiting, { day: booked.day + 1, name: districtActivityName(booked.district) }) : null;
+    ? fmt(TEXT.waiting, { day: fair.day + 1, name: fair.weekend?.mode === 'festival' ? STR.southFair.festival.title : fair.weekend ? STR.southFair.weekend.title : STR.southFair.title })
+    : booked?.result === null ? fmt(TEXT.waiting, { day: booked.day + 1, name: districtActivityName(booked.district, booked.mode) }) : null;
   const marker = booked?.day !== dayOf(state.step) ? null : {
     at: districtActivityWaves(booked).map(({ tick }) => tick / DAY_STEPS),
-    label: fmt(TEXT.mark, { name: districtActivityName(booked.district), times: waveTimes(booked.district, booked.mode) }),
+    label: fmt(TEXT.mark, { name: districtActivityName(booked.district, booked.mode), times: waveTimes(booked.district, booked.mode) }),
   };
   return {
     tabs,

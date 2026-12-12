@@ -9,6 +9,33 @@ import { actions, activityDistrict } from './state.ts';
 const TEXT = STR.districtActivities;
 type Ready = NonNullable<DistrictActivityCard['ready']>;
 
+function GraduationBooking({ ready, district }: { ready: Ready; district: DistrictActivityCard['district'] }) {
+  const [choice, setChoice] = useState('');
+  const graduation = ready.graduation;
+  if (!graduation) return null;
+  const selected = graduation.options.find(option => option.mode === choice) ?? graduation.options[0]!;
+  return (
+    <section class="activity-recent" data-part="graduation">
+      <h3>{TEXT.graduation.title}</h3>
+      <p>{graduation.brief}</p>
+      <p>{graduation.hint}</p>
+      <p>{graduation.load}</p>
+      {graduation.warning && <p>{graduation.warning}</p>}
+      <div class="week-settings">
+        {graduation.options.length === 1 ? <span>{selected.label}</span> : <label>{TEXT.graduation.order}
+          <select data-part="graduation-order" value={selected.mode} onChange={event => setChoice(event.currentTarget.value)}>
+            {graduation.options.map(item => <option key={item.mode} value={item.mode}>{item.label}</option>)}
+          </select>
+        </label>}
+        <button type="button" class="business-action" data-part="graduation-book"
+          onClick={() => actions.bookDistrictActivity({ type: 'bookDistrictActivity', district, day: ready.day, mode: selected.mode })}>
+          {TEXT.graduation.book}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: DistrictActivityCard['district']; mode: NonNullable<DistrictActivityCard['crewMode']> }) {
   const [station, setStation] = useState(-1);
   const [count, setCount] = useState<1 | 2>(1);
@@ -64,15 +91,20 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
       {card.feedback === null ? null : <p data-part="east-station-feedback">{card.feedback}</p>}
       {card.plan === null ? null : <p data-part="district-activity-status">{card.plan}</p>}
       {card.nextTrain === null ? null : <p data-part="east-station-next-train">{card.nextTrain}</p>}
+      {card.nextDorm && <p data-part="graduation-next">{card.nextDorm}</p>}
       {card.crewPlan === null ? null : <p>{card.crewPlan}</p>}
       {card.progress === null ? null : <p>{card.progress}</p>}
       {card.result === null ? null : <p data-part="district-activity-result">{card.result}</p>}
       {card.crewResult === null ? null : <p data-part="district-activity-crew-result">{card.crewResult}</p>}
       {ready === null ? card.plan === null ? <p>{waiting ?? TEXT.closed}</p> : null : <>
         <p>{fmt(TEXT.date, { day: ready.day + 1 })}</p>
+        <p>{card.goal}</p>
+        {ready.graduation && <>
+          <GraduationBooking ready={ready} district={card.district} key={ready.day} />
+          <div class="activity-recent"><h3>{TEXT.campusRelay.title}</h3></div>
+        </>}
         <p>{card.help}</p>
         {card.timetable === null ? null : <p data-part="east-station-timetable">{card.timetable}</p>}
-        <p>{card.goal}</p>
         <div class="activity-options">
           {ready.options.filter(({ mode }) => mode !== card.crewMode).map(({ mode, label, detail }) => (
             <div class="activity-option" key={mode}>

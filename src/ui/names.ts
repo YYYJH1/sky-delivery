@@ -102,7 +102,9 @@ export interface HoverOrder {
   readonly line?: number;
   readonly regular?: true;
   readonly southMarketFair?: true;
+  readonly festivalLeg?: 'out' | 'back';
   readonly districtActivity?: DistrictActivityDistrict;
+  readonly graduation?: true;
 }
 
 /**
@@ -120,8 +122,11 @@ function orderLineText(order: HoverOrder, nowSteps: number, city?: CityId): stri
   if (place === undefined || shop === undefined) throw new RangeError(`ui: order points at an unknown shop or building (${String(order.merchant)}, ${String(order.building)})`);
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
   const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
+  if (order.festivalLeg) return fmt(STR.business.orderHover, {
+    line: order.festivalLeg === 'back' ? STR.southFair.festival.back : STR.southFair.festival.first, order: text,
+  });
   if (order.southMarketFair === true) return fmt(STR.business.orderHover, { line: STR.southFair.order, order: text });
-  if (order.districtActivity !== undefined) return fmt(STR.business.orderHover, { line: districtActivityName(order.districtActivity), order: text });
+  if (order.districtActivity !== undefined) return fmt(STR.business.orderHover, { line: order.graduation ? STR.districtActivities.graduation.title : districtActivityName(order.districtActivity), order: text });
   if (order.regular === true) return fmt(STR.cityLife.regularTag, { order: text });
   const line = order.line === undefined ? undefined : STR.business.lines[order.line];
   return line === undefined ? text : fmt(STR.business.orderHover, { line, order: text });

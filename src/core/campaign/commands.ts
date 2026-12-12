@@ -32,7 +32,7 @@ import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { canChooseReward, chooseRewardCard } from './daily-reward.ts';
 import { watchPurchase } from './effects.ts';
-import { DISTRICT_ACTIVITIES, districtActivityDonors, districtActivityOffer, reservesDistrictActivityCrew } from './district-activities.ts';
+import { DISTRICT_ACTIVITIES, graduationOffer, graduationSplit, isGraduation, districtActivityDonors, districtActivityOffer, reservesDistrictActivityCrew } from './district-activities.ts';
 import { groundStationAt, groundStationCount, vehiclesOf } from './ground.ts';
 import { transferNeeded } from '../transfer/plan.ts';
 import { transferStationAt, transferStationCount, transferUsers } from '../transfer/stations.ts';
@@ -49,7 +49,7 @@ import { DECORATIONS, canDecorate, decorationsAvailable, neighborhoodAvailable }
 import { isHandbookDecoration } from './handbook.ts';
 import { extensionRoof, nearbyRoof, roofExtensionPrice } from './roof-extensions.ts';
 import { autoPoolAfterDoubleBox, ruleSetInForce } from './rulesets.ts';
-import { WEEKEND_MARKET, southMarketFairOffer, weekendMarketOffer } from './south-market-fair.ts';
+import { WEEKEND_MARKET, festivalMarketOffer, southMarketFairOffer, weekendMarketOffer } from './south-market-fair.ts';
 import { districtShown, isUnlocked, refreshUnlocks, ruleOpen, showKeyOf, unlock } from './unlocks.ts';
 
 export type Command =
@@ -825,9 +825,11 @@ function evaluate(state: SimState, command: Command): Evaluation {
 
     case 'bookSouthMarketFair': {
       const { day, slot, weekend } = command;
-      if (weekend !== undefined && (!weekend || !['split', 'concentrated'].includes(weekend.mode) ||
+      if (weekend !== undefined && (!weekend || !['split', 'concentrated', 'festival'].includes(weekend.mode) ||
+          (weekend.mode === 'festival' && weekend.helper) ||
           typeof weekend.helper !== 'boolean')) return fail('southMarketFairUnavailable');
-      const offer = weekend ? weekendMarketOffer(state) : southMarketFairOffer(state);
+      const offer = weekend?.mode === 'festival' ? festivalMarketOffer(state)
+        : weekend ? weekendMarketOffer(state) : southMarketFairOffer(state);
       if (offer === null || offer.day !== day || (slot !== 'early' && slot !== 'late')) return fail('southMarketFairUnavailable');
       const fee = weekend?.helper ? WEEKEND_MARKET.fee : 0;
       if (fee > 0 && campaign.money < fee) return fail('notEnoughMoney', 'buy', fee);
@@ -836,6 +838,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
         campaign.southMarketFair = { ...offer, slot, orderIds: [], result: null };
         if (weekend) campaign.southMarketFair.weekend = {
           mode: weekend.mode, helper: weekend.helper, fee, ...(weekend.helper ? { assisted: 0 } : {}),
+          ...(weekend.mode === 'festival' ? { pickups: 0 } : {}),
         };
         return day;
       });
@@ -847,6 +850,10 @@ function evaluate(state: SimState, command: Command): Evaluation {
       if (offer === null || offer.day !== day) return fail('districtActivityUnavailable');
       const modes: readonly DistrictActivityMode[] = DISTRICT_ACTIVITIES[district].modes;
       if (!modes.includes(mode)) return fail('districtActivityUnavailable');
+      if (isGraduation(mode)) {
+        const graduation = graduationOffer(state);
+        if (!graduation || (graduationSplit(mode) && !graduation.split)) return fail('districtActivityUnavailable');
+      }
       let crew: DistrictActivityCrew | null = null;
       if (reservesDistrictActivityCrew(mode)) {
         if (donor == null || (donor.count !== 1 && donor.count !== 2)) return fail('districtActivityUnavailable');

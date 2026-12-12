@@ -61,7 +61,7 @@ function nightMarket(): FlightRestriction {
 /** 夜市每天的限飞：区域和时段取自山城的内容表。 */
 export const VALLEY_NIGHT_AIRSPACE: FlightRestriction = nightMarket();
 
-/** 订单属于哪一组。限飞期间下单，取餐点或送达点在限飞区里的是夜市内订单。 */
+/** 按原题的时段和区域认定夜市订单。雨天练习改变可飞时段时，计分的十单仍然相同。 */
 export function valleyNightGroup(state: SimState, order: Order): ValleyNightGroup {
   const { start, end } = VALLEY_NIGHT_AIRSPACE;
   if (order.tOrder >= start && order.tOrder < end && touchesRestrictedArea(state, order)) return 'inside';

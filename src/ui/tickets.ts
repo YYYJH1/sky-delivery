@@ -121,6 +121,7 @@ export interface SummaryView {
   readonly period: string;
   readonly rows: readonly TicketRow[];
   readonly campus?: readonly string[];
+  readonly night?: readonly string[];
   readonly districtHeader: string;
   readonly districts: readonly SummaryDistrictLine[];
   /** 判过的片区全部达标并且没有退单时的标记，其余为 null。 */
@@ -301,6 +302,10 @@ export function summaryTicket(record: PeakRecord, index: number, hasBoard: boole
       row(STR.summary.rows.cancelled, record.cancelled),
       row(STR.summary.rows.revenue, money(record.revenue)),
     ],
+    ...(record.nightReview ? { night: [
+      fmt(STR.summary.night.market, { ...record.nightReview.market }),
+      fmt(STR.summary.night.outside, { ...record.nightReview.outside }),
+    ] } : {}),
     ...(record.campusReview ? { campus: [
       fmt(STR.summary.campus.local, { local: record.campusReview.local }),
       fmt(STR.summary.campus.support, { total: record.campusReview.campus, count: record.campusReview.fromOffice }),

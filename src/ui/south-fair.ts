@@ -2,7 +2,7 @@ import { CLOSING, closingMap, runClosing } from '../app/index.ts';
 import type { ClosingGroup, ClosingRoof, ClosingSlot } from '../app/index.ts';
 import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
 import {
-  AFTERNOON_TEA_LINE, DAY_STEPS, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, WEEKEND_MARKET, dayOf, isOriginalCity, mapForCity,
+  AFTERNOON_TEA_LINE, DAY_STEPS, FESTIVAL_MARKET, festivalMarketOffer, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, WEEKEND_MARKET, dayOf, isOriginalCity, mapForCity,
   southFairRules, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves,
 } from '../core/index.ts';
 import type { Command, SimState, SouthMarketFairSlot, WeekendMarketPlan } from '../core/index.ts';
@@ -16,6 +16,19 @@ export function weekendTime(slot: SouthMarketFairSlot, mode: WeekendMarketPlan['
   const [a, b] = weekendWaves(slot, mode);
   const first = clockText(a!.tick);
   return b ? fmt(WEEKEND.splitTimes, { first, second: clockText(b.tick) }) : first;
+}
+
+const FESTIVAL = TEXT.festival;
+function festivalView(state: SimState) {
+  const offer = festivalMarketOffer(state);
+  if (!offer) return null;
+  const { returnShop, waveSize, required, count, reward } = FESTIVAL_MARKET;
+  return {
+    label: fmt(FESTIVAL.offer, { day: offer.day + 1 }),
+    route: fmt(FESTIVAL.route, { first: SHOPS[offer.shop]!.name, second: SHOPS[returnShop]!.name, count: waveSize }),
+    target: fmt(FESTIVAL.target, { required, total: count, reward }),
+    relay: state.equipment.airPickup === undefined ? FESTIVAL.trial : state.equipment.airPickup ? FESTIVAL.on : FESTIVAL.off,
+  };
 }
 
 function weekendView(state: SimState, money: number) {
@@ -51,29 +64,35 @@ export function southFairView(state: SimState) {
   const day = dayOf(state.step);
   const { ticks, required, count, reward } = SOUTH_MARKET_FAIR;
   const booked = southFairRules(fair?.weekend?.mode);
+  const night = fair?.weekend?.mode === 'festival';
+  const event = night ? FESTIVAL : WEEKEND;
   const when = fair === undefined ? null : fair.weekend ? weekendTime(fair.slot, fair.weekend.mode) : clockText(ticks[fair.slot]);
   const ready = offer === null ? null : {
     day: offer.day,
     weekend: weekendView(state, campaign.money),
+    festival: festivalView(state),
     label: fmt(TEXT.offer, { day: offer.day + 1, shop: SHOPS[offer.shop]?.name ?? '' }),
     early: fmt(TEXT.early, { time: clockText(ticks.early) }),
     late: fmt(TEXT.late, { time: clockText(ticks.late) }),
   };
   return {
     district: DISTRICT_SOUTH_MARKET,
-    entry: ready?.weekend || (fair?.weekend && fair.result === null) ? WEEKEND.title : fair?.result ? TEXT.resultEntry : TEXT.entry,
+    entry: ready?.weekend ? WEEKEND.title : fair?.weekend && fair.result === null ? event.title : fair?.result ? TEXT.resultEntry : TEXT.entry,
+    next: night && fair.result === null && fair.orderIds.length <= FESTIVAL_MARKET.waveSize
+      ? fmt(FESTIVAL.next, { time: clockText(booked.ticks[fair.slot] + booked.waveEvery), shop: SHOPS[FESTIVAL_MARKET.returnShop]!.name }) : null,
+    pickups: night && fair.orderIds.length > FESTIVAL_MARKET.waveSize ? fmt(FESTIVAL.pickups, { count: fair.weekend!.pickups ?? 0 }) : null,
     brief: fmt(TEXT.brief, { need: required, total: count, bonus: reward }),
     ready,
     assisted: fair?.weekend?.assisted !== undefined && fair.day === day && fair.orderIds.length
       ? fmt(WEEKEND.assisted, { count: fair.weekend.assisted }) : null,
     paid: fair?.result === null && fair.weekend?.fee ? fmt(WEEKEND.paid, { fee: fair.weekend.fee }) : null,
-    scheduled: fair?.result === null && when !== null ? fmt(fair.weekend ? WEEKEND.booked : TEXT.scheduled, { day: fair.day + 1, time: when, shop: SHOPS[fair.shop]?.name ?? '' }) : null,
+    scheduled: fair?.result === null && when !== null ? fmt(fair.weekend ? event.booked : TEXT.scheduled, { day: fair.day + 1, time: when, shop: SHOPS[fair.shop]?.name ?? '' }) : null,
     active: fair?.result === null && fair.day === day ? fmt(TEXT.active, { sent: fair.orderIds.length, total: booked.count }) : null,
-    result: fair?.result == null ? null : fmt(fair.weekend ? WEEKEND.result : TEXT.result, { day: fair.day + 1, onTime: fair.result.onTime, total: fair.result.total, bonus: fair.result.bonus }),
+    result: fair?.result == null ? null : fmt(fair.weekend ? event.result : TEXT.result, { day: fair.day + 1, onTime: fair.result.onTime, total: fair.result.total, bonus: fair.result.bonus }),
     again: nextDay === null ? null : fmt(TEXT.availableAgain, { day: nextDay + 1 }),
     mark: fair?.day === day && when !== null ? {
-      at: booked.ticks[fair.slot] / DAY_STEPS, name: fair.weekend ? WEEKEND.title : TEXT.entry,
-      label: fmt(fair.weekend ? WEEKEND.mark : TEXT.mark, { time: when }),
+      at: booked.ticks[fair.slot] / DAY_STEPS, name: fair.weekend ? event.title : TEXT.entry,
+      label: fmt(fair.weekend ? event.mark : TEXT.mark, { time: when }),
     } : null,
   };
 }

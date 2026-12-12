@@ -1,15 +1,15 @@
 import { SHOPS, districtName, fmt, stationNumeral, STR } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
 import {
-  SOUTH_MARKET_FAIR, WEEKEND_MARKET, weekendMarketOffer, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
+  SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, weekendMarketOffer, festivalMarketOffer, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_TARGET_RATE,
   WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps,
-  activeWeekSupport, dayOf, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
+  activeWeekSupport, dayOf, DISTRICT_CAMPUS, graduationOffer, districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, mapForCity, operatingWeekAvailable, operatingWeekDonorDrones,
   operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekStartDay, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
 import type { Command, OperatingWeek, OperatingWeekDay, SimState, WeekCommission } from '../core/index.ts';
-import { districtActivityName } from './district-activities.ts';
+import { districtActivityName, graduationResults } from './district-activities.ts';
 import { weekendTime } from './south-fair.ts';
 import { wholeMoney } from './money.ts';
 import { clockText } from './schedule.ts';
@@ -26,33 +26,36 @@ function weekActivities(state: SimState, week: OperatingWeek) {
   const inWeek = (day: number): boolean => day >= week.startDay && day < week.startDay + OPERATING_WEEK_DAYS;
   const booked = state.campaign?.districtActivity;
   const fair = state.campaign?.southMarketFair;
+  const event = fair?.weekend?.mode === 'festival' ? STR.southFair.festival : STR.southFair.weekend;
   const rows = [
     ...(fair?.weekend && inWeek(fair.day) && !week.days.some(row => row.day === fair.day)
       ? [{ day: fair.day, settled: fair.result !== null, text: fair.result
-        ? fmt(STR.southFair.weekend.result, { day: fair.day + 1, ...fair.result })
-        : fmt(TEXT.activityBooked, { day: fair.day + 1, name: STR.southFair.weekend.title }) }] : []),
+        ? fmt(event.result, { day: fair.day + 1, ...fair.result })
+        : fmt(TEXT.activityBooked, { day: fair.day + 1, name: event.title }) }] : []),
     ...week.days.flatMap(row => row.fair ? [{
       day: row.day, settled: true, text: row.fair.weekend
-        ? fmt(TEXT.activityResult, { day: row.day + 1, name: STR.southFair.weekend.title, ...row.fair.market })
+        ? fmt(TEXT.activityResult, { day: row.day + 1, name: row.fair.weekend.festival ? STR.southFair.festival.title : STR.southFair.weekend.title, ...row.fair.market })
         : fmt(TEXT.marketResult, { day: row.day + 1, ...row.fair.market }),
     }] : []),
     ...districtActivityRecords(state).filter((record) => inWeek(record.day)).map((record) => ({
       day: record.day,
       settled: true,
       text: fmt(TEXT.activityResult, {
-        day: record.day + 1, name: districtActivityName(record.district), onTime: record.onTime, total: record.onTime + record.late + record.cancelled,
+        day: record.day + 1, name: districtActivityName(record.district, record.mode), onTime: record.onTime, total: record.onTime + record.late + record.cancelled,
       }),
     })),
     ...(booked?.result === null && inWeek(booked.day)
-      ? [{ day: booked.day, settled: false, text: fmt(TEXT.activityBooked, { day: booked.day + 1, name: districtActivityName(booked.district) }) }] : []),
+      ? [{ day: booked.day, settled: false, text: fmt(TEXT.activityBooked, { day: booked.day + 1, name: districtActivityName(booked.district, booked.mode) }) }] : []),
   ].sort((a, b) => a.day - b.day);
   const tomorrow = operatingWeekFocus(state, dayOf(state.step) + 1);
   const district = tomorrow?.district;
-  const offer = district !== undefined && isDistrictActivityDistrict(district) && districtActivityOffer(state, district) !== null
-    ? { district, label: fmt(TEXT.bookActivity, { activity: districtActivityName(district) }) } : null;
+  const activity = district !== undefined && isDistrictActivityDistrict(district) && districtActivityOffer(state, district)
+    ? district === DISTRICT_CAMPUS && graduationOffer(state) ? STR.districtActivities.graduation.choices : districtActivityName(district)
+    : null;
+  const offer = district !== undefined && activity ? { district, label: fmt(TEXT.bookActivity, { activity }) } : null;
   const planned = fair?.weekend && fair.result === null && inWeek(fair.day)
-    ? fmt(STR.southFair.weekend.planned, { time: weekendTime(fair.slot, fair.weekend.mode) }) : null;
-  return { title: TEXT.activities, empty: TEXT.noActivities, rows, offer, weekend: weekendMarketOffer(state) !== null, planned, marketDistrict: DISTRICT_SOUTH_MARKET };
+    ? fmt(event.planned, { time: weekendTime(fair.slot, fair.weekend.mode) }) : null;
+  return { title: TEXT.activities, empty: TEXT.noActivities, rows, offer, weekend: weekendMarketOffer(state) !== null, festival: festivalMarketOffer(state) !== null, planned, marketDistrict: DISTRICT_SOUTH_MARKET };
 }
 
 const COMMISSION = TEXT.commission;
@@ -79,6 +82,18 @@ function weekCommission(week: OperatingWeek, complete: boolean) {
   return { status, rule: left > 0 && !complete ? commissionRule(kind) : null };
 }
 
+function dayVerdict(row: OperatingWeekDay): string {
+  if (row.met) return TEXT.dayPassed;
+  const reasons: string[] = [];
+  const check = (area: string, total: number, onTime: number, min: number, rate: number) => {
+    if (total < min) reasons.push(fmt(TEXT.lowVolume, { area, min }));
+    else if (onTime * 100 < total * rate) reasons.push(fmt(TEXT.lowRate, { area, rate }));
+  };
+  check(districtName(row.district as DistrictIndex), row.total, row.onTime, operatingWeekTargetMinOrders(row.district), OPERATING_WEEK_TARGET_RATE);
+  check(TEXT.otherRate, row.otherTotal, row.otherOnTime, OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE);
+  return reasons.length ? fmt(TEXT.dayShort, { why: reasons.join(TEXT.reasonJoin) }) : TEXT.short;
+}
+
 function weekDayDetails(row: OperatingWeek['days'][number] | undefined, activity: ReturnType<typeof districtActivityRecords>[number] | undefined): string[] {
   if (!row) return [];
   const score = (count: { onTime: number; total: number }) => count.total ? fmt(TEXT.score, count) : TEXT.empty;
@@ -92,18 +107,27 @@ function weekDayDetails(row: OperatingWeek['days'][number] | undefined, activity
     : fmt(TEXT.mealDetail, { count: score(first) }));
   if (row.fair) {
     const weekend = row.fair.weekend;
+    const festival = weekend?.festival;
     const rules = weekend ? WEEKEND_MARKET : SOUTH_MARKET_FAIR;
-    lines.push(fmt(weekend ? TEXT.weekendDetail : TEXT.marketDetail, {
+    if (festival) lines.push(fmt(STR.southFair.festival.detail, {
+      time: clockText(FESTIVAL_MARKET.ticks[row.fair.slot]), market: score(row.fair.market), supper: score(festival.supper),
+    }));
+    else lines.push(fmt(weekend ? TEXT.weekendDetail : TEXT.marketDetail, {
       time: clockText(rules.ticks[row.fair.slot]), market: score(row.fair.market), tea: score(row.fair.tea),
     }));
     if (weekend) {
       const [a, b] = weekend.batches;
       if (a && b) lines.push(fmt(TEXT.weekendBatches, { first: score(a), second: score(b) }));
       if (weekend.assisted !== undefined) lines.push(fmt(STR.southFair.weekend.assisted, { count: weekend.assisted }));
-      lines.push(fmt(TEXT.weekendNet, { net: Math.floor(weekend.net), fee: weekend.fee }));
+      if (festival) {
+        lines.push(fmt(STR.southFair.festival.pickups, { count: festival.pickups }));
+        lines.push(fmt(STR.southFair.festival.net, { net: Math.floor(weekend.net) }), dayVerdict(row));
+      } else lines.push(fmt(TEXT.weekendNet, { net: Math.floor(weekend.net), fee: weekend.fee }));
     }
     if (row.fair.south.total) lines.push(fmt(TEXT.southDetail, { ...row.fair.south }));
   }
+  const graduation = activity && graduationResults(activity);
+  if (graduation) lines.push(graduation, dayVerdict(row));
   if (activity?.district === DISTRICT_EAST_STATION) {
     const [a, b] = activity.batches;
     if (a && b) lines.push(fmt(STR.districtActivities.trains, {

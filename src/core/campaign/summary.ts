@@ -6,7 +6,7 @@
 // 各片区一行里还写这一场的目标线和有没有达到（目标线在高峰开始时算好，见 goals.ts），小结的对照由 shadow.ts 在生成之后补进记录。
 // 记录里还有机队时间构成、回站飞行占比和各站的一行：数取自 campaign.tally 里当场高峰的计数（fleet.ts），生成记录时读出并清零。
 // 生成记录时数据员的推演次数加一次（内容表 FORECAST_V1），攒到上限为止。
-import { recordCampusOpening } from './delivery-review.ts';
+import { recordCampusOpening, recordNightShift } from './delivery-review.ts';
 import { FORECAST_V1 } from '../../content/forecast_v1.ts';
 import { forecastChargeLimit } from './progress.ts';
 import { NOTES_V1 } from '../../content/notes_v1.ts';
@@ -340,6 +340,7 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
     stations: rows.stations,
   };
   recordCampusOpening(state, record);
+  recordNightShift(state, record);
   campaign.peaks.push(record);
   judgeHandbookPeak(state, record); // 成就：只读记录，不改状态里别的东西
   // 推演次数从开局起就累积，不看数据员到岗没有：到岗时已经有几次可用

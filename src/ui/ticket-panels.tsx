@@ -244,6 +244,11 @@ export function SummaryTicket({ d }: { d: UiData }) {
         </div>
         <div class="ticket-scroll" data-part="summary-scroll" tabIndex={0} aria-label={s.title}>
           <Rows rows={s.rows} />
+          {s.night ? <section class="review-section" data-part="summary-night">
+            <h3>{STR.summary.night.title}</h3>
+            {s.night.map(line => <div key={line}>{line}</div>)}
+            <p class="review-hint">{STR.summary.night.hint}</p>
+          </section> : null}
           {s.campus ? <section class="review-section" data-part="summary-campus">
             <h3>{STR.summary.campus.title}</h3>
             {s.campus.map(line => <div key={line}>{line}</div>)}

@@ -49,7 +49,7 @@ export type {
   GroundDispatchMode, GroundRules, GroundSpec, GroundState, GroundStation, GroundVehicle, OrderReason, RoadEdge, RoadEdgeSpec, RoadMode, RoadNetwork,
   RoadNetworkSpec, RoadNode, RoadNodeSpec, RoadPath, VehicleForecast,
 } from './ground/index.ts';
-export { attachCampaignGround, groundRulesOf, groundStationAt, groundStationCount, liveGroundStations, vehiclesOf } from './campaign/ground.ts';
+export { attachCampaignGround, groundDuty, groundDutyStation, groundRulesOf, groundStationAt, groundStationCount, liveGroundStations, vehiclesOf } from './campaign/ground.ts';
 // ---- 充电站：回站电量不够的飞机先到这里充电 ----
 export { attachCampaignTransfer, transferRulesOf } from './campaign/transfer.ts';
 export { backReach, chargeTarget, expectedStation, hasTransfers, liveTransfers, orderNeedsTransfer, returnOption, routeNeedsTransfer, transferNeeded, transferReach, tripNeedsTransfer } from './transfer/plan.ts';
@@ -93,9 +93,9 @@ export type { CityGroundV1 } from '../content/table_types.ts';
 export { districtOpenPrice, endingDistrictCount, endingStar, shopDishKind, showRules, weekendMultiplier } from './campaign/city-rules.ts';
 export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSchedule, businessShopSeconds, businessSlotLimit, createBusinessState, groupMealTrialDay, largeOrderDispatchDay, largeOrderExpiresDay } from './campaign/business.ts';
 export type { BusinessSchedule } from './campaign/business.ts';
-export { SOUTH_MARKET_FAIR, WEEKEND_MARKET, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves, southFairRules } from './campaign/south-market-fair.ts';
+export { SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, festivalMarketOffer, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves, southFairRules } from './campaign/south-market-fair.ts';
 export type { SouthMarketFair, SouthMarketFairSlot, WeekendMarketPlan } from './types.ts';
-export { DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
+export { DISTRICT_ACTIVITIES, GRADUATION, graduationOffer, graduationSplit, isGraduation, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
 export { EAST_STATION_OPEN_PRICE, EAST_STATION_REVEAL_STAR, EAST_STATION_STATION_BASE } from './campaign/east-station.ts';
 export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
 export { buildCampaignWorld, eastStationCanReveal, eastStationShown, expandEastStation, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
