@@ -1340,6 +1340,11 @@ button.link {
   margin: 8px 0;
 }
 
+.week-settings .train-left {
+  flex-basis: 100%;
+  font-size: 16px;
+}
+
 .week-settings label {
   display: grid;
   gap: 2px;

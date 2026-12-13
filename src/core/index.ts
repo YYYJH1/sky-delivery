@@ -20,6 +20,8 @@ export { planFlightLeg } from './flight-path.ts';
 export { currentRestriction, dailyWindow, hasFlightRestriction, restrictionAt, restrictionNear } from './airspace.ts';
 export type { FlightLeg, FlightPoint } from './flight-path.ts';
 export type { FlightRestriction } from './types.ts';
+export { isAirFree } from './systems/drones.ts';
+export { deliveredOnTime } from './campaign/delivery-review.ts';
 export { addOrder, orderById } from './systems/orders.ts';
 export { creditOrder, deliverOrder, settlement } from './systems/settlement.ts';
 export { createBusinessRng, createEastStationRng, createRng, nextFloat, nextInt, nextRange, poisson } from './rng.ts';
@@ -95,7 +97,7 @@ export { allowsTrialAutoSign, businessMaxTier, businessReservedSlots, businessSc
 export type { BusinessSchedule } from './campaign/business.ts';
 export { SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, festivalMarketOffer, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves, southFairRules } from './campaign/south-market-fair.ts';
 export type { SouthMarketFair, SouthMarketFairSlot, WeekendMarketPlan } from './types.ts';
-export { DISTRICT_ACTIVITIES, GRADUATION, graduationOffer, graduationSplit, isGraduation, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
+export { DISTRICT_ACTIVITIES, GRADUATION, graduationOffer, graduationSplit, isGraduation, DISTRICT_ACTIVITY_LOG_LIMIT, activeDistrictActivity, activeDistrictActivityCrew, districtActivityDonors, districtActivityOffer, districtActivityPeakDistrict, districtActivityRecords, districtActivityWaves, eastTrainWindows, isDistrictActivityDistrict, reservesDistrictActivityCrew, scoreActivityBatches } from './campaign/district-activities.ts';
 export { EAST_STATION_OPEN_PRICE, EAST_STATION_REVEAL_STAR, EAST_STATION_STATION_BASE } from './campaign/east-station.ts';
 export type { DistrictActivity, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode } from './types.ts';
 export { buildCampaignWorld, eastStationCanReveal, eastStationShown, expandEastStation, expandSouthMarket, refreshShops, southMarketShown } from './campaign/map.ts';
@@ -149,7 +151,7 @@ export {
   OPERATING_WEEK_DAYS, OPERATING_WEEK_REQUIRED_DAYS, OPERATING_WEEK_TARGET_RATE, OPERATING_WEEK_OTHER_RATE,
   OPERATING_WEEK_TARGET_MIN_ORDERS, OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_PEAK_BOOST,
   OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
-  operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
+  operatingWeekAvailable, operatingWeekStartDay, operatingWeekFocus, operatingWeekPeakResult, operatingWeekSupportEditDay, operatingWeekSupportPlan, operatingWeekTargetMinOrders,
   WEEK_COMMISSION_DAYS, commissionDayMet, commissionProgress, weekCommissions, weekStamps,
   activeWeekSupport, operatingWeekDonorDrones, operatingWeekMealPlan, operatingWeekMealEditDay,
 } from './campaign/operating-week.ts';

@@ -1,10 +1,11 @@
 import {
   DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET,
   FESTIVAL_MARKET, OPERATING_WEEK_DAYS, SOUTH_MARKET_FAIR, WEEKEND_MARKET, dayOf,
-  districtActivityDonors, districtActivityOffer, festivalMarketOffer, graduationOffer,
+  districtActivityOffer, festivalMarketOffer, graduationOffer,
   operatingWeekAvailable, southMarketFairOffer, weekendMarketOffer,
 } from '../core/index.ts';
 import type { DistrictActivityDistrict, OperatingWeek, SimState } from '../core/index.ts';
+import { eastTrainAdvice } from './train-advice.ts';
 
 type DistrictMode = 'singleShop' | 'compact' | 'gradWest' | 'gradTogether' | 'shared' | 'trainShared' | 'trainStaged';
 type SouthMode = 'ordinary' | 'weekend' | 'festival';
@@ -21,11 +22,7 @@ function districtMode(state: SimState, district: DistrictActivityDistrict): Dist
     if (!graduation) return 'shared';
     return graduation.split ? 'gradWest' : 'gradTogether';
   }
-  if (district === DISTRICT_EAST_STATION) {
-    // 留一架在站前时，至少还有一架能接日常单。
-    const spare = districtActivityDonors(state, district).some(({ drones }) => drones.length >= 2);
-    return spare ? 'trainStaged' : 'trainShared';
-  }
+  if (district === DISTRICT_EAST_STATION) return eastTrainAdvice(state).mode;
   return district === 0 ? 'singleShop' : 'compact';
 }
 

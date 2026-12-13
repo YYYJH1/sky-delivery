@@ -29,10 +29,14 @@ export function deliveryCount(orders: readonly Order[]): DeliveryCount {
   return { onTime, total: orders.length };
 }
 
+export function isOrdinaryOrder(order: Order): boolean {
+  return order.line < 0 && !order.southMarketFair && order.districtActivity === undefined;
+}
+
 export function peakOrdinary(state: SimState, day: number, peak: PeakName, district?: number): Order[] {
   const { start, end } = peakWindow(day, peak);
-  return state.orders.filter(o => (district === undefined || o.district === district) && o.line < 0 && !o.southMarketFair &&
-    o.districtActivity === undefined && o.tOrder >= start && o.tOrder < end);
+  return state.orders.filter(o => (district === undefined || o.district === district) && isOrdinaryOrder(o) &&
+    o.tOrder >= start && o.tOrder < end);
 }
 
 /** 晚高峰结算前，按限飞时下单的时间归组。日结可以照常清理订单。 */

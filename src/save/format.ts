@@ -69,6 +69,7 @@ export const SAVE_FORMAT = 'sky-delivery-save';
  *   配送协调员从车库、路网和当天的限飞时段推算，无需另存人员状态。
  *   operatingWeek.commission 与 previousStamps 可缺省，旧周不追记委托。
  *   campaign.stations[].decoration 增加三件营业纪念品，解锁条件取自本局日结。
+ *   东站留机可带 crew.train，省略时沿用两班。活动记录的 trainOrdinary 分列首、次班到站时段的全城普通单。
  *   operatingWeek.activitySkipped 只在跳过当周的活动建议时写入，下一周和旧档都默认展示建议。
  *   operatingWeek.autoSplit 缺省为关，旧周的出餐计划照旧。
  *   周末集市的 assisted 记录现场加急份数。已请帮工但没有该记录的旧预约仍用提前备餐。

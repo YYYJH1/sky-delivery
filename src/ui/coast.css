@@ -1,0 +1,160 @@
+/* 独立练习铺满可用视口。左侧是地图和船期，右侧的设置与结果用同一块纸。 */
+.coast-dialog {
+  --space: clamp(12px, 1vw, 20px);
+  box-sizing: border-box;
+  color: var(--ink);
+  background: var(--paper);
+  padding: var(--space);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px var(--ink);
+  max-width: none;
+  max-height: none;
+  width: min(96vw, 175vh, 1920px);
+  height: min(95vh, 58vw, 1080px);
+  margin: auto;
+  pointer-events: auto;
+  font: clamp(15px, min(1.25vw, 2.25vh), 22px)/1.4 var(--font);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  overflow: auto;
+}
+
+.coast-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space);
+}
+
+.coast-dialog::backdrop { background: rgba(34, 48, 74, 0.78); }
+.coast-dialog p, .coast-dialog h2, .coast-dialog h3, .coast-dialog dd { margin: 0; }
+.coast-dialog h2 { font-size: 1.55em; letter-spacing: .06em; }
+.coast-dialog h3 { font-size: 1.12em; }
+
+.coast-dialog button {
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--ink);
+  background: var(--board);
+  cursor: pointer;
+  padding: .27em .64em;
+  white-space: nowrap;
+}
+
+.coast-dialog button.coast-primary,
+.coast-dialog button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--ticket);
+}
+
+.coast-dialog button:hover:enabled { box-shadow: 0 2px var(--ink); }
+.coast-dialog button:disabled { cursor: default; opacity: 1; }
+.coast-dialog button:disabled[aria-pressed="false"] { color: var(--thermal); border-color: var(--frame); background: var(--paper); }
+.coast-dialog button:focus-visible { outline: 3px double var(--ink); outline-offset: 2px; }
+.coast-header, .coast-header nav, .coast-row, .coast-footer, .coast-heading > div {
+  display: flex;
+  align-items: center;
+  gap: .55em;
+}
+.coast-header, .coast-heading > div { justify-content: space-between; }
+.coast-header nav button { display: inline-flex; align-items: center; gap: .45em; }
+.coast-header nav span {
+  display: inline-block;
+  font-size: .87em;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  width: 1.42em;
+  line-height: 1.42;
+  text-align: center;
+}
+.coast-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(21em, 29%);
+  gap: var(--space);
+  min-height: 0;
+}
+.coast-map-col {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border: 1px solid var(--ink);
+  background: var(--board);
+}
+.coast-sea { min-height: 0; background: var(--paper); }
+.coast-chart { display: block; width: 100%; height: 100%; font-family: var(--font); }
+.coast-choice { cursor: pointer; }
+.coast-choice:hover { outline: 3px solid var(--ink); outline-offset: 5px; }
+.coast-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--ink);
+}
+.coast-board > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  padding: .46em .84em;
+}
+.coast-board > div + div { border-left: 1px dashed var(--frame); }
+.coast-board strong { font-size: 1.13em; grid-column: 1; }
+.coast-board span:first-child { font-size: .94em; }
+.coast-board span:last-child { grid-column: 2; grid-row: 1 / 3; }
+.coast-arrived { box-shadow: inset 0 4px #2F6EB5; }
+.coast-controls {
+  min-height: 0;
+  padding: .9em;
+  border: 1px solid var(--ink);
+  background: var(--ticket);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .7em;
+  scrollbar-width: thin;
+}
+.coast-controls p { text-wrap: balance; }
+.coast-heading { border-bottom: 1px dashed var(--frame); padding-bottom: .65em; }
+.coast-heading p { white-space: pre-line; }
+.coast-heading > div { font-size: 1.23em; margin-bottom: .14em; }
+.coast-group, .coast-commands, .coast-review { display: grid; gap: .45em; }
+.coast-group, .coast-review { border-top: 1px dashed var(--frame); padding-top: .65em; }
+.coast-review { border-top: 0; padding-top: 0; }
+.coast-commands { margin-top: auto; }
+.coast-commands button { padding-block: .48em; }
+.coast-row > button { flex: 1; }
+.coast-duty { display: grid; gap: .6em; }
+.coast-duty table { width: 100%; border-collapse: collapse; }
+.coast-duty th, .coast-duty td { border-bottom: 1px dashed var(--frame); text-align: right; padding: .38em 0; }
+.coast-duty th:first-child { text-align: left; }
+.coast-speed button { padding-inline: .28em; }
+.coast-measures {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: .2em 0;
+  gap: .15em;
+}
+.coast-measures dd { text-align: right; }
+.coast-comparison { border-top: 1px dashed var(--frame); padding-top: .5em; }
+.coast-comparison p { margin-top: .2em; }
+.coast-footer { font-size: .9em; gap: 1.1em; }
+.coast-footer > span:last-child { margin-left: auto; }
+.coast-key { display: inline-flex; gap: .32em; align-items: center; }
+.coast-key i { display: inline-block; width: .9em; height: .8em; border: 1px solid var(--ink); background: #2F6EB5; }
+.coast-key:nth-child(2) i { background: var(--board); border-top: .45em dashed #DE8A00; box-sizing: border-box; }
+.coast-key:nth-child(3) i { background: var(--board); }
+.coast-key:nth-child(4) i { background: var(--board); color: var(--urgent); border-color: currentColor; font-weight: bold; line-height: .72; text-align: center; }
+@media (max-height: 820px) {
+  .coast-controls { gap: .5em; padding: .67em; }
+  .coast-heading { padding-bottom: .45em; }
+  .coast-group { gap: .34em; padding-top: .46em; }
+  .coast-review { gap: .3em; }
+}
+@media (max-aspect-ratio: 6/5), (max-width: 980px) {
+  .coast-dialog[open] { display: block; height: 96vh; }
+  .coast-header { flex-wrap: wrap; margin-bottom: .6em; }
+  .coast-header nav { order: 3; width: 100%; flex-wrap: wrap; }
+  .coast-body { display: block; }
+  .coast-controls { margin: .66em 0; }
+  .coast-sea { aspect-ratio: 2400/1480; }
+  .coast-board > div { display: flex; flex-direction: column; font-size: .9em; padding: .3em; }
+  .coast-footer { flex-wrap: wrap; }
+}

@@ -43,10 +43,10 @@ describe('经营周的次日活动建议', () => {
     expect(choice()?.mode).toBe('shared');
   });
 
-  it('东站有余机才留机，缺区就顺延到老街，全部歇业时不建议', () => {
+  it('东站没有接驳记录时用日常机队，缺区就顺延到老街，全部歇业时不建议', () => {
     const { state, campaign, choice } = start(4);
     const station = eastStationWithFleet(state);
-    expect(choice()?.mode).toBe('trainStaged');
+    expect(choice()?.mode).toBe('trainShared');
     state.drones.find(drone => drone.home === station)!.removed = true;
     expect(choice()?.mode).toBe('trainShared');
     campaign.districts[4]!.open = false;

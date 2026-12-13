@@ -18,6 +18,8 @@ vi.mock('preact/hooks', async (importOriginal) => ({
   // 第一个状态是输入框里的字（初值是空字符串），第二个是输入框下面的提示（初值是 null）
   useState: (initial: unknown) => (initial === '' ? [hooks.code, () => undefined] : [initial, (value: string | null) => { hooks.messages.push(value); }]),
   useRef: () => ({ current: null }),
+  // 直接展开地图缩略图时只渲染一次，无需跨帧缓存。
+  useMemo: (factory: () => unknown) => factory(),
   useLayoutEffect: () => undefined,
 }));
 

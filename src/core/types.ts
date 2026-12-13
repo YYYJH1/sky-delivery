@@ -884,7 +884,11 @@ export interface SouthMarketFair {
 export type DistrictActivityDistrict = 0 | 1 | 2 | 4;
 export type DistrictActivityMode = 'singleShop' | 'twoShops' | 'compact' | 'split' | 'shared' | 'dedicated' | 'gradTogether' | 'gradWest' | 'gradEast' | 'trainShared' | 'trainStaged';
 
+/** 省略时两班都留机，与早期预约一致。仅用于东站。 */
+export type EastTrain = 'first' | 'second';
+
 export interface DistrictActivityCrew {
+  train?: EastTrain;
   station: number;
   drones: number[];
 }
@@ -919,7 +923,9 @@ export interface DistrictActivityRecord {
   district: DistrictActivityDistrict;
   mode: DistrictActivityMode;
   /** 林晓抽调的站和架数，没有抽调为 null。 */
-  crew: { station: number; count: number } | null;
+  crew: { station: number; count: number; train?: EastTrain } | null;
+  /** 两班车到站前后各自时段内的全城普通单。 */
+  trainOrdinary?: Record<EastTrain, DeliveryCount>;
   onTime: number;
   late: number;
   cancelled: number;

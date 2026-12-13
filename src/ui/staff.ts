@@ -5,10 +5,10 @@ import type { DistrictIndex } from '../content/strings.zh.ts';
 import { STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR, WEEKEND_MARKET, weekendWaves,
-  activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, groundDuty, groundDutyStation, districtActivityWaves, isLandingPad,
+  activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, groundDuty, groundDutyStation, districtActivityWaves, eastTrainWindows, isLandingPad,
   districtActivityRecords, operatingWeekSupportPlan, orderById, orderPromiseSteps, peakWindow, reservesDistrictActivityCrew, resultStep, scoreActivityBatches,
 } from '../core/index.ts';
-import type { DistrictActivity, DistrictActivityBatch, Order, SimState } from '../core/index.ts';
+import type { DistrictActivity, DistrictActivityBatch, EastTrain, Order, SimState } from '../core/index.ts';
 import { activityRecordOn, eastTrainActivity, mealPackerPost, mechanicStation, procurementStation, settledPackerActivity, stationAttendantStation } from '../render/scene.ts';
 import type { EastTrainDay, StaffFrame, StaffId } from '../render/scene.ts';
 import { clockText } from './schedule.ts';
@@ -42,6 +42,7 @@ interface CrewEvent {
 
 /** 今天带专班的那场活动：片区，做法，出机的站，办完没有。 */
 interface CrewActivity extends Pick<DistrictActivity, 'district' | 'mode'> {
+  readonly train?: EastTrain | undefined;
   readonly station: number;
   readonly settled: boolean;
 }
@@ -53,10 +54,10 @@ interface CrewActivity extends Pick<DistrictActivity, 'district' | 'mode'> {
 function crewActivityToday(state: SimState, day: number): CrewActivity | null {
   const activity = state.campaign?.districtActivity;
   if (activity !== undefined && activity.day === day) {
-    return activity.crew === null ? null : { district: activity.district, mode: activity.mode, station: activity.crew.station, settled: activity.result !== null };
+    return activity.crew === null ? null : { district: activity.district, mode: activity.mode, train: activity.crew.train, station: activity.crew.station, settled: activity.result !== null };
   }
   const record = activityRecordOn(state, day);
-  return record?.crew == null ? null : { district: record.district, mode: record.mode, station: record.crew.station, settled: true };
+  return record?.crew == null ? null : { district: record.district, mode: record.mode, train: record.crew.train, station: record.crew.station, settled: true };
 }
 
 /** 今天的片区活动专班：社团接力的专班，东站两班车的站前留机。只有这两种活动留机。 */
@@ -72,8 +73,7 @@ function activityCrewEvent(state: SimState, day: number): CrewEvent | null {
   if (first === undefined || last === undefined) return null;
   let windows: CrewEvent['windows'];
   if (activity.district === DISTRICT_EAST_STATION) {
-    const { crewLead, crewTail } = DISTRICT_ACTIVITIES[DISTRICT_EAST_STATION];
-    windows = batches.map(({ tick }) => ({ start: base + tick - crewLead, end: base + tick + crewTail }));
+    windows = eastTrainWindows(activity.train).map(({ start, end }) => ({ start: base + start, end: base + end }));
   } else if (activity.district === DISTRICT_CAMPUS) {
     windows = [{ start: base + first.tick - DISTRICT_ACTIVITIES[DISTRICT_CAMPUS].crewLead, end: base + last.tick + PROMISE_STEPS }];
   } else {

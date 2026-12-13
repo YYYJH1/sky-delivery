@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { ANNIVERSARIES, BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import { ANNIVERSARIES, BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_EAST_STATION, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
 import type { Drone, GroundState, TransferState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Ctx, Shape } from './validate.ts';
@@ -438,6 +438,13 @@ const FAIR: Check = (value, ctx) => {
     : obj({ mode: WEEK_MEAL_MODE, helper: bool, fee: natural }, { assisted: boundedInt(0, count) }) })(value, ctx);
 };
 
+const TRAIN_CHOICE = { train: oneOf(['first', 'second']) };
+function checkTrain(value: Record<string, unknown>, ctx: Ctx): void {
+  if (isRecord(value.crew) && value.crew.train !== undefined && (value.mode !== 'trainStaged' || value.district !== DISTRICT_EAST_STATION)) {
+    report(ctx, 'only staged trains can select a crew window');
+  }
+}
+
 const ACTIVITY_MODES = Object.values(DISTRICT_ACTIVITIES).flatMap((rule) => [...rule.modes]);
 
 const ACTIVITY_SHAPE: Check = obj({
@@ -453,13 +460,14 @@ const ACTIVITY_SHAPE: Check = obj({
         report(ctx, 'expected one or two distinct activity drones');
       }
     },
-  })),
+  }, TRAIN_CHOICE)),
   orderIds: arr(natural),
   result: nullable(obj(fields({ natural: 'onTime total bonus crewOnTime' }))),
 });
 
 const DISTRICT_ACTIVITY: Check = (value, ctx) => {
   ACTIVITY_SHAPE(value, ctx);
+  if (isRecord(value)) checkTrain(value, ctx);
   if (!isRecord(value) || !isDistrictActivityDistrict(value.district)) return;
   const rule = DISTRICT_ACTIVITIES[value.district];
   const modes: readonly string[] = rule.modes;
@@ -486,15 +494,19 @@ const ACTIVITY_RECORD_SHAPE: Check = obj({
   ...fields({ natural: 'day onTime late cancelled' }),
   district: ACTIVITY_DISTRICT,
   mode: oneOf(ACTIVITY_MODES),
-  crew: nullable(obj({ station: natural, count: boundedInt(1, 2) })),
+  crew: nullable(obj({ station: natural, count: boundedInt(1, 2) }, TRAIN_CHOICE)),
   batches: arr(ACTIVITY_BATCH),
   peakDistrict: DISTRICT_ID,
   peakPct: nullable(boundedInt(0, 100)),
-}, { southEvening: DELIVERY_COUNT });
+}, { southEvening: DELIVERY_COUNT, trainOrdinary: obj({ first: DELIVERY_COUNT, second: DELIVERY_COUNT }) });
 
 /** 活动记录：查类型、范围和有没有抽调。不查各项加起来是不是活动的单数，内容表改了单数之后旧记录照样能读。 */
 const ACTIVITY_RECORD: Check = (value, ctx) => {
   ACTIVITY_RECORD_SHAPE(value, ctx);
+  if (isRecord(value)) {
+    checkTrain(value, ctx);
+    if (value.trainOrdinary !== undefined && value.district !== DISTRICT_EAST_STATION) report(ctx, 'only east station has train counts');
+  }
   if (isRecord(value) && typeof value.mode === 'string' && (value.crew !== null) !== reservesDistrictActivityCrew(value.mode)) {
     report(ctx, 'district activity record crew must match the mode');
   }

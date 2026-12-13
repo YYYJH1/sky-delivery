@@ -4,7 +4,7 @@ import { AFTERNOON_TEA_LINE, GROUP_MEAL_LINE, GROUP_MEAL_TICK, LATE_NIGHT_LINE }
 import { DAY_STEPS } from '../constants.ts';
 import { orderPromiseSteps } from '../business-conditions.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
-import { dayOf, peakWindow } from '../systems/schedule.ts';
+import { dayOf, peakWindow, summaryStep } from '../systems/schedule.ts';
 import type { BusinessDayRecord, OperatingWeek, OperatingWeekDay, OperatingWeekFocus, OperatingWeekMealMode, OperatingWeekSupport, SimState, WeekCommission } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../world.ts';
 
@@ -161,10 +161,8 @@ export function operatingWeekMealEditDay(state: SimState): number | null {
   return operatingWeekFocus(state, day) === null ? null : day;
 }
 
-export function settleOperatingWeekDay(state: SimState, day: number, business: readonly BusinessDayRecord[]): void {
-  const week = state.campaign?.operatingWeek;
-  const focus = operatingWeekFocus(state, day);
-  if (week === undefined || focus === null || day !== week.startDay + week.days.length) return;
+function countWeekPeak(state: SimState, week: OperatingWeek, focus: OperatingWeekFocus): OperatingWeekDay {
+  const { day } = focus;
   const { start, end } = peakWindow(day, focus.peak);
   const dayStart = day * DAY_STEPS;
   const districts: readonly number[] = week.districts ?? ORIGINAL_WEEK_DISTRICTS;
@@ -190,6 +188,28 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
       row.otherOnTime += onTime;
     }
   }
+  row.met = row.total >= operatingWeekTargetMinOrders(focus.district) && row.otherTotal >= OPERATING_WEEK_OTHER_MIN_ORDERS &&
+    row.onTime * 100 >= row.total * OPERATING_WEEK_TARGET_RATE && row.otherOnTime * 100 >= row.otherTotal * OPERATING_WEEK_OTHER_RATE;
+  return row;
+}
+
+/** 高峰小结出来后可查看周目标里的普通单。日结前只读，不写入周报。 */
+export function operatingWeekPeakResult(state: SimState, day: number) {
+  const week = state.campaign?.operatingWeek;
+  const focus = operatingWeekFocus(state, day);
+  if (!week || !focus) return null;
+  const saved = week.days.find(row => row.day === day);
+  if (saved) return saved;
+  if (dayOf(state.step) !== day || state.step < summaryStep(day, focus.peak)) return null;
+  return countWeekPeak(state, week, focus);
+}
+
+export function settleOperatingWeekDay(state: SimState, day: number, business: readonly BusinessDayRecord[]): void {
+  const week = state.campaign?.operatingWeek;
+  const focus = operatingWeekFocus(state, day);
+  if (week === undefined || focus === null || day !== week.startDay + week.days.length) return;
+  const row = countWeekPeak(state, week, focus);
+  const dayStart = day * DAY_STEPS;
   const meal = business.find((record) => record.line === GROUP_MEAL_LINE && record.tier !== null && !record.pending);
   if (meal !== undefined) {
     row.mealOnTime = meal.onTime;
@@ -226,7 +246,5 @@ export function settleOperatingWeekDay(state: SimState, day: number, business: r
       };
     }
   }
-  row.met = row.total >= operatingWeekTargetMinOrders(focus.district) && row.otherTotal >= OPERATING_WEEK_OTHER_MIN_ORDERS &&
-    row.onTime * 100 >= row.total * OPERATING_WEEK_TARGET_RATE && row.otherOnTime * 100 >= row.otherTotal * OPERATING_WEEK_OTHER_RATE;
   week.days.push(row);
 }

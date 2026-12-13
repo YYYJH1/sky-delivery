@@ -465,7 +465,7 @@ export function specialistStation(state: SimState): number | null {
 function eastGapStation(state: SimState): number | null {
   const activity = eastTrainActivity(state)?.activity;
   const crew = activity?.crew;
-  if (activity == null || crew == null || activity.mode !== 'trainStaged' || activity.result !== null) return null;
+  if (activity == null || crew == null || crew.train !== undefined || activity.mode !== 'trainStaged' || activity.result !== null) return null;
   const [first, second] = districtActivityWaves(activity);
   if (first === undefined || second === undefined) return null;
   const { crewLead, crewTail } = DISTRICT_ACTIVITIES[DISTRICT_EAST_STATION];

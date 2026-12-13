@@ -5,6 +5,7 @@ import { EAST_STATION_MAP } from '../content/map_v1.ts';
 import { MOUNTAIN_MAP } from '../content/mountain_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
+import { CoastCard } from './coast-practice.tsx';
 import { LUNCH_STOPS } from './lunch-practice.ts';
 import { mealShopIds, orderSetScoreText, resolveChallengeCode, stageEntries } from './challenge-mode.ts';
 import type { StageEntry } from './challenge-mode.ts';
@@ -240,6 +241,7 @@ export function ChallengeCards() {
       </div>
       <div class="map-album-grid" data-part="map-twin-ferries">
         <StageCard entry={twinFerries} />
+        <CoastCard />
       </div>
       <div class="map-album-grid" data-part="map-plaza-ground">
         <StageCard entry={plazaGround} />

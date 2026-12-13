@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { STR, fmt } from '../content/strings.zh.ts';
-import type { DistrictActivitiesView, DistrictActivityCard } from './district-activities.ts';
+import type { DistrictActivitiesView, DistrictActivityCard, EastTrain } from './district-activities.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { SouthFairContent } from './south-fair-panel.tsx';
 import type { SouthFairView } from './south-fair.ts';
@@ -37,7 +37,9 @@ function GraduationBooking({ ready, district }: { ready: Ready; district: Distri
 }
 
 function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: DistrictActivityCard['district']; mode: NonNullable<DistrictActivityCard['crewMode']> }) {
-  const [station, setStation] = useState(-1);
+  const advice = ready.trainAdvice;
+  const [station, setStation] = useState(advice ? advice.station ?? ready.stations[0]!.station : -1);
+  const [train, setTrain] = useState<EastTrain | 'both'>(advice?.train ?? 'both');
   const [count, setCount] = useState<1 | 2>(1);
   const fleet = ready.stations.find((candidate) => candidate.station === station)?.count ?? 0;
   const reserved = fleet >= 2 ? count : 1;
@@ -45,7 +47,7 @@ function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: Dist
     <form class="week-settings" onSubmit={(event) => {
       event.preventDefault();
       if (fleet === 0) return;
-      actions.bookDistrictActivity({ type: 'bookDistrictActivity', district, day: ready.day, mode, donor: { station, count: reserved } });
+      actions.bookDistrictActivity({ type: 'bookDistrictActivity', district, day: ready.day, mode, donor: { station, count: reserved, ...(train !== 'both' ? { train } : {}) } });
     }}>
       <label>{TEXT.modes[mode]}
         <select data-part="district-activity-station" value={String(station)} onChange={(event) => setStation(Number(event.currentTarget.value))}>
@@ -53,12 +55,20 @@ function DedicatedCrew({ ready, district, mode }: { ready: Ready; district: Dist
           {ready.stations.map((candidate) => <option value={String(candidate.station)} key={candidate.station}>{candidate.label}</option>)}
         </select>
       </label>
-      <label>{STR.operatingWeek.supportCount}
+      {advice && <label>{STR.eastStation.shift}
+        <select data-part="east-station-shift" value={train} onChange={(event) => setTrain(event.currentTarget.value as typeof train)}>
+          {(['both', 'first', 'second'] as const).map(id => <option value={id} key={id}>{STR.eastStation.windows[id]}</option>)}
+        </select>
+      </label>}
+      <label>{advice ? STR.eastStation.fleet : STR.operatingWeek.supportCount}
         <select data-part="district-activity-count" value={String(reserved)} onChange={(event) => setCount(event.currentTarget.value === '2' ? 2 : 1)}>
           <option value="1">{fmt(TEXT.count, { count: 1 })}</option>
           <option value="2" disabled={fleet < 2}>{fmt(TEXT.count, { count: 2 })}</option>
         </select>
       </label>
+      {advice && fleet > 0 && <small role="status" class="train-left" data-part="east-station-left">
+        {reserved === fleet ? <strong>{STR.eastStation.noneLeft}</strong> : fmt(STR.eastStation.left, { count: fleet - reserved })}
+      </small>}
       <button class="business-action" type="submit" data-part="district-activity-book" disabled={fleet === 0}>{mode === 'trainStaged' ? STR.eastStation.reserve : TEXT.reserve}</button>
     </form>
   );
@@ -74,8 +84,9 @@ function RecentActivities({ recent }: { recent: DistrictActivityCard['recent'] }
             <li key={row.day} data-part="district-activity-recent-row">
               <span data-part="district-activity-recent-first">{row.first}</span>
               <span data-part="district-activity-recent-second">{row.second}</span>
-              {row.south && <span data-part="district-activity-recent-south">{row.south}</span>}
               {row.batches === null ? null : <span data-part="district-activity-recent-batches">{row.batches}</span>}
+              {row.ordinary && <span data-part="east-station-ordinary">{row.ordinary}</span>}
+              {row.south && <span data-part="district-activity-recent-south">{row.south}</span>}
             </li>
           ))}
         </ul>
@@ -105,6 +116,7 @@ function ActivityContent({ card, waiting }: { card: DistrictActivityCard; waitin
         </>}
         <p>{card.help}</p>
         {card.timetable === null ? null : <p data-part="east-station-timetable">{card.timetable}</p>}
+        {ready.trainAdvice && <p data-part="east-station-advice"><strong>{ready.trainAdvice.text}</strong></p>}
         <div class="activity-options">
           {ready.options.filter(({ mode }) => mode !== card.crewMode).map(({ mode, label, detail }) => (
             <div class="activity-option" key={mode}>

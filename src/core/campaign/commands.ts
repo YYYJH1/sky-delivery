@@ -27,7 +27,7 @@ import { nearestStation, orderById } from '../systems/orders.ts';
 import { bayCount, fleetOf, inboundTo, stationCount } from '../systems/stations.ts';
 import type { PeakName } from '../systems/schedule.ts';
 import type { Decoration } from '../types.ts';
-import type { CampaignState, CampaignStation, DailyReward, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId, WeekCommission, WeekendMarketPlan } from '../types.ts';
+import type { CampaignState, CampaignStation, DailyReward, DispatchPlan, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityMode, Drone, EastTrain, MilestoneReward, OperatingWeekMealMode, Order, RuleColumn, RuleSet, SimState, SouthMarketFairSlot, Station, TipId, WeekCommission, WeekendMarketPlan } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET } from '../world.ts';
 import { activateBusinessContract, allowsTrialAutoSign, businessHasShops, businessMaxTier, businessReservedSlots, businessSlotLimit, largeOrderExpiresDay, openLargeOrderOffer, recordBusinessStation } from './business.ts';
 import { canChooseReward, chooseRewardCard } from './daily-reward.ts';
@@ -83,7 +83,7 @@ export type Command =
   | { type: 'hireBusinessSpecialist' }
   | { type: 'acceptLargeOrder'; offerDay?: number }
   | { type: 'bookSouthMarketFair'; day: number; slot: SouthMarketFairSlot; weekend?: WeekendMarketPlan }
-  | { type: 'bookDistrictActivity'; district: DistrictActivityDistrict; day: number; mode: DistrictActivityMode; donor?: { station: number; count: 1 | 2 } }
+  | { type: 'bookDistrictActivity'; district: DistrictActivityDistrict; day: number; mode: DistrictActivityMode; donor?: { station: number; count: 1 | 2; train?: EastTrain } }
   | { type: 'useForecast' } // 数据员的推演：免费，扣一次推演次数。推演本身在应用层算，不改模拟，也不做给小结对照的副本
   | { type: 'hireMechanic' }
   | { type: 'upgradeFlightSpeed'; level: number }
@@ -872,7 +872,11 @@ function evaluate(state: SimState, command: Command): Evaluation {
         if (donor == null || (donor.count !== 1 && donor.count !== 2)) return fail('districtActivityUnavailable');
         const station = districtActivityDonors(state, district).find((option) => option.station === donor.station);
         if (station === undefined || station.drones.length < donor.count) return fail('districtActivityUnavailable');
-        crew = { station: station.station, drones: station.drones.slice(0, donor.count) };
+        const { train } = donor;
+        if (train !== undefined && (mode !== 'trainStaged' || (train !== 'first' && train !== 'second'))) {
+          return fail('districtActivityUnavailable');
+        }
+        crew = { station: station.station, drones: station.drones.slice(0, donor.count), ...(train ? { train } : {}) };
       } else if (donor !== undefined) {
         return fail('districtActivityUnavailable');
       }

@@ -1,4 +1,8 @@
 // 运行循环的公开接口。界面层只从这里引用。
+export { COAST, COAST_MAPS } from './coast-map.ts';
+export type { CoastLayout, CoastPlan, CoastPoint, CoastRoof, CoastShop, CoastTide } from './coast-map.ts';
+export { createCoastPractice } from './coast.ts';
+export type { CoastPractice, CoastScore } from './coast.ts';
 export { AUTOSAVE_INTERVAL_STEPS, CHANGE_SAVE_DELAY_MS, autosaveReason, milestonesBetween } from './autosave.ts';
 export type { AutosaveInput, AutosaveReason, Milestones } from './autosave.ts';
 export { BACKGROUND_MAX_STEPS, BACKGROUND_TICK_MS, IDLE_POLL_MS, attachBrowser, browserEnv } from './browser.ts';

@@ -25,6 +25,7 @@ Expand from Old Street to East Station. Reach the first ending to unlock Water T
 | Office District | Try lunch practice after building your second regular station. The first group meal trial starts automatically. Once you pass, confirm a restaurant and sign the contract in 业务. |
 | University | Demand grows throughout the opening week. You can open first and use the district quote to budget for a station and drones. For graduation, two dorms each order three meals. With a group meal contract, 何晴 can pack one batch per dorm. |
 | South Bank | On day six of an operating week, book the weekend fair or the night market for the following day. The night market sends two batches of 12 meals, half an hour apart. Returning drones can collect the second batch. |
+| East Station | Open 片区活动 for 孟川's advice. Each train brings four orders. Use the regular fleet or reserve drones for the first train, the second or both. The next day, open 最近几场 to compare train deliveries with regular orders across the city around each arrival. |
 | Mountain Valley | Use charging stations or cargo drones for long trips. Vehicles serve the market when flights are restricted. Select 程悦 by a garage to dispatch by arrival time or reserve vehicles for the market. The next day, compare on-time deliveries inside and outside the market. |
 
 After the original city's ending, start an operating week. Choose cross-district support with 林晓, staggered meals with 何晴, or skip the assignment. Complete three days to earn a stamp. Open 看明细 to review daily results and event income.
@@ -38,6 +39,8 @@ After the original city's ending, start an operating week. Choose cross-district
 Choose a shift in 菜单 → 地图 → 调度挑战. The first Old Street shift opens after day one. After clearing a challenge, try another order set or enter a challenge code to replay the same one. Exiting returns you to the same city and career.
 
 Choose the original orders for practice before a shift. In 双渡口 → 返程取餐, try putting four drones on one roof or splitting them between banks. In 谷地夜市, 早雨 and 晚雨 move the rain and flight restrictions to different times while keeping the same 18 orders. Practice scores are separate.
+
+**Coastal practice (滨海试线)**　From the title screen, open 地图与挑战 → 调度挑战 and select 试跑滨海 next to 双渡口. All four shifts are available from the start. Deliver at least 15 orders on time, including four return meals. Use 换站再试 to compare station layouts with the same orders. If both layouts miss the targets, use 换店再试 to switch pickup locations for the return trip. Leaving clears the practice results and keeps your career saves and challenge scores intact.
 
 ## Run locally
 

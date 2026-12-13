@@ -2664,7 +2664,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   // ---- 键盘：空格暂停，数字键 1、2、3 换速度，Esc 取消 ----
   window.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // 原生模态框独自处理快捷键。点击空白处时，按键目标也可能是 body。
+    if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
     if (event.key === 'Escape' && !event.isComposing) {
       cancelOne();
       return;

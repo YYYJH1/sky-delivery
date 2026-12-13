@@ -1,12 +1,11 @@
 import { GROUP_MEAL_LINE } from '../../content/business_v1.ts';
-import { campusFleet, deliveryCount, peakOrdinary } from './delivery-review.ts';
-import { orderPromiseSteps } from '../business-conditions.ts';
+import { campusFleet, deliveredOnTime, deliveryCount, isOrdinaryOrder, peakOrdinary } from './delivery-review.ts';
 import { isOriginalCity, mapForCity } from '../cities.ts';
 import { DAY_STEPS, PREP_MAX_SECONDS, PREP_MIN_SECONDS, PROMISE_STEPS, STEPS_PER_SECOND } from '../constants.ts';
 import { createRng, nextInt, nextRange } from '../rng.ts';
 import { addOrder, orderById } from '../systems/orders.ts';
 import { dayOf } from '../systems/schedule.ts';
-import type { DistrictActivity, DistrictActivityBatch, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityRecord, Order, PeakRecord, SimState } from '../types.ts';
+import type { DistrictActivity, DistrictActivityBatch, DistrictActivityCrew, DistrictActivityDistrict, DistrictActivityRecord, EastTrain, Order, PeakRecord, SimState } from '../types.ts';
 import { DISTRICT_SOUTH_MARKET, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
 import { shopDishKind } from './city-rules.ts';
 import { resultStep } from './rating.ts';
@@ -37,6 +36,17 @@ export const DISTRICT_ACTIVITIES = {
   4: { id: 'eastStationRelay', tick: 1575, splitTick: 1725, crewLead: 65, crewTail: 65, count: 8, required: 7, reward: 130,
     modes: ['trainShared', 'trainStaged'] },
 } as const;
+
+const east = DISTRICT_ACTIVITIES[DISTRICT_EAST_STATION];
+const TRAIN_WINDOWS = (['first', 'second'] as const).map(train => {
+  const tick = train === 'first' ? east.tick : east.splitTick;
+  return { train, start: tick - east.crewLead, end: tick + east.crewTail };
+});
+
+/** 相对当日开门的步数，含起止两端。留机、人物排班和回顾使用同样的时间。 */
+export function eastTrainWindows(train?: EastTrain) {
+  return train ? TRAIN_WINDOWS.filter(span => span.train === train) : TRAIN_WINDOWS;
+}
 
 export function isDistrictActivityDistrict(district: unknown): district is DistrictActivityDistrict {
   return district === DISTRICT_OLD || district === DISTRICT_OFFICE || district === DISTRICT_CAMPUS || district === DISTRICT_EAST_STATION;
@@ -130,10 +140,8 @@ export function activeDistrictActivityCrew(state: SimState): (DistrictActivityCr
   const crew = activity?.crew;
   if (activity === null || crew == null || state.stations[crew.station]?.removed !== false) return null;
   if (activity.district === DISTRICT_EAST_STATION) {
-    const { tick, splitTick, crewLead, crewTail } = DISTRICT_ACTIVITIES[DISTRICT_EAST_STATION];
     const now = state.step % DAY_STEPS;
-    const arrival = now < splitTick - crewLead ? tick : splitTick;
-    if (now < arrival - crewLead || now > arrival + crewTail) return null;
+    if (!TRAIN_WINDOWS.some(({ train, start, end }) => (!crew.train || crew.train === train) && now >= start && now <= end)) return null;
   }
   const drones = crew.drones.filter((id) => state.drones[id]?.removed === false && state.drones[id]?.home === crew.station);
   return drones.length === 0 ? null : { ...crew, drones, district: activity.district };
@@ -172,11 +180,6 @@ export function districtActivityArrivals(state: SimState): void {
   }
 }
 
-/** 订单是不是在承诺时间内送到的。 */
-function deliveredOnTime(order: Order): boolean {
-  return order.tDeliver >= 0 && order.tDeliver - order.tOrder <= orderPromiseSteps(order);
-}
-
 /**
  * 把一场活动的订单按每一批出餐算成绩：同一刻从同一家店发出的订单是一批，按出餐时刻排。
  * 超时送达、退单和还没有结果的订单都不算准时。
@@ -213,6 +216,12 @@ export function recordDistrictActivityPeaks(state: SimState, day: number, evenin
   for (const record of state.campaign?.districtActivityLog ?? []) {
     if (record.day !== day) continue;
     record.peakPct = evening?.districts.find((row) => row.district === record.peakDistrict)?.pct ?? null;
+    if (record.district === DISTRICT_EAST_STATION) {
+      const base = day * DAY_STEPS;
+      const [first, second] = TRAIN_WINDOWS.map(({ start, end }) => deliveryCount(state.orders.filter(
+        o => o.tOrder >= base + start && o.tOrder <= base + end && isOrdinaryOrder(o))));
+      if (first && second && (first.total || second.total)) record.trainOrdinary = { first, second };
+    }
     if (evening && record.district === DISTRICT_EAST_STATION) {
       const south = deliveryCount(peakOrdinary(state, day, 'evening', DISTRICT_SOUTH_MARKET));
       if (south.total) record.southEvening = south;
@@ -256,7 +265,10 @@ export function settleDistrictActivity(state: SimState): void {
     day: activity.day,
     district: activity.district,
     mode: activity.mode,
-    crew: activity.crew === null ? null : { station: activity.crew.station, count: activity.crew.drones.length },
+    crew: activity.crew === null ? null : {
+      station: activity.crew.station, count: activity.crew.drones.length,
+      ...(activity.crew.train ? { train: activity.crew.train } : {}),
+    },
     onTime,
     late: count - onTime - cancelled,
     cancelled,

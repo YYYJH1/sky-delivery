@@ -10,6 +10,7 @@ import {
 } from '../core/index.ts';
 import type { Command, OperatingWeek, OperatingWeekDay, SimState, WeekCommission } from '../core/index.ts';
 import { districtActivityName, graduationResults } from './district-activities.ts';
+import { trainOrdinaryLine } from './train-advice.ts';
 import { weekActivityChoice, type WeekActivityChoice } from './week-activity-choice.ts';
 import { weekendTime } from './south-fair.ts';
 import { wholeMoney } from './money.ts';
@@ -154,7 +155,10 @@ function weekDayDetails(row: OperatingWeek['days'][number] | undefined, activity
     if (a && b) lines.push(fmt(STR.districtActivities.trains, {
       firstOnTime: a.onTime, firstTotal: a.total, secondOnTime: b.onTime, secondTotal: b.total,
     }));
+    const ordinary = trainOrdinaryLine(activity);
+    if (ordinary) lines.push(ordinary);
     if (activity.southEvening) lines.push(fmt(TEXT.southDetail, { ...activity.southEvening }));
+    lines.push(dayVerdict(row));
   }
   return lines;
 }
