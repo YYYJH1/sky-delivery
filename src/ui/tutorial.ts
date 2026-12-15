@@ -1,7 +1,7 @@
 import { STR } from '../content/strings.zh.ts';
-import { DAY_STEPS, unreadTips } from '../core/index.ts';
+import { DAY_STEPS } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
-import { tipText } from './tips.ts';
+import { tipText, visibleTips } from './tips.ts';
 import type { TipView } from './tips.ts';
 
 export const TUTORIAL_BASICS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder', 'clock'] as const;
@@ -10,12 +10,12 @@ const CORE_TOPICS = [
   'firstOrder', 'autoDispatchOn', 'firstRedOrder', 'canAddBay', 'gateBusy', 'openOffice', 'boardReady', 'dataClerk',
 ] as const;
 const CONTEXTUAL_TOPICS = ['buildPad', 'business', 'procurement', 'dispatchPlan', 'operatingWeek', 'activities', 'maps', 'saves', 'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket'] as const;
-const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown', 'mountain'] as const;
+const TOPICS = [...CORE_TOPICS, ...CONTEXTUAL_TOPICS, 'clock', 'waterTown', 'mountain', 'harbor'] as const;
 
 export type TutorialTopicId = typeof TOPICS[number];
 
 const GUIDE_ORDER: readonly TutorialTopicId[] = [
-  'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'mountain', 'canAddBay', 'gateBusy', 'openOffice',
+  'firstOrder', 'autoDispatchOn', 'clock', 'firstRedOrder', 'waterTown', 'mountain', 'harbor', 'canAddBay', 'gateBusy', 'openOffice',
   'valleyGround', 'transferStation', 'cargoDrone', 'nightMarket',
   'buildPad', 'business', 'procurement', 'activities', 'operatingWeek', 'maps', 'saves', 'boardReady', 'dispatchPlan', 'dataClerk',
 ];
@@ -70,8 +70,8 @@ export function seedTutorialProgress(
     if (campaign.peaks.length > 0) result = completeTutorialTopic(result, 'clock');
   }
   if (campaign.districts[1]?.open === true) result = completeTutorialTopic(result, 'openOffice');
-  if (state.config.city === 'waterTown' && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
-    result = completeTutorialTopic(result, 'waterTown');
+  if ((state.config.city === 'waterTown' || state.config.city === 'harbor') && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
+    result = completeTutorialTopic(result, state.config.city);
   }
   // 山城的旧档：已经玩过的局不再提示进城的那一条
   if (state.config.city === 'mountain' && saved === null && existingSave && (dayStart > 0 || campaign.districts[1]?.open === true)) {
@@ -99,14 +99,14 @@ export function createTutorialView(
   const tagged = new Set<TutorialTopicId>(available);
   tagged.add('maps');
   tagged.add('saves');
-  if (city === 'waterTown') tagged.add('waterTown');
+  if (city === 'waterTown' || city === 'harbor') tagged.add(city);
   if (city === 'mountain') tagged.add('mountain');
   if (clockReady(state)) tagged.add('clock');
   for (const tip of state.campaign?.tips ?? []) {
     if (isTutorialTopic(tip.id)) tagged.add(tip.id);
   }
 
-  const notes = unreadTips(state);
+  const notes = visibleTips(state);
   const businessNotes = notes.filter((tip) => tip.business !== undefined || !isTutorialTopic(tip.id));
   const firstNotice = businessNotes[0];
   // 打开其他功能时先说明当前面板。业务通知留在队列里，回到地图或业务面板再继续显示。
@@ -133,6 +133,8 @@ export function createTutorialView(
       coach = { id: firstTip.id, text: tipText(firstTip, city), ...(firstTip.station === null ? {} : { station: firstTip.station }) };
     } else if (tagged.has('waterTown') && !completed.has('waterTown')) {
       coach = { id: 'waterTown', text: STR.tutorial.topics.waterTown.body };
+    } else if (tagged.has('harbor') && !completed.has('harbor')) {
+      coach = { id: 'harbor', text: STR.tutorial.topics.harbor.body };
     } else if (tagged.has('mountain') && !completed.has('mountain')) {
       coach = { id: 'mountain', text: STR.tutorial.topics.mountain.body };
     } else if (tagged.has('clock') && !completed.has('clock')) {
@@ -141,7 +143,7 @@ export function createTutorialView(
   }
 
   const topics = GUIDE_ORDER.filter((id) => {
-    if (id === 'waterTown') return city === 'waterTown';
+    if (id === 'waterTown' || id === 'harbor') return city === id;
     if (id === 'mountain') return city === 'mountain';
     return !(CONTEXTUAL_TOPICS as readonly string[]).includes(id) || tagged.has(id) || completed.has(id);
   }).map((id) => ({ id, status: completed.has(id) ? 'done' : tagged.has(id) ? 'ready' : 'locked' } as const));

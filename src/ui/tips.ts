@@ -4,7 +4,7 @@
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
 import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { BUSINESS_V1, GROUP_MEAL_LINE, gainTotal, unreadTips } from '../core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, gainTotal, unreadTips } from '../core/index.ts';
 import type { SimState, TipId, TipRecord } from '../core/index.ts';
 import { businessLineName, businessTierName } from './business.ts';
 import { gainTotalLine } from './tickets.ts';
@@ -36,7 +36,7 @@ export function tipText(tip: TipRecord, city?: CityId): string {
     case 'gateBusy':
       return fmt(STR.tips.gateBusy, { station: stationNumeral((tip.station ?? 0) + 1) });
     case 'openOffice':
-      return city === 'waterTown' ? STR.city.marketTip : city === 'mountain' ? STR.city.valleyTip : STR.tips.openOffice;
+      return city === 'harbor' ? STR.city.harborTip : city === 'waterTown' ? STR.city.marketTip : city === 'mountain' ? STR.city.valleyTip : STR.tips.openOffice;
     case 'businessOpened':
       return other === null ? fmt(STR.tips.businessOpened, { count: tip.business?.count ?? BUSINESS_V1.trialCount })
         : fmt(STR.business.otherOpened, { line: other });
@@ -58,9 +58,36 @@ export function tipText(tip: TipRecord, city?: CityId): string {
   }
 }
 
+/** 读旧档时只显示仍然有效的业务提醒。保留存档里的记录和已读状态。 */
+export function visibleTips(state: SimState): TipRecord[] {
+  return unreadTips(state).filter(tip => {
+    const info = tip.business;
+    if (!info) return true;
+    const line = state.campaign?.business.lines[info.line];
+    if (!line) return true;
+    const day = Math.floor(tip.step / DAY_STEPS);
+    const today = day === Math.floor(state.step / DAY_STEPS);
+    switch (tip.id) {
+      case 'businessOpened':
+        return line.phase === 'trial' && !line.trialResult && (info.line !== GROUP_MEAL_LINE || today);
+      case 'businessTrialPassed':
+        if (info.trialSign === 'signed') return today;
+        return line.phase !== 'active' && line.phase !== 'paused';
+      case 'businessTrialFailed':
+        // 夜宵可能跨日才结算。预约重试后，不再提醒玩家重试上一批。
+        return line.phase === 'trial' && line.trialDay === null && line.trialResult !== null
+          && day >= line.trialResult.day;
+      case 'businessTierUnlocked':
+        return info.tier === undefined || (info.tier > line.tier && info.tier === line.maxTier);
+      default:
+        return true;
+    }
+  });
+}
+
 /** 现在贴出来的那一张便签：还没读的里面出现得最早的。没有时为 null。 */
 export function currentTip(state: SimState): TipView | null {
-  const unread = unreadTips(state);
+  const unread = visibleTips(state);
   const first = unread[0];
   return first === undefined ? null : {
     id: first.id,

@@ -47,6 +47,7 @@ export function tipTarget(id: string): TipTarget | null {
       return { kind: 'part', part: 'tag-business' };
     case 'clock':
       return { kind: 'part', part: 'pause' };
+    case 'harbor':
     case 'waterTown':
       return { kind: 'part', part: 'schedule' };
     case 'buildPad':

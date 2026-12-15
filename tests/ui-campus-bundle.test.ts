@@ -106,6 +106,21 @@ describe('起降点连无人机一起买', () => {
     expect(LANDING_PADS_V1.bayLimit).toBe(4);
   });
 
+  it.each([0,1,2,3,4])('选 %i 架按实际机位计价，余额刚好用完', count => {
+    const state = campusReady();
+    campaignOf(state).money = 100000;
+    must(state, { type: 'openDistrict', district: 2 });
+    const roof = candidateRoofs(state, 'buildLandingPad', 2)[0]!;
+    const price = padBundlePrice(roof.price, count);
+    expect(padBundleAffordable(roof.price, price - 1, count)).toBe(false);
+    campaignOf(state).money = price;
+    const result = buildPadWithFleet(run(state), roof.roof, count);
+    expect(result.done).toBe(true);
+    expect(campaignOf(state).money).toBe(0);
+    expect(state.stations[result.station!]!.bays).toBe(Math.max(2, count));
+    expect(fleetOf(state, result.station!)).toBe(count);
+  });
+
   it('合计价是起降点的价加配满的价，配满的价与核心一致', () => {
     const state = campusReady();
     const fleet = [1, 2, 3, 4].reduce((sum, n) => sum + dronePrice(n), 0) + bayPrice(3) + bayPrice(4);

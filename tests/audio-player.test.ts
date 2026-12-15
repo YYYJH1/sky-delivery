@@ -1190,3 +1190,22 @@ describe('试听', () => {
     expect(fake.contexts).toHaveLength(0);
   });
 });
+
+it('高峰附加层只开一路，退场时可以折返，读档后按新场次淡出', async () => {
+  const { fake, player, ctx } = await started();
+  player.observe(stateAt(600));
+  fake.advance(MUSIC_START_DELAY_MS);
+  expect(ctx.layers()).toHaveLength(3);
+  const rush = ctx.layers().at(-1)!;
+  player.observe(stateAt(601));
+  player.observe(stateAt(1500));
+  player.observe(stateAt(2150));
+  fake.advance(1700);
+  expect(ctx.layers()).toHaveLength(3);
+  expect(rush.stopped).toBe(false);
+  player.reset();
+  player.observe(stateAt(50));
+  fake.advance(1700);
+  expect(rush.stopped).toBe(true);
+  player.dispose();
+});

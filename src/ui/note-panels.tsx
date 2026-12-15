@@ -22,20 +22,24 @@ function CampusSetup({ d }: { d: UiData }) {
   if (fleet === null) return null;
   const { action } = fleet;
   const text = STR.hud.campus;
+  const bundle = action?.kind === 'roof' && action.bundle;
+  const choosing = bundle && buildMode.value && buildKind.value === action.build && buildDistrict.value === d.note.district;
+  const padText = bundle ? STR.hud.districtNote.bayPadCost : text.padStart;
+  const padButton = bundle ? STR.hud.districtNote.bayPadChoose : STR.hud.districtNote.padRoofs;
   const next = action?.kind === 'station' ? action.next : null;
   const gap = action?.kind === 'roof' ? action.shortfall : next?.shortfall ?? 0;
   return (
     <div class="note-extra note-local-setup">
       <span data-part="note-campus-fleet">{fleet.text}</span>
-      {action?.kind !== 'roof' ? null : (
-        <span data-part="note-campus-budget">{fmt(action.build === 'buildLandingPad' ? text.padStart : text.stationStart, { price: action.total })}</span>
+      {action?.kind !== 'roof' || choosing ? null : (
+        <span data-part="note-campus-budget">{fmt(action.build === 'buildLandingPad' ? padText : text.stationStart, { price: action.total })}</span>
       )}
-      {gap === 0 ? null : <span data-part="note-campus-gap">{fmt(text.gap, { amount: gap })}</span>}
+      {gap === 0 || choosing ? null : <span data-part="note-campus-gap">{fmt(text.gap, { amount: gap })}</span>}
       {action?.kind === 'roof' ? (
         <button type="button" class="note-pad-roofs" data-part={action.build === 'buildLandingPad' ? 'note-campus-pad-roofs' : 'note-campus-roofs'}
           aria-pressed={buildMode.value && buildKind.value === action.build && buildDistrict.value === d.note.district}
           onClick={() => actions.clickBuild(action.build, d.note.district)}>
-          {action.build === 'buildLandingPad' ? STR.hud.districtNote.padRoofs : text.chooseStation}
+          {choosing ? STR.hud.cancelBuild : action.build === 'buildLandingPad' ? padButton : text.chooseStation}
         </button>
       ) : action?.kind === 'station' ? (
         <>
@@ -46,7 +50,7 @@ function CampusSetup({ d }: { d: UiData }) {
             </button>
           )}
           <button type="button" class="note-pad-roofs" data-part="note-campus-station" onClick={actions.clickCampusStation}>
-            {STR.hud.districtNote.campusStation}
+            {cityTravel.value.current === 'harbor' ? STR.hud.districtNote.islandStation : STR.hud.districtNote.campusStation}
           </button>
         </>
       ) : <span>{text.noSite}</span>}
@@ -283,7 +287,7 @@ function TipSticky({ id, text, coach = false }: { id: string; text: string; coac
     transform: `scale(${view.scale}) rotate(${tipTilt(id)}deg)`,
     visibility: place === null ? 'hidden' : 'visible',
   };
-  const acknowledge = id === 'autoDispatchOn' || id === 'waterTown';
+  const acknowledge = id === 'autoDispatchOn' || id === 'waterTown' || id === 'harbor';
   return (
     <div class={coach ? 'tip sheet tutorial-coach' : 'tip sheet'} data-part="tip" data-tip={id}
       data-tutorial={coach ? id : undefined} ref={paper.ref} style={style} onClick={coach ? undefined : actions.clickTip}>
@@ -348,6 +352,13 @@ export function EndingNote({ d }: { d: UiData }) {
             actions.switchCity('mountain');
           }}>
             {STR.city.travelMountain}
+          </button>
+        ) : currentCity === 'mountain' ? (
+          <button type="button" class="business-action" data-part="ending-switch-city" onClick={(event) => {
+            event.stopPropagation();
+            actions.switchCity('harbor');
+          }}>
+            {STR.city.travelHarbor}
           </button>
         ) : null}{' '}
         <button type="button" class="business-action" data-part="ending-credits" ref={creditsButton} onClick={(event) => {
@@ -448,6 +459,11 @@ export function OpenTags({ d }: { d: UiData }) {
           <Fragment key={tag.district}>
             {tag.bundle === undefined ? <OpenTag tag={tag} style={style} /> : <CampusOpenTag tag={tag} style={style} />}
             <OfficePreparation tag={tag} style={officeStyle} />
+            {tag.islandBudget === undefined ? null : (
+              <Sheet kind="strip" seed={62} class="block paper office-preparation south-market-preview" part="island-preview" style={officeStyle}>
+                {fmt(STR.hud.districtNote.islandBudget, { price: tag.islandBudget })}
+              </Sheet>
+            )}
             {tag.southMarketBudget === undefined ? null : (
               <Sheet kind="strip" seed={55} class="block paper office-preparation south-market-preview" part="south-market-preview" style={officeStyle}>
                 <div>{STR.southMarket.preview}</div>

@@ -16,7 +16,7 @@ import { AMBIENT_IDS, MUSIC_IDS, SOUND_IDS, SOUND_INFO, renderAmbient, renderMus
 import type { AmbientId, MusicId, SoundId } from './catalog.ts';
 import { makeRandom } from './dsp.ts';
 import { createLimiter } from './limiter.ts';
-import { MUSIC_RATE } from './music.ts';
+import { MUSIC_RATE, renderRush } from './music.ts';
 import { groupGain, loadSettings, masterGain, mergeSettings, saveSettings } from './settings.ts';
 import type { AudioSettings, StorageLike } from './settings.ts';
 import { soundsBetween, takeSnapshot } from './triggers.ts';
@@ -144,7 +144,7 @@ interface Layer {
 }
 
 /** 循环播放的声音：环境声和背景音乐，各有白天和夜间两条。 */
-type LoopId = AmbientId | MusicId;
+type LoopId = AmbientId | MusicId | 'rush';
 type LoopGroup = 'ambient' | 'music';
 
 /** 每一类循环的白天和夜间两条，以及交替时淡入淡出的秒数。 */
@@ -169,6 +169,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
   let unavailable = false;
   let disposed = false;
   let night = false;
+  let busy = false;
   let clockKnown = false;
   const current: Record<LoopGroup, LoopId | null> = { ambient: null, music: null };
   let musicArmed = false;
@@ -228,9 +229,10 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
     const context = ctx as AudioContextLike;
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.connect((isMusicId(id) ? musicBus : ambientBus) as GainNodeLike);
+    gain.connect((id === 'rush' || isMusicId(id) ? musicBus : ambientBus) as GainNodeLike);
     const source = context.createBufferSource();
-    source.buffer = isMusicId(id) ? bufferFor(id, MUSIC_RATE, () => renderMusic(id)) : bufferFor(id, AMBIENT_RATE, () => renderAmbient(id));
+    source.buffer = id === 'rush' ? bufferFor(id, MUSIC_RATE, renderRush)
+      : isMusicId(id) ? bufferFor(id, MUSIC_RATE, () => renderMusic(id)) : bufferFor(id, AMBIENT_RATE, () => renderAmbient(id));
     source.loop = true;
     source.connect(gain);
     source.start();
@@ -298,6 +300,16 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
     if (!running() || !clockKnown) return;
     crossfade('ambient');
     syncMusic();
+    const rush = layers.get('rush');
+    if (busy && musicArmed && (!rush || rush.fadingOut)) {
+      const layer = rush ?? startLayer('rush');
+      layer.fadingOut = false;
+      fade(layer, 1, 1.2);
+    } else if (!busy && rush && !rush.fadingOut) {
+      rush.fadingOut = true;
+      fade(rush, 0, 1.2);
+      stopWhenFaded('rush', rush, 1.2);
+    }
     if (!preparing) {
       preparing = true;
       prepareTimer = env.setTimeout(prepareNext, PREPARE_DELAY_MS);
@@ -407,6 +419,7 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
       const candidates = soundsBetween(previous, snapshot);
       previous = snapshot;
       night = snapshot.night;
+      busy = snapshot.peak >= 0;
       clockKnown = true;
       syncLoops();
       for (const id of limiter.admit(candidates, env.now())) play(id);
@@ -414,6 +427,8 @@ export function createAudioPlayer(env: PlayerEnv): AudioPlayer {
 
     reset(): void {
       previous = null;
+      busy = false;
+      syncLoops();
     },
 
     preview(id: SoundId): void {

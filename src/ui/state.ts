@@ -141,6 +141,7 @@ export const buildKind = signal<BuildKind>('buildStation');
 export const buildDistrict = signal<number | null>(null);
 /** 选起降点的屋顶时，选中之后连无人机一起买：大学城「开通并配齐」之后进入的选址。 */
 export const padBundle = signal(false);
+export const padFleetSize = signal(4);
 export const officeRoofPreview = signal(false);
 export const roofForecast = signal<'running' | readonly RoofForecastResult[] | null>(null);
 export const upgradesOpen = signal(false);
@@ -195,6 +196,7 @@ export const cityTravel = signal<{
   readonly waterTownReached: boolean;
   /** 山城可以进了：水乡有过结局，或者山城已有存档。 */
   readonly mountainReached: boolean;
+  readonly harborReached?: boolean;
   readonly progress?: Readonly<Partial<Record<CityId, CityProgress>>>;
 }>({ current: 'original', waterTownReached: false, mountainReached: false });
 export const toast = signal<ToastInfo | null>(null);
@@ -266,6 +268,7 @@ export const tooltip = signal<TooltipInfo | null>(null);
 /** 部件的点击要做的事，由 game.ts 在启动时填上。 */
 export interface Actions {
   clickBuild(kind?: BuildKind, district?: number | null): void;
+  choosePadFleet(count: number): void;
   cancelBuild(): void;
   clickRoofForecast(): void;
   clickAddBay(): void;
@@ -295,7 +298,7 @@ export interface Actions {
   clickService(): void;
   toggleForecastOptions(): void;
   clickDispatcher(): void;
-  openDispatchSettings(tab: 'manual' | 'plan'): void;
+  openDispatchSettings(tab: 'manual' | 'plan', peak?: PeakKey): void;
   runDispatcher(command: DispatchUiCommand): void;
   clickOperatingWeek(): void;
   openWeekMealBusiness(): void;
@@ -430,6 +433,7 @@ const none = (): void => undefined;
 
 export const actions: Actions = {
   clickBuild: none,
+  choosePadFleet: none,
   cancelBuild: none,
   clickRoofForecast: none,
   clickAddBay: none,

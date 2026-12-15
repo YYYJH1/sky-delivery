@@ -1043,7 +1043,7 @@ export class MapRenderer {
         occupied.push(board.boundsOf(roof));
         const base = P.stationRoofs.next();
         const decoration = section.annex ? undefined : state.campaign?.stations[st.id]?.decoration;
-        const tex = this.dyn.station({ w: Math.round(roof.w), h: Math.round(roof.h), color, number: String(st.id + 1), annex: section.annex, decoration });
+        const tex = this.dyn.station({ w: Math.round(roof.w), h: Math.round(roof.h), color, number: String(st.id + 1), annex: section.annex, decoration, bays: section.bays });
         base.texture = tex;
         base.anchor.set(tex.defaultAnchor?.x ?? 0, tex.defaultAnchor?.y ?? 0);
         const p = board.toBoard(roof.x, roof.y);

@@ -4,7 +4,7 @@
 import { GOALS_V1 } from '../content/goals_v1.ts';
 import { STR, districtName, fmt } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { liveRows } from '../core/index.ts';
+import { dayOf, liveRows, peakWindow } from '../core/index.ts';
 import type { DistrictGoal, LiveRow, SimState } from '../core/index.ts';
 
 export interface LiveRowView {
@@ -14,6 +14,7 @@ export interface LiveRowView {
   readonly counts: string;
   /** 这一场的目标，没有设线时为 null。 */
   readonly goal: string | null;
+  readonly hint?: string;
   /** 在设了线的片区里离目标线最远，并且已经低于目标线。 */
   readonly farthest: boolean;
 }
@@ -52,11 +53,28 @@ export function farthestRow(rows: readonly LiveRow[]): number | null {
   return best === null ? null : best.district;
 }
 
+// 开场目标固定。接单结束后只统计尚未超时的订单。
+export function recoveryHint(row: LiveRow, previous: number | null, closed: boolean): string | undefined {
+  const line = row.goal?.line;
+  const n = row.onTime + row.late + row.cancelled;
+  if (!line || n < GOALS_V1.minLiveOrders || 100 * row.onTime >= line * n) return;
+  const words = STR.metrics.live;
+  const pending = row.pending ?? 0;
+  if (closed && !pending) return words.finished;
+  const need = line === 100 ? Infinity : Math.ceil((line * n - 100 * row.onTime) / (100 - line));
+  if (!Number.isFinite(need) || (closed && need > pending)) return words.missed;
+  if (!closed && previous !== null && need > Math.max(pending, previous - n)) return words.unlikely;
+  return fmt(words.streak, { count: need });
+}
+
 /** 现在要不要显示、显示什么。不在高峰里为 null。 */
 export function liveView(state: SimState): LiveView | null {
   const view = liveRows(state);
   if (view === null || view.rows.length === 0) return null;
   const far = farthestRow(view.rows);
+  const day = dayOf(state.step);
+  const last = state.campaign?.peaks.slice(-2).find(p => p.day === day - 1 && p.peak === view.peak);
+  const closed = state.step >= peakWindow(day, view.peak).end;
   return {
     rows: view.rows.map((r) => {
       const name = districtName(r.district as DistrictIndex, state.config.city);
@@ -66,6 +84,7 @@ export function liveView(state: SimState): LiveView | null {
         counts: fmt(STR.metrics.live.row, { district: name, onTime: r.onTime, late: r.late, cancelled: r.cancelled }),
         goal: goalText(r.goal),
         farthest: far === r.district,
+        hint: far === r.district ? recoveryHint(r, last?.districts.find(d => d.district === far)?.n ?? null, closed) : undefined,
       };
     }),
   };

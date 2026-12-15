@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { WATER_TOWN_MAP } from '../content/cities_v1.ts';
+import { CITY_IDS, WATER_TOWN_MAP } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { EAST_STATION_MAP } from '../content/map_v1.ts';
 import { MOUNTAIN_MAP } from '../content/mountain_v1.ts';
+import { HARBOR_MAP } from '../content/harbor_v1.ts';
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
 import { CoastCard } from './coast-practice.tsx';
@@ -10,14 +11,14 @@ import { LUNCH_STOPS } from './lunch-practice.ts';
 import { mealShopIds, orderSetScoreText, resolveChallengeCode, stageEntries } from './challenge-mode.ts';
 import type { StageEntry } from './challenge-mode.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
-import { isMountainOpen } from './cities.ts';
+import { isHarborOpen, isMountainOpen } from './cities.ts';
 import { bestScoreText } from './shift-records.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, challengeAvailable, challengeRecords, cityTravel, firstShiftOpen, lunchOpen, orderSetRecords, uiData } from './state.ts';
 
 const COPY = STR.mapPicker;
-const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP, mountain: MOUNTAIN_MAP };
-const CITY_IDS = ['original', 'waterTown', 'mountain'] as const;
+const MAPS = { original: EAST_STATION_MAP, waterTown: WATER_TOWN_MAP, mountain: MOUNTAIN_MAP, harbor: HARBOR_MAP };
+
 const PREVIEW_ASPECT = 2.2;
 const STAGE_MAP_MARGIN = 130;
 type MapArea = Pick<MapDistrictV1, 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -53,7 +54,7 @@ function MapPreview({ city, focus = [], stationRoofs = [], deliveryHotspots = []
   const position = (x: number, y: number) => ({ left: percent(x - frame.x0, width), top: percent(y - frame.y0, height) });
   const rectangle = ({ x0, x1, y0, y1 }: MapArea) => ({ ...position(x0, y0), width: percent(x1 - x0, width), height: percent(y1 - y0, height) });
   return (
-    <div class={`map-album-preview${city === 'waterTown' ? ' compact-river' : ''}${focus.length === 0 ? '' : ' map-stage-preview'}`}
+    <div class={`map-album-preview${city === 'waterTown' ? ' compact-river' : city === 'harbor' ? ' harbor-chart' : ''}${focus.length === 0 ? '' : ' map-stage-preview'}`}
       aria-hidden="true" data-part={part}>
       {map.districts.map((district, index) => (
         <span key={district.id} class={`map-preview-block ${district.id}${focus.includes(index) ? ' preview-focus' : ''}`} style={rectangle(district)} />
@@ -98,7 +99,7 @@ export function mountainOpenNow(): boolean {
 }
 
 export function CityCards() {
-  const { current, waterTownReached, mountainReached, progress } = cityTravel.value;
+  const { current, waterTownReached, mountainReached, harborReached, progress } = cityTravel.value;
   const data = uiData.value;
   const ended = data?.ending != null;
   const mountainIsOpen = mountainOpenNow();
@@ -108,7 +109,7 @@ export function CityCards() {
         const active = city === current;
         // 原城的结局开放水乡，水乡的结局开放山城，进过山城就说明两座城都开放过
         const unlocked = city === 'original' || active
-          || (city === 'waterTown' ? waterTownReached || mountainReached || ended && current === 'original' : mountainIsOpen);
+          || (city === 'waterTown' ? waterTownReached || mountainReached || ended && current === 'original' : city === 'harbor' ? isHarborOpen(current, harborReached, ended) : mountainIsOpen);
         const day = active ? data?.day : progress?.[city]?.day;
         const clock = active ? data?.clock : progress?.[city]?.clock;
         const name = progress?.[city]?.name;
@@ -126,7 +127,7 @@ export function CityCards() {
               <p class="map-album-brief">{COPY.cities[city]}</p>
               {day !== undefined ? <p class="map-album-day" data-part={`map-city-day-${city}`}>{name ? `${name} · ` : ''}{fmt(COPY.day, { day })} {clock}</p> : null}
               {active ? null : !unlocked ? (
-                <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{city === 'mountain' ? COPY.unlockMountain : COPY.unlock}</div>
+                <div class="map-album-unlock" data-part={`map-city-locked-${city}`}>{city === 'mountain' ? COPY.unlockMountain : city === 'harbor' ? COPY.unlockHarbor : COPY.unlock}</div>
               ) : reading ? null : newer ? (
                 <button type="button" class="business-action map-album-action" data-part="map-manage-city" onClick={() => actions.manageCity(city)}>
                   {name} · {STR.savePanel.newGame.manage}

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GOALS_V1 } from '../src/content/goals_v1.ts';
 import { DAY_STEPS, districtNote } from '../src/core/index.ts';
 import type { DistrictGoal, LiveRow, PeakRecord } from '../src/core/index.ts';
-import { farthestRow, goalText, liveView } from '../src/ui/live.ts';
+import { farthestRow, goalText, liveView, recoveryHint } from '../src/ui/live.ts';
 import { noteExtra, noteView } from '../src/ui/note.ts';
 import { endingLines, endingText } from '../src/ui/tips.ts';
 import { DEFAULT_VIEW, computeUiData } from '../src/ui/view-model.ts';
@@ -11,6 +11,18 @@ import { batchOrders, campaignOf, outcomeOrder, quietState } from './campaign-he
 
 const goal = (patch: Partial<DistrictGoal> = {}): DistrictGoal => ({ district: 0, kind: 'line', line: 72, basis: 'next', ...patch });
 const row = (patch: Partial<LiveRow> = {}): LiveRow => ({ district: 0, onTime: 5, late: 3, cancelled: 0, goal: goal(), ...patch });
+
+it('区分开场目标、昨日同场估计和停止接单后的在途数量', () => {
+  const east = row({ goal: goal({ line: 98 }), onTime: 32, late: 10 });
+  expect(recoveryHint(east, null, false)).toContain('458 单');
+  expect(recoveryHint(east, 119, false)).toContain('预计');
+  expect(recoveryHint(row({ goal: goal({ line: 100 }) }), null, false)).toContain('无法');
+  expect(recoveryHint(row({ pending: 3 }), null, true)).toContain('3 单');
+  expect(recoveryHint(row({ pending: 2 }), null, true)).toContain('无法');
+  expect(recoveryHint(row(), null, true)).toContain('小结');
+  expect(recoveryHint(row({ late: 0 }), null, false)).toBeUndefined();
+  expect(recoveryHint(row({ goal: null }), null, false)).toBeUndefined();
+});
 
 describe('这一场的目标写成文字', () => {
   it('有目标线：本场目标 准时率 72%', () => {
@@ -78,7 +90,7 @@ describe('高峰进行中的几行', () => {
     outcomeOrder(state, { district: 0, tOrder: 710, delivered: 1100 });
     outcomeOrder(state, { district: 0, tOrder: 720, cancelled: 1000 });
     const view = liveView(state);
-    expect(view?.rows).toEqual([{ district: 0, name: '老街', counts: '老街　准时 1　超时 1　取消 1', goal: '本场目标 准时率 72%', farthest: true }]); // 3 张里准时 1 张，低于线
+    expect(view?.rows).toEqual([{ district: 0, name: '老街', counts: '老街　准时 1　超时 1　取消 1', goal: '本场目标 准时率 72%', hint: '还需连续准时送达 5 单', farthest: true }]); // 3 张里准时 1 张，低于线
   });
 
   it('离目标线最远的一行带 farthest', () => {

@@ -36,7 +36,8 @@ import {
 import { orderReasonText, plazaGroundReasonCounts } from './challenge-plaza-ground.ts';
 import { valleyNightNodeMarks } from './challenge-valley-night.ts';
 import { twinFerriesBuild, twinFerriesCard, twinFerriesRefusal, twinFerriesTagStation } from './challenge-twin-ferries.ts';
-import { mapCareer, careerFromSearch, careerUrl, cityFromSearch, cityUrl, isMountainOpen } from './cities.ts';
+import { CITY_IDS } from '../content/cities_v1.ts';
+import { isHarborOpen, mapCareer, careerFromSearch, careerUrl, cityFromSearch, cityUrl, isMountainOpen } from './cities.ts';
 import { airspaceOnMap, dailyAirspace } from './daily-airspace.ts';
 import { DEBUG_NAMESPACE, applyDebug, forceHolding, padDrones, parseGameParams } from './debug-params.ts';
 import { quitDesktop } from './desktop.ts';
@@ -121,6 +122,7 @@ import {
   operatingWeekOpen,
   orderSetRecords,
   padBundle,
+  padFleetSize,
   pickingDistrict,
   procurementOpen,
   roofForecast,
@@ -432,8 +434,9 @@ export async function startGame(els: GameElements, search: string): Promise<void
   const booted = career?.booted;
   const waterTownReached = career?.waterTownReached ?? false;
   const mountainReached = career?.mountainReached ?? false;
+  const harborReached = career?.harborReached ?? false;
   const originalCompleted = career?.originalCompleted ?? false;
-  cityTravel.value = { current: city, waterTownReached, mountainReached };
+  cityTravel.value = { current: city, waterTownReached, mountainReached, harborReached };
   if (booted?.savedStep != null) await rememberCareer(store, city, activeCareer, namespace).catch(() => undefined);
   if (challengeId !== null) {
     const url = challengeUrl(window.location.href, lunch ? LUNCH_PRACTICE : stage?.id ?? null, challenge === null ? city : requested, activeCareer, lunch ? 0 : orderNumber);
@@ -759,7 +762,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
       case 'buyCargoDrone': finishTutorial('cargoDrone'); break;
       case 'openDistrict':
         finishTutorial('openOffice');
-        if (city === 'waterTown' && command.district === 1) finishTutorial('waterTown');
+        if ((city === 'waterTown' || city === 'harbor') && command.district === 1) finishTutorial(city);
         break;
       case 'hireProcurement':
       case 'setProcurementTarget': finishTutorial('procurement'); break;
@@ -848,6 +851,11 @@ export async function startGame(els: GameElements, search: string): Promise<void
     updateTransferSpotTags();
   }
   actions.cancelBuild = cancelBuild;
+  actions.choosePadFleet = (count) => {
+    if (city !== 'harbor' || !padBundle.peek() || !Number.isInteger(count) || count < 0 || count > 4) return;
+    padFleetSize.value = count;
+    updateRoofLabels();
+  };
 
   actions.clickBuild = (kind = 'buildStation', district = null) => {
     if (buildMode.peek() && buildKind.peek() === kind && buildDistrict.peek() === district) {
@@ -856,12 +864,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
     const d = uiData.peek();
     if (d === null) return;
+    let withFleet = false;
     if (district !== null) {
       const office = kind === 'buildStation' && district === 1 && d.officeSetup?.kind === 'roof';
       const market = kind === 'buildStation' && district === DISTRICT_SOUTH_MARKET && d.southMarketSetup !== null;
       const east = kind === 'buildStation' && district === DISTRICT_EAST_STATION && d.eastStationSetup !== null;
       const site = d.note.campusFleet?.action;
-      const campus = district === DISTRICT_CAMPUS && site?.kind === 'roof' && site.build === kind;
+      const campus = d.note.district === district && site?.kind === 'roof' && site.build === kind;
+      withFleet = campus && site.bundle === true;
       if (d.note.district !== district || (!office && !market && !east && !campus)) return;
     }
     if (kind === 'buildGroundStation') {
@@ -893,7 +903,8 @@ export async function startGame(els: GameElements, search: string): Promise<void
     officeRoofPreview.value = false;
     buildKind.value = kind;
     buildDistrict.value = district;
-    padBundle.value = false;
+    padFleetSize.value = 4;
+    padBundle.value = withFleet;
     buildMode.value = true;
     serviceOpen.value = false;
     upgradesOpen.value = false;
@@ -902,7 +913,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     dispatcherOpen.value = false;
     operatingWeekOpen.value = false;
     activityDistrict.value = null;
-    if (kind === 'buildLandingPad') focusTutorial('buildPad');
+    if (kind === 'buildLandingPad' && !withFleet) focusTutorial('buildPad');
     if (kind === 'buildGroundStation') {
       selectedGround.value = null;
       focusTutorial('valleyGround');
@@ -1017,14 +1028,15 @@ export async function startGame(els: GameElements, search: string): Promise<void
     }
   };
 
-  actions.openDispatchSettings = (tab) => {
+  actions.openDispatchSettings = (tab, peak) => {
     const data = uiData.peek();
     if (challenge !== null || data?.board == null || (tab === 'plan' && data.dispatcher === null)) return;
     if (menuOpen.peek()) actions.closeMenu();
     if (tab === 'plan') {
       if (!dispatcherOpen.peek()) actions.clickDispatcher();
     } else {
-      if (!dispatcherOpen.peek()) boardTab.value = null;
+      if (peak && data.board.tabs) boardTab.value = peak;
+      else if (!dispatcherOpen.peek()) boardTab.value = null;
       dispatcherOpen.value = false;
       boardOpen.value = true;
       pickingDistrict.value = false;
@@ -1329,7 +1341,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const request = ++menuSaveRequest;
     mapPickerOpen.value = true;
     finishTutorial('maps');
-    const others = (['original', 'waterTown', 'mountain'] as const).filter((target) => target !== city);
+    const others = CITY_IDS.filter((target) => target !== city);
     const catalog = (target: typeof city) => readCareerCatalog(store, target, namespace).catch(() => null);
     void Promise.all([catalog(city), ...others.map(catalog)]).then(([here, ...there]) => {
       if (request !== menuSaveRequest || !mapPickerOpen.peek()) return;
@@ -1342,7 +1354,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
         if (archive?.newer) progress[other] = { newer: true, name: label(archive.slot, archive.name) };
         else if (archive?.step != null) progress[other] = { day: dayNumber(archive.step), clock: clockText(archive.step), name: label(archive.slot, archive.name) };
       });
-      cityTravel.value = { current: city, waterTownReached, mountainReached, progress };
+      cityTravel.value = { current: city, waterTownReached, mountainReached, harborReached, progress };
     });
   };
   actions.closeMapPicker = () => {
@@ -1374,12 +1386,14 @@ export async function startGame(els: GameElements, search: string): Promise<void
     return false;
   }
   const canVisitWaterTown = () => city === 'waterTown' || city === 'mountain' || waterTownReached || (city === 'original' && game.campaign?.ending != null);
+  const canVisitHarbor = () => isHarborOpen(city, harborReached, game.campaign?.ending != null);
   const canVisitMountain = () => city === 'mountain' || isMountainOpen(city, mountainReached, game.campaign?.ending != null);
   const saveFlow = createSavePanelFlow({
     city, career: activeCareer, game, store, namespace,
     now: Date.now,
     waterTownUnlocked: canVisitWaterTown,
     mountainUnlocked: canVisitMountain,
+    harborUnlocked: canVisitHarbor,
     freshState: (target) => newCampaign(randomSeed(Math.random), target),
     // 存档是更新的版本写的时，这一局本来就不存档，不是保存失败：写「尚未保存」，不写「保存失败，可以重试」
     currentAuto: () => ({ auto: lastAutoSave, status: lastSaveOk === false && !newerSave ? 'failed' : lastAutoSave === null ? 'none' : 'saved' }),
@@ -1578,6 +1592,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     if (challenge !== null || changingCityOrSave || (target === city && (slot === undefined || slot === activeCareer))) return;
     if (target === 'waterTown' && !canVisitWaterTown()) return;
     if (target === 'mountain' && !canVisitMountain()) return;
+    if (target === 'harbor' && !canVisitHarbor()) return;
     changingCityOrSave = true;
     void (async () => {
       if (!await prepareSaveChange(true)) {
@@ -1866,7 +1881,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
   actions.clickOpenDistrict = (district, bundle = false) => {
     const result = execute({ type: 'openDistrict', district });
     if (result.ok) {
-      if (city === 'original') noteDistrict.value = district;
+      if (city === 'original' || city === 'harbor') noteDistrict.value = district;
       refreshUi();
       showToast(fmt(STR.system.districtOpened, { district: districtName(district as DistrictIndex, city) }));
       if (bundle) enterPadBundle(district);
@@ -1877,29 +1892,32 @@ export async function startGame(els: GameElements, search: string): Promise<void
   function enterPadBundle(district: number): void {
     actions.clickBuild('buildLandingPad', district);
     if (!buildMode.peek() || buildKind.peek() !== 'buildLandingPad' || buildDistrict.peek() !== district) return;
+    padFleetSize.value = 4;
     padBundle.value = true;
     updateRoofLabels();
   }
 
-  /** 这块候选屋顶现在能不能选：「开通并配齐」的选址里，余额要够起降点加配满无人机。 */
+  /** 这块候选屋顶现在能不能选：「开通并配齐」的选址里，余额要够起降点加上所选架数。 */
   function roofSelectable(roof: { readonly price: number; readonly ok: boolean }): boolean {
     if (!padBundle.peek() || buildKind.peek() !== 'buildLandingPad') return roof.ok;
-    return roof.ok && padBundleAffordable(roof.price, game.campaign?.money ?? 0);
+    return roof.ok && padBundleAffordable(roof.price, game.campaign?.money ?? 0, padFleetSize.peek());
   }
 
-  /** 在选中的屋顶上建起降点并配满无人机。余额不够配齐时不买，提示还差多少。 */
+  /** 在选中的屋顶上建起降点并按选定架数配机。余额不够时不买，提示还差多少。 */
   function buyPadBundle(roof: number): void {
     const price = quoteCommand(game, { type: 'buildLandingPad', roof }).price;
     const money = game.campaign?.money ?? 0;
-    if (!padBundleAffordable(price, money)) {
-      showToast(failureText('notEnoughMoney', { shortfall: Math.max(1, Math.ceil(padBundlePrice(price) - money)) }));
+    const count = padFleetSize.peek();
+    if (!padBundleAffordable(price, money, count)) {
+      showToast(failureText('notEnoughMoney', { shortfall: Math.max(1, padBundlePrice(price, count) - wholeMoney(money)) }));
       return;
     }
-    const bought = buildPadWithFleet(execute, roof);
+    const bought = buildPadWithFleet(execute, roof, count);
     // 起降点没建成时，execute 已经提示了原因。建成了但没配满，也留在选址之外，让玩家看到已经买下的
     if (bought.station === null) return;
     cancelBuild();
     selected.value = bought.station;
+    refreshUi();
   }
 
   actions.focusMapDistrict = (district) => {
@@ -2217,7 +2235,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
 
   /** 候选屋顶的标注避开调度台和选址说明。 */
   function boardObstacles(): Rect[] {
-    return [...hud.querySelectorAll('[data-part="board"], [data-part="pad-forecast"], [data-part="office-preparation"], [data-part="open-tag-1"], [data-part="challenge-prep"]')].flatMap((element) => {
+    return [...hud.querySelectorAll('[data-part="board"], [data-part="district-note"], [data-part="pad-forecast"], [data-part="office-preparation"], [data-part="open-tag-1"], [data-part="challenge-prep"]')].flatMap((element) => {
       const r = element.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [{ x: r.x, y: r.y, w: r.width, h: r.height }] : [];
     });
@@ -2256,7 +2274,7 @@ export async function startGame(els: GameElements, search: string): Promise<void
     const data = uiData.peek();
     const candidates = preview ? officeRoofs(data) : activeBuildCandidates();
     const officeTag = preview ? data?.openTags.find((tag) => tag.office !== undefined) : undefined;
-    const officeBuild = !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
+    const officeBuild = city !== 'harbor' && !preview && buildKind.peek() === 'buildStation' && buildDistrict.peek() === 1;
     const localBuild = !preview && buildKind.peek() === 'buildStation' && (buildDistrict.peek() === DISTRICT_SOUTH_MARKET || buildDistrict.peek() === DISTRICT_EAST_STATION);
     const bundleBuild = !preview && padBundle.peek() && buildKind.peek() === 'buildLandingPad';
     const assessment = roofForecast.peek();
@@ -2275,9 +2293,16 @@ export async function startGame(els: GameElements, search: string): Promise<void
           lines.splice(1, 0, fmt(STR.hud.office.buildTotal, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
         } else if (localBuild) {
           lines.splice(1, 0, fmt(STR.southMarket.roofBudget, { price: c.price + OFFICE_STARTER_FLEET_PRICE }));
+        } else if (bundleBuild && city === 'harbor') {
+          const count = padFleetSize.peek();
+          const price = padBundlePrice(c.price, count);
+          const rest = wholeMoney(game.campaign?.money ?? 0) - price;
+          const words = STR.hud.districtNote;
+          lines.splice(0, 1, count === 0 ? fmt(words.padAlone, { price }) : fmt(words.padTotal, { count, price }),
+            fmt(rest < 0 ? words.padShort : words.padLeft, { amount: Math.abs(rest) }));
         } else if (bundleBuild) {
           lines.splice(1, 0, fmt(STR.hud.campus.buildTotal, { price: padBundlePrice(c.price) }));
-        } else if (!preview && buildDistrict.peek() === DISTRICT_CAMPUS) {
+        } else if (!preview && (buildDistrict.peek() === DISTRICT_CAMPUS || (city === 'harbor' && buildDistrict.peek() === 1))) {
           lines.splice(1, 0, fmt(STR.hud.campus.roofTotal, { price: c.price + dronePrice(1, city) }));
         }
         if (stage?.id === 'water-market') {

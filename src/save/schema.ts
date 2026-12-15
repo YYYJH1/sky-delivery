@@ -8,7 +8,7 @@
 // 结束的订单会被清理，订单在数组里的下标不一定等于它的编号。
 // 凡是由除法或取整算出来的数（百分数、四段时间的份额），这里一律按「数字」检查，不要求是整数：
 // 多挡一种本来不会出现的损坏，不值得冒「合法的存档被拒绝」的风险，那样玩家就存不了档。
-import { ANNIVERSARIES, BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_EAST_STATION, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
+import { ANNIVERSARIES, CITY_IDS, BUSINESS_V1, DAILY_REWARD_KINDS, DAILY_REWARD_V1, DAY_STEPS, DISPATCH_BACKLOG_MAX, DroneState, DISPATCH_PERIODS, DISTRICT_EAST_STATION, FESTIVAL_MARKET, DISTRICT_ACTIVITIES, DISTRICT_ACTIVITY_LOG_LIMIT, FLEET_UPGRADES_V1, HANDBOOK_DECORATION_IDS, MILESTONE_IDS, MILESTONE_REWARDS, OPERATING_WEEK_DAYS, REWARD_LIMITS, ROAD_MODES, WEEKEND_MARKET, southFairRules, STEPS_PER_SECOND, VehicleState, isDistrictActivityDistrict, isGroundDispatchMode, mapForCity, reservesDistrictActivityCrew } from '../core/index.ts';
 import type { Drone, GroundState, TransferState } from '../core/index.ts';
 import { arr, bool, fields, int, isRecord, natural, nullable, num, obj, recordOf, report, str } from './validate.ts';
 import type { Check, Ctx, Shape } from './validate.ts';
@@ -57,7 +57,7 @@ const CONFIG: Check = obj({
   }),
   rules: RULES,
   orderEndStep: nullable(int),
-}, { city: oneOf(['original', 'waterTown', 'mountain']), flightRestriction: FLIGHT_RESTRICTION, dailyRestriction: DAILY_RESTRICTION, rangeFactor: RANGE_FACTOR, cargo: bool, reserveLanding: bool });
+}, { city: oneOf(CITY_IDS), flightRestriction: FLIGHT_RESTRICTION, dailyRestriction: DAILY_RESTRICTION, rangeFactor: RANGE_FACTOR, cargo: bool, reserveLanding: bool });
 
 const WORLD: Check = obj({
   ...fields({ num: 'width height', str: 'digest' }),
@@ -86,7 +86,7 @@ const BUSINESS_LINE_ID = boundedInt(0, 6);
 const BUSINESS_TIER = boundedInt(1, Math.max(...BUSINESS_V1.lines.map((line) => line.tiers.length)));
 const ORIGINAL_MAP = mapForCity('original');
 /** 店编号的上限按店最多的那座城市算：山城有 40 家店，比原城多。 */
-const MAX_SHOPS = Math.max(...(['original', 'waterTown', 'mountain'] as const).map((city) => mapForCity(city).shops.length));
+const MAX_SHOPS = Math.max(...CITY_IDS.map((city) => mapForCity(city).shops.length));
 const SHOP_ID = boundedInt(0, MAX_SHOPS - 1);
 const ROOF_ID = boundedInt(0, ORIGINAL_MAP.roofs.length - 1);
 const BUILDING_ID = boundedInt(0, ORIGINAL_MAP.buildings.length - 1);

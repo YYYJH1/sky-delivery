@@ -114,6 +114,7 @@ export function reachesLine(line: number, orders: number, onTime: number): boole
 
 /** 一个片区在高峰进行中的结果：这一场里已经完成的订单。 */
 export interface LiveRow {
+  pending?: number; // 尚在承诺时间内，仍可能准时送达
   district: number;
   onTime: number; // 承诺时间内送达
   late: number; // 超过承诺时间才送达，或者下单已经超过承诺时间还没送到
@@ -137,7 +138,7 @@ export function liveRows(state: SimState): LiveView | null {
   const day = dayOf(state.step);
   const period = peakWindow(day, peak);
   const earliest = peak === 'noon' ? day * DAY_STEPS + GROUP_MEAL_TICK : period.start;
-  const counts = campaign.districts.map(() => ({ onTime: 0, late: 0, cancelled: 0 }));
+  const counts = campaign.districts.map(() => ({ onTime: 0, late: 0, cancelled: 0, pending: 0 }));
   for (let i = state.orders.length - 1; i >= 0; i--) {
     const o = state.orders[i] as Order;
     if (o.tOrder < earliest) break;
@@ -152,13 +153,15 @@ export function liveRows(state: SimState): LiveView | null {
       c.cancelled += 1;
     } else if (state.step - o.tOrder > orderPromiseSteps(o)) {
       c.late += 1;
+    } else {
+      c.pending += 1;
     }
   }
   const rows: LiveRow[] = [];
   campaign.districts.forEach((info, k) => {
     if (!info.open) return;
-    const c = counts[k] as { onTime: number; late: number; cancelled: number };
-    rows.push({ district: k, onTime: c.onTime, late: c.late, cancelled: c.cancelled, goal: goalOf(campaign, day, peak, k) });
+    const c = counts[k]!;
+    rows.push({ ...(c.pending > 0 ? { pending: c.pending } : {}), district: k, onTime: c.onTime, late: c.late, cancelled: c.cancelled, goal: goalOf(campaign, day, peak, k) });
   });
   return { peak, rows };
 }

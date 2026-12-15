@@ -24,7 +24,7 @@ export function starsText(star: number): string {
 export interface CampusFleetView {
   readonly text: string;
   readonly action:
-    | { readonly kind: 'roof'; readonly build: 'buildLandingPad' | 'buildStation'; readonly total: number; readonly shortfall: number }
+    | { readonly kind: 'roof'; readonly build: 'buildLandingPad' | 'buildStation'; readonly bundle?: true; readonly total: number; readonly shortfall: number }
     | { readonly kind: 'station'; readonly station: number; readonly next: {
       readonly type: 'buyDrone' | 'buyBay'; readonly price: number; readonly shortfall: number;
     } | null }
@@ -120,9 +120,9 @@ export function noteView(state: SimState, district: number, canPlotPad = false, 
   const note = districtNote(state, district);
   const text = noteText(note, state.config.city);
   const name = districtName(district as DistrictIndex, state.config.city);
-  // 开业期的提示：原城只写大学城，山城每个后开通的片区都写
+  // 开业期的提示：原城只写大学城，山城和滨海每个后开通的片区都写
   const city = state.config.city;
-  const phase = (district === 2 && isOriginalCity(city)) || (city === 'mountain' && district >= 1) ? openingPhase(state, district) : null;
+  const phase = (district === 2 && isOriginalCity(city)) || ((city === 'mountain' || city === 'harbor') && district >= 1) ? openingPhase(state, district) : null;
   return {
     district,
     name,

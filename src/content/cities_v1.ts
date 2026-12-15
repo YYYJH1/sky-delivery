@@ -2,7 +2,8 @@
 import type { DistrictRateV1, MapV1, RoofSize } from './table_types.ts';
 import { CONTENT_VERSION } from './version.ts';
 
-export type CityId = 'original' | 'waterTown' | 'mountain';
+export const CITY_IDS = ['original', 'waterTown', 'mountain', 'harbor'] as const;
+export type CityId = typeof CITY_IDS[number];
 
 export const WATER_TOWN_BAY_CAP: Readonly<Record<RoofSize, number>> = { small: 4, medium: 6, large: 8 };
 

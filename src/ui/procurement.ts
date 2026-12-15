@@ -59,6 +59,7 @@ export function procurementView(state: SimState): ProcurementView | null {
     }
   }
   const budget = procurement.hired ? campusOpeningBudget(state) : null;
+  const harbor = state.config.city === 'harbor';
   const mountain = state.config.city === 'mountain';
   const specialist = procurement.hired && procurement.reserveSpecialist === true ? specialistHiringBudget(state) : null;
   return {
@@ -71,10 +72,10 @@ export function procurementView(state: SimState): ProcurementView | null {
     campusReserve: budget === null ? null : {
       enabled: procurement.reserveCampus === true,
       text: fmt(isUnlocked(state, 'showCampus')
-        ? (mountain ? STR.procurement.eastReserveAfter : STR.procurement.campusReserveAfter)
-        : (mountain ? STR.procurement.eastReserveBefore : STR.procurement.campusReserveBefore), { price: budget }),
-      label: mountain ? STR.procurement.eastReserve : STR.procurement.campusReserve,
-      cancel: mountain ? STR.procurement.eastReserveCancel : STR.procurement.campusReserveCancel,
+        ? (harbor ? STR.procurement.bayReserveAfter : mountain ? STR.procurement.eastReserveAfter : STR.procurement.campusReserveAfter)
+        : (harbor ? STR.procurement.bayReserveBefore : mountain ? STR.procurement.eastReserveBefore : STR.procurement.campusReserveBefore), { price: budget }),
+      label: harbor ? STR.procurement.bayReserve : mountain ? STR.procurement.eastReserve : STR.procurement.campusReserve,
+      cancel: harbor ? STR.procurement.bayReserveCancel : mountain ? STR.procurement.eastReserveCancel : STR.procurement.campusReserveCancel,
     },
     specialistReserve: specialist === null ? null : fmt(STR.procurement.specialistReserveHelp, { price: specialist }),
     rows,

@@ -79,6 +79,11 @@ const WATER_BUILDING_PLACES = WATER_BUILDINGS.map((building, index) =>
   placeName(building.district, WATER_BUILDING_NAMES[index]!, 'waterTown'),
 );
 
+const HARBOR_BUILDINGS = mapForCity('harbor').buildings;
+const HARBOR_BUILDING_PLACES = buildingNames(HARBOR_BUILDINGS).map((name, index) =>
+  placeName(HARBOR_BUILDINGS[index]!.district, name, 'harbor'),
+);
+
 const MOUNTAIN_BUILDINGS = mapForCity('mountain').buildings;
 const MOUNTAIN_BUILDING_NAMES = buildingNames(MOUNTAIN_BUILDINGS);
 const MOUNTAIN_BUILDING_PLACES = MOUNTAIN_BUILDINGS.map((building, index) =>
@@ -87,6 +92,7 @@ const MOUNTAIN_BUILDING_PLACES = MOUNTAIN_BUILDINGS.map((building, index) =>
 
 /** 这座城里每栋楼带片区的写法，下标是楼的编号。 */
 function placesOf(city?: CityId): readonly string[] {
+  if (city === 'harbor') return HARBOR_BUILDING_PLACES;
   return city === 'waterTown' ? WATER_BUILDING_PLACES : city === 'mountain' ? MOUNTAIN_BUILDING_PLACES : MAP_BUILDING_PLACES;
 }
 

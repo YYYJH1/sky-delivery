@@ -295,6 +295,10 @@ export interface PlayOptions {
   expanded?: boolean;
   /** 原城是否在开通前攒够起降点和机队的钱。两条路线开通后都先补本地机队。 */
   campusSetup?: boolean;
+  /** 试玩片区纸条。新站先补到指定架数再继续日常购物，不改默认策略。 */
+  islandFleet?: number;
+  /** 滨海对照。首个东岛起降点连机队一起买，后建的点优先配机。 */
+  harborPads?: boolean;
   /** 复测用。够付开通费后保留这笔钱，等到指定的日内步再开大学城。 */
   campusOpenTick?: number;
   /** 历史对照用。禁止所有业务订单，包括开局试单。 */
@@ -314,6 +318,8 @@ export interface PlayOptions {
    * 对照两套策略时用它在某一步复制状态。
    */
   onStep?: (state: SimState) => void;
+  /** 仅记录由玩家发起并生效的操作。浏览器回放时仍由采购员自行购买。 */
+  onCommand?: (step: number, command: Command) => void;
 }
 
 export type MaintenancePolicy = 'early' | 'staged';
@@ -714,7 +720,7 @@ function maintenanceCommand(state: SimState, growth: Command | null, policy: Mai
 }
 
 /** 购物清单，按优先级。每个命令的开放条件由核心的报价判断，这里不重复。 */
-export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: MaintenancePolicy, expanded = false, campusSetup = false, memory: MountainMemory = newMountainMemory()): Command[] {
+export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: MaintenancePolicy, expanded = false, campusSetup = false, memory: MountainMemory = newMountainMemory(), islandFleet = 0): Command[] {
   const campaign = campaignOf(state);
   const list: Command[] = [];
   const office = campaign.districts[OFFICE] as { open: boolean };
@@ -755,6 +761,17 @@ export function shoppingList(state: SimState, spec: PolicySpec, maintenance?: Ma
     if (spec.buys.station && open && !hasStationIn(state, district)) {
       const roof = chooseRoof(state, district);
       if (roof >= 0) list.push({ type: 'buildStation', roof });
+    }
+  }
+  if (state.config.city === 'harbor' && islandFleet > 0 && spec.buys.drone) {
+    for (const district of [OFFICE, CAMPUS]) {
+      const sites = liveStations(state).filter(s => stationDistrict(state, s.id) === district);
+      const count = sites.reduce((sum, s) => sum + fleetOf(state, s.id), 0);
+      const site = sites.find(s => fleetOf(state, s.id) < stationBayCap(state, s.id));
+      if (site && count < islandFleet) {
+        if (fleetOf(state, site.id) < site.bays) list.push({ type: 'buyDrone', station: site.id });
+        else if (spec.buys.bay) list.push({ type: 'buyBay', station: site.id });
+      }
     }
   }
   // 山城的几样办法：谷地的车库和车，东坡退单多时补的充电站、就近降落和货运无人机
@@ -1050,7 +1067,11 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
     baseline: options.shadow === true, twins: options.twins ?? false, light: options.light,
     onProcurement: (command, price) => recordPurchase(command, price, true),
   }) : null;
-  const run = (command: Command): CommandResult => play === null ? applyCommand(state, command) : play.command(command);
+  const run = (command: Command): CommandResult => {
+    const result = play === null ? applyCommand(state, command) : play.command(command);
+    if (result.ok) options.onCommand?.(state.step, command);
+    return result;
+  };
 
   function collectOrders(): void {
     // 在日结之前统计当天新下的订单，避免在结束时读已移出的订单。
@@ -1073,8 +1094,22 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   if (openTick !== undefined && (!Number.isInteger(openTick) || openTick < 0 || openTick >= DAY_STEPS ||
       DAY_STEPS % decideEvery !== 0 || openTick % decideEvery !== 0)) throw new RangeError('campusOpenTick must be a daily decision step');
   const buyNext = (): boolean => {
-    for (const command of shoppingList(state, spec, maintenance, managed, options.campusSetup, memory)) {
+    const preparePads = options.harborPads && state.config.city === 'harbor' && spec.buys.drone && spec.buys.bay;
+    const pad = preparePads && liveStations(state).find(site => isLandingPad(state, site.id) &&
+      stationDistrict(state, site.id) === CAMPUS && fleetOf(state, site.id) < stationBayCap(state, site.id));
+    const choices = shoppingList(state, spec, maintenance, managed, options.campusSetup, memory, options.islandFleet);
+    if (pad) choices.unshift({ type: fleetOf(state, pad.id) < pad.bays ? 'buyDrone' : 'buyBay', station: pad.id });
+    for (const command of choices) {
       const quote = quoteCommand(state, command);
+      if (preparePads && command.type === 'buildLandingPad' && landingPadCount(state) === 0 &&
+          mapForCity('harbor').roofs[command.roof]?.district === CAMPUS && (quote.ok || quote.reason === 'notEnoughMoney')) {
+        const total = quote.price + landingPadFleetPrice();
+        if (campaign.money < total) {
+          saving += decideEvery;
+          reserved = total;
+          return false;
+        }
+      }
       if (quote.ok) {
         if (openTick !== undefined && command.type === 'openDistrict' && command.district === CAMPUS &&
             isOriginalCity(state.config.city) && state.step % DAY_STEPS !== openTick) {

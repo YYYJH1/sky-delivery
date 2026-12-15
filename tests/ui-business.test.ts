@@ -140,12 +140,17 @@ describe('团餐业务视图', () => {
     const text = orderHoverText({ merchant: 0, building: 0, tOrder: state.step }, state.step);
     expect(orderHoverText({ merchant: 0, building: 0, tOrder: state.step, line }, state.step)).toBe(fmt(STR.business.orderHover, { line: STR.business.groupMeal, order: text }));
 
+    const meal = campaign.business.lines[line]!;
+    meal.trialDay = null;
+    meal.trialResult = { day: 0, total: 6, onTime: 3 };
     const first = { id: 'businessTrialFailed', step: 20, station: null, read: false, business: { line, onTime: 2 } } as const;
     const second = { ...first, step: 30, business: { line, onTime: 3 } };
     campaign.tips = [first, second];
     expect(currentTip(state)).toMatchObject({ step: 20, text: tipText(first), queued: 1 });
     must(state, { type: 'readTip', tip: first.id, step: first.step });
     expect(currentTip(state)).toMatchObject({ step: 30, text: tipText(second), queued: 0 });
+    must(state, { type: 'retryBusinessTrial', line });
+    expect(currentTip(state)).toBeNull();
   });
 });
 

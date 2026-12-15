@@ -314,7 +314,7 @@ export function businessView(state: SimState, line: number = GROUP_MEAL_LINE): B
   return {
     line,
     name,
-    description: group ? null : [inMountain ? TEXT.teaDispatchMountain : TEXT.teaDispatch, inMountain ? TEXT.nightDispatchMountain : TEXT.nightDispatch, TEXT.breakfastDispatch,
+    description: group ? null : [inMountain ? TEXT.teaDispatchMountain : TEXT.teaDispatch, state.config.city === 'harbor' ? TEXT.nightDispatchHarbor : inMountain ? TEXT.nightDispatchMountain : TEXT.nightDispatch, TEXT.breakfastDispatch,
       fmt(TEXT.expressDispatch, { seconds: BUSINESS_EXPANSION_V1.expressPromise / STEPS_PER_SECOND }),
       fmt(TEXT.crossDispatch, { seconds: BUSINESS_EXPANSION_V1.crossPromise / STEPS_PER_SECOND })][line - AFTERNOON_TEA_LINE] ?? null,
     trial,

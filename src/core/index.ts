@@ -89,7 +89,7 @@ export { extensionRoof, nearbyRoof, roofExtensionPrice } from './campaign/roof-e
 export { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE } from '../content/business_v1.ts';
 export { activeBusinessEvent, eventSchedule, orderPromiseSteps } from './business-conditions.ts';
 export { MAP_V1 } from '../content/map_v1.ts';
-export type { CityId } from '../content/cities_v1.ts';
+export { CITY_IDS, type CityId } from '../content/cities_v1.ts';
 export { cityConfigDefaults, groundForCity, isCityId, isOriginalCity, mapForCity, transferForCity } from './cities.ts';
 export type { CityGroundV1 } from '../content/table_types.ts';
 export { districtOpenPrice, endingDistrictCount, endingStar, shopDishKind, showRules, weekendMultiplier } from './campaign/city-rules.ts';

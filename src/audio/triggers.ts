@@ -1,7 +1,7 @@
 // 从游戏状态得出要播的声音。全部是只读的纯函数：不改状态，不读时钟，不碰浏览器。
 // 做法分两步：takeSnapshot 把状态里和声音有关的事实抄成一个很小的快照，soundsBetween 比较上一次和这一次的快照，
 // 给出这段时间里发生了哪些值得出声的事。限频在 limiter.ts，播放在 player.ts。
-import { DAY_STEPS, DroneState, PROMISE_STEPS, TAKEOFF_STEPS, fleetActionSteps, peakAt, resultStep, ruleSetInForce } from '../core/index.ts';
+import { DAY_STEPS, DroneState, orderPromiseSteps, TAKEOFF_STEPS, fleetActionSteps, peakAt, resultStep, ruleSetInForce } from '../core/index.ts';
 import type { Order, SimState } from '../core/index.ts';
 import { SOUND_IDS, SOUND_INFO } from './catalog.ts';
 import type { SoundId } from './catalog.ts';
@@ -44,6 +44,7 @@ export interface AudioSnapshot {
   readonly results: readonly OrderResult[];
   /** 玩家换策略卡的累计次数（核心只记现在生效的那一套）。 */
   readonly ruleChanges: number;
+  readonly stations?: number;
   /** 午、晚两套策略的内容。没有分成两套时为 null。 */
   readonly ruleSets: readonly [string, string] | null;
   /** 现在生效的是哪一套：0 午，1 晚。没有分成两套时为 -1。 */
@@ -80,7 +81,7 @@ export function takeSnapshot(state: SimState): AudioSnapshot {
     if (order.tOrder < step - MAX_ORDER_LIFE) break;
     const at = resultStep(order);
     if (at < 0 || at < step - RECENT_STEPS) continue;
-    const kind = order.tDeliver < 0 ? 'cancel' : order.tDeliver - order.tOrder <= PROMISE_STEPS ? 'onTime' : 'late';
+    const kind = order.tDeliver < 0 ? 'cancel' : order.tDeliver - order.tOrder <= orderPromiseSteps(order) ? 'onTime' : 'late';
     results.push({ step: at, kind, big: order.portion >= 2 });
   }
   results.sort((a, b) => a.step - b.step);
@@ -97,6 +98,7 @@ export function takeSnapshot(state: SimState): AudioSnapshot {
     ruleSets: sets === null ? null : [ruleKey(sets.noon), ruleKey(sets.evening)],
     ruleSetInForce: sets === null ? -1 : ruleSetInForce(state) === 'noon' ? 0 : 1,
     peaks: campaign?.peaks.length ?? 0,
+    ...(campaign ? { stations: state.stations.length } : {}),
     stars: campaign?.districts.map((d) => d.star) ?? [],
     tipsRead: campaign?.tips.reduce((n, tip) => n + (tip.read ? 1 : 0), 0) ?? 0,
   };
@@ -119,7 +121,7 @@ function otherSetChanged(prev: AudioSnapshot, cur: AudioSnapshot): boolean {
  * 上一次到这一次之间发生了哪些值得出声的事。每种声音最多出现一次，优先级高的在前。没有上一次快照时为空。
  *
  * 世界里的声音（起飞、送达、退单、高峰开始、高峰小结、升星）只在游戏的步前进了才会有，
- * 所以游戏暂停时不会出新的声音。玩家自己的操作带来的两种声音（换策略卡、便签读过收起）不受暂停影响。
+ * 所以游戏暂停时不会出新的声音。玩家自己的操作带来的两种声音（建站或换策略卡、便签读过收起）不受暂停影响。
  * 步退回去了，或者隔了 MAX_GAP_STEPS 步以上，说明状态被换掉了，这时什么也不出。
  */
 export function soundsBetween(prev: AudioSnapshot | null, cur: AudioSnapshot): SoundId[] {
@@ -141,7 +143,9 @@ export function soundsBetween(prev: AudioSnapshot | null, cur: AudioSnapshot): S
     if (cur.peaks > prev.peaks) found.add('summary');
     if (cur.stars.length === prev.stars.length && cur.stars.some((star, i) => star > (prev.stars[i] as number))) found.add('starUp');
   }
-  if (cur.ruleChanges > prev.ruleChanges || otherSetChanged(prev, cur)) found.add('rule');
+  // 新站和换卡共用一次纸卡落桌声。退回的站保留编号，只有实际增建才会增加长度。
+  const built = prev.stations !== undefined && cur.stations !== undefined && cur.stations > prev.stations;
+  if (built || cur.ruleChanges > prev.ruleChanges || otherSetChanged(prev, cur)) found.add('rule');
   if (cur.tipsRead > prev.tipsRead) found.add('noteRead');
   return SOUND_IDS.filter((id) => found.has(id)).sort((a, b) => SOUND_INFO[b].priority - SOUND_INFO[a].priority);
 }

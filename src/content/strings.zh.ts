@@ -87,15 +87,16 @@ export function fmt<S extends string>(template: S, ...args: FmtArgs<S>): string 
 
 /** 各片区的名称，下标是核心里的片区序号。 */
 export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市', '东站街区'] as const;
-/** 山城的片区名，下标同山城地图里的片区序号。 */
+/** 各城市的片区名，下标同各自地图里的片区序号。 */
+export const HARBOR_DISTRICTS = ['堤岸内港', '西岛渔市', '东岛海湾'] as const;
 export const MOUNTAIN_DISTRICTS = ['西坡餐街', '谷地广场', '东坡小区', '山顶景区'] as const;
 export type DistrictIndex = 0 | 1 | 2 | 3 | 4;
 
 export function districtName(index: DistrictIndex, city?: CityId): string {
   if (index === 1 && city === 'waterTown') return STR.city.waterMarket;
-  if (city === 'mountain') {
-    const local = (MOUNTAIN_DISTRICTS as readonly string[])[index];
-    if (local === undefined) throw new RangeError(`strings: no mountain district ${String(index)}`);
+  if (city === 'mountain' || city === 'harbor') {
+    const local = ((city === 'harbor' ? HARBOR_DISTRICTS : MOUNTAIN_DISTRICTS) as readonly string[])[index];
+    if (local === undefined) throw new RangeError(`strings: no ${city} district ${String(index)}`);
     return local;
   }
   const name = DISTRICTS[index];
@@ -183,6 +184,12 @@ export const STR = {
     original: '原城',
     waterTown: '水乡',
     mountain: '山城',
+    harbor: '滨海',
+    travelHarbor: '前往滨海',
+    harborTip: '西岛午市忙。开通前留够建站和买首架无人机的钱。',
+    pierPrio: '开通西岛渔市后解锁',
+    pierRoundtrip: '西岛渔市达到三星后解锁',
+    pierTea: '西岛渔市达到二星后开放',
     waterMarket: '渡口集市',
     current: '当前城市　{city}',
     travelWater: '前往水乡',
@@ -293,6 +300,7 @@ export const STR = {
     day: '第 {day} 天',
     unlock: '完成原城经营后开放',
     unlockMountain: '完成水乡经营后开放',
+    unlockHarbor: '完成山城经营后开放',
     start: '开始经营',
     resume: '继续经营',
     startChallenge: '进入挑战',
@@ -303,6 +311,7 @@ export const STR = {
     cities: {
       original: '沿老街、写字楼和大学城逐区开站，分配午晚高峰的运力。',
       waterTown: '沿河选站，屋顶停机位较少。渡口集市的订单在午后集中。',
+      harbor: '堤岸外有两座岛。午市多送西岛，傍晚多送东岛。岛上的餐馆也接内港的订单。',
       mountain: `西坡的店和东坡的楼之间隔着谷地。山城无人机的满电航程只有原城和水乡的 ${MOUNTAIN_RANGE_PERCENT}%。山顶景区每七天的最后两天订单翻倍。`,
     },
   },
@@ -531,6 +540,11 @@ export const STR = {
     crewResult: '站前留机准时送达 {onTime} 单',
   },
   districtMap: {
+    harbor: [
+      '午市向西送，晚市向东送。两头都忙时，靠海的屋顶方便支援两座岛。',
+      '午市的订单集中在渔市。北边的屋顶靠近码头，中间的大屋顶能多停几架。',
+      '岛中建站，送海湾住户近。北岸靠近内港，适合加个起降点，接岛上送回内港的单。',
+    ],
     guides: [
       '小店和院门分散在巷子里。先用中心站跑短程。同一家店有两单时可以合并送。',
       '写字楼区隔河，午饭前后的订单最密。先在本区配机，再根据起降口的排队情况补运力。',
@@ -1071,6 +1085,43 @@ export const STR = {
       officeStation: '查看写字楼站',
     },
   },
+  cityWeek: {
+    title: '本城七日记',
+    week: '第 {week} 周　达标 {passed} 天，已统计 {count} 天',
+    last: '上周达标 {passed} 天，共统计 {count} 天。',
+    goal: '第 {day} 天目标　{rule}',
+    original: '午晚高峰各片区准时率都达到 65%。',
+    waterTown: '渡口集市午晚高峰准时率都达到 70%。',
+    mountain: '限飞期间，谷地夜市至少一半的订单准时送达。',
+    harbor: '西岛午高峰和东岛晚高峰准时率都达到 98%。',
+    start: '从结局次日算起，每晚营业结束后记成绩。',
+    day: '第 {day} 天',
+    pass: '达标',
+    miss: '未达标',
+    unknown: '未统计',
+    future: '待营业',
+    today: '营业中',
+    scores: '{onTime}/{total} 单',
+    lowest: '各场各区中准时率最低的一项',
+    market: '夜市限飞时段',
+    pair: '午高峰 · 晚高峰',
+  },
+  shiftReview: {
+    title: '午晚调度对照',
+    header: '第 {day} 天{peak}　准时送达',
+    score: '{name}　{onTime}/{total} 单',
+    other: '其他片区',
+    outside: '夜市以外',
+    market: '谷地夜市',
+    restricted: '限飞期间下单',
+    open: '查看{peak}策略',
+    shared: '查看调度台',
+    previous: '上次 {onTime}/{total} 单',
+    original: '先看哪个片区没送准的单最多，再安排支援。',
+    waterTown: '调整跨区支援后，记得核对渡口集市以外的准时数。',
+    mountain: '给夜市留车后，比较限飞期间两边的准时数。',
+    harbor: '午高峰看西岛，晚高峰看东岛。调机后也要看内港。',
+  },
   service: {
     daysOpen: '本局已营业 {count} 天',
     anniversary: '满 {day} 天 · 获得{name}',
@@ -1203,6 +1254,20 @@ export const STR = {
       campusRamp: '开业第 {day} 天，普通单约为平时的 {percent}%。配齐 4 架或到第 8 天恢复正常。',
       campusFleet: '本地无人机 {count} 架，建议 {target} 架',
       campusStation: '查看大学城站点',
+      islandStation: '查看岛上站点',
+      bayEvening: '上次晚高峰，东岛准时送达 {done}/{total} 单',
+      bayPadCost: '起降点和 4 架无人机共 ¥{price} 起',
+      bayPadChoose: '选址配机',
+      bayPadOrder: '点屋顶即按所选架数建点并扣款。',
+      padAlone: '只建起降点 ¥{price}',
+      padTotal: '建起降点并配 {count} 架 ¥{price}',
+      padShort: '还差 ¥{amount}',
+      padLeft: '买后余款 ¥{amount}',
+      padEmpty: '只建点',
+      padCount: '{count} 架',
+      allPads: '全城单买起降点 ¥{price} 起',
+      bayPadFleet: '{station} 号起降点已有 {count}/{target} 架无人机',
+      islandBudget: '开通、建站、买首架 ¥{price} 起',
     },
     // 站点上空
     holding: '{count} 架等待降落',
@@ -1663,6 +1728,10 @@ export const STR = {
     hire: '招聘采购员 ¥{price}',
     desc: '按目标补齐停机位和无人机，采购后保留指定资金。',
     reserve: '保留资金（元）',
+    bayReserve: '为东岛留款',
+    bayReserveCancel: '取消东岛留款',
+    bayReserveBefore: '开启后，采购员等东岛海湾出现再预留 ¥{price}。',
+    bayReserveAfter: '开启后，采购员至少保留 ¥{price}，直到东岛海湾开通。',
     campusReserve: '为大学城留款',
     campusReserveCancel: '取消大学城留款',
     campusReserveBefore: '开启后，采购员等大学城出现再保留 ¥{price}。',
@@ -1739,6 +1808,7 @@ export const STR = {
     // 山城的糖水类店是茶铺、冰粉店、凉糕店和凉虾店，所以单独写一句
     teaDispatchMountain: '咖啡店、茶铺和甜品店陆续出单。每批向同一栋楼配送两到三单',
     nightDispatch: '炒饭店和烧烤店陆续出单。大学城开通后约 40% 的订单跨片区',
+    nightDispatchHarbor: '炒饭店和烧烤店陆续出单。东岛开通后，部分夜宵要跨海配送',
     nightDispatchMountain: '炒饭店和烧烤店陆续出单。东坡小区开通后约 40% 的订单跨片区',
     breakfastDispatch: '早餐店在 9:55 至 10:40 陆续出单，送往同片区',
     expressDispatch: '同片区短程，承诺 {seconds} 秒送达。每份价格提高 55%',
@@ -1808,6 +1878,12 @@ export const STR = {
 
   /** 高峰小结。 */
   summary: {
+    bay: {
+      title: '东岛新起降点',
+      yesterday: '建点当天晚高峰　东岛准时 {onTime}/{total} 单',
+      today: '今天晚高峰　东岛准时 {onTime}/{total} 单',
+      station: '{station}号起降点今晚派出 {count} 趟',
+    },
     title: '{peak}小结',
     night: {
       title: '夜市限飞期间的订单',
@@ -1965,6 +2041,7 @@ export const STR = {
       dataClerk: { title: '比较两种方案', body: '在「配送数据」点「显示推演按钮」，再选择要比较的改装、业务或派单方案。', when: '数据员到岗后' },
       gateBusy: { title: '处理起降排队', body: '点提示中的站点查看起降等待。本站起降排队较长时，可查看升级起降口的价格。', when: '本站某场高峰出现较长的起降等待' },
       openOffice: { title: '开通新片区', body: '点地图上的片区价签，先看开放日期、建站和配机的预算。', when: '地图上出现可筹备的片区' },
+      harbor: { title: '在两座岛上选站', body: '从堤岸内港起步。西岛忙午市，东岛忙晚市。开通后，点片区纸条建站配机。', when: '从地图进入滨海' },
       waterTown: { title: '在水乡选站', body: '水乡屋顶停机位较少。先看渡口下午的订单时段，再选能兼顾取餐距离和停机位的屋顶。', when: '从地图进入水乡' },
       clock: { title: '暂停和倍速', body: '用右上角的暂停键留时间看地图。准备好后可用 1×、2× 或 3× 继续。', when: '开始自动派单后提示' },
       buildPad: { title: '选择起降点', body: '点「新建起降点」看屋顶容量、价格和到店位置。起降点适合给附近的店加一点本地运力。', when: '取得起降点名额' },
@@ -2176,6 +2253,10 @@ export const STR = {
       row: '{district}　准时 {onTime}　超时 {late}　取消 {cancelled}',
       // 目标是这一场要达到的准时率
       goal: '本场目标 准时率 {line}%',
+      streak: '还需连续准时送达 {count} 单',
+      unlikely: '预计本场难达标，先处理积压订单',
+      missed: '本场已无法达标，先处理积压订单',
+      finished: '本场已结束，等候小结',
       // 这一场全部准时，最近两天的准时率也到不了星级线，目标改用星级线本身
       goalCappedUp: '本场目标 准时率 {line}%，预计仅靠本场无法升星',
       goalCappedKeep: '本场目标 准时率 {line}%，预计仅靠本场无法保星',
@@ -2431,8 +2512,24 @@ export const MOUNTAIN_SHOPS: readonly ShopText[] = MOUNTAIN_SHOP_TEXT.map((shop,
   return { ...shop, kind };
 });
 
-/** 这座城的店名表：山城用自己的一份，原城和水乡共用 SHOPS。 */
+// 滨海与原城前三个片区沿用相同的菜品类别和店铺编号。
+const HARBOR_MENU = [
+  ['港边面馆', '黄鱼面'], ['秀姨米粉', '虾干米粉'], ['码头盖饭', '照烧鱼排饭'], ['海风麻辣烫', '鱼丸麻辣烫'],
+  ['阿秋水饺', '鲅鱼水饺'], ['船厂炒饭', '海苔炒饭'], ['堤口煎饼', '鸡蛋煎饼'], ['榕树糖水', '椰奶西米露'],
+  ['石阶汤面', '虾仁汤面'], ['轮渡米粉', '鱼片米粉'], ['小满饺子', '三鲜饺子'], ['仓前小灶', '葱油鸡饭'],
+  ['老钟糖水', '绿豆沙'], ['潮生煎饼', '葱花煎饼'],
+  ['渔市咖啡', '冰美式'], ['西堤咖啡', '椰香拿铁'], ['阿平鱼饭', '豆豉鱼饭'], ['小船便当', '烤鱼便当'],
+  ['西岛面馆', '蛤蜊汤面'], ['渔灯炒饭', '虾仁炒饭'],
+  ['东湾烧烤', '烤鱿鱼'], ['沙滩煎饼', '紫菜煎饼'], ['小屿麻辣烫', '海带麻辣烫'], ['灯塔烧烤', '烤扇贝'],
+  ['海湾米粉', '海鲜米粉'], ['白帆水饺', '虾仁水饺'], ['椰林糖水', '椰子冻'], ['东岛炒饭', '蟹肉炒饭'],
+] as const;
+
+export const HARBOR_SHOPS: readonly ShopText[] = HARBOR_MENU.map(([name, dish], id) => ({
+  name, dish, kind: SHOPS[id]!.kind, district: SHOPS[id]!.district,
+}));
+
 export function shopsOf(city?: CityId): readonly ShopText[] {
+  if (city === 'harbor') return HARBOR_SHOPS;
   return city === 'mountain' ? MOUNTAIN_SHOPS : SHOPS;
 }
 

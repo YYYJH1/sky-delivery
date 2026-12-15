@@ -8,7 +8,7 @@ import { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
 import { STR, districtName, fmt, peakName, placeName, ruleName, shopsOf, stationNumeral, starNumeral } from '../content/strings.zh.ts';
 import type { DistrictIndex } from '../content/strings.zh.ts';
-import { DAILY_REWARD_V1, DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isOriginalCity, isUnlocked, pct, peakStanding, selectedRewardIndex, starRule } from '../core/index.ts';
+import { DAILY_REWARD_V1, DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isOriginalCity, mapForCity, isUnlocked, pct, peakStanding, selectedRewardIndex, starRule } from '../core/index.ts';
 import type { DailyRewardKind, DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
 import { isRuleId } from './board.ts';
 import { businessDayLines, eventStarsProtected } from './business.ts';
@@ -121,6 +121,7 @@ export interface SummaryView {
   readonly title: string;
   readonly period: string;
   readonly rows: readonly TicketRow[];
+  readonly bay?: readonly string[];
   readonly campus?: readonly string[];
   readonly night?: readonly string[];
   readonly districtHeader: string;
@@ -335,7 +336,23 @@ export function latestSummary(state: SimState, hasBoard: boolean): SummaryView |
   const index = peaks.length - 1;
   const record = peaks[index];
   if (record === undefined || record.day !== dayOf(state.step)) return null;
-  return summaryTicket(record, index, hasBoard, peakStanding(peaks, index), state.config.city, routeReplayAvailable(state, record));
+  const ticket = summaryTicket(record, index, hasBoard, peakStanding(peaks, index), state.config.city, routeReplayAvailable(state, record));
+  if (state.config.city !== 'harbor' || record.peak !== 'evening' || !state.campaign) return ticket;
+  const current = record.districts.find(d => d.district === 2);
+  const previous = peaks.slice(-4).find(p => p.day === record.day - 1 && p.peak === 'evening')?.districts.find(d => d.district === 2);
+  if (!current?.n || !previous?.n) return ticket;
+  const map = mapForCity('harbor');
+  const words = STR.summary.bay;
+  const stations = record.stations.flatMap(r => {
+    const pad = state.campaign?.stations[r.station];
+    if (pad?.kind !== 'landingPad' || pad.built.day !== record.day - 1 || map.roofs[pad.roof]?.district !== 2) return [];
+    return [fmt(words.station, { station: stationNumeral(r.station + 1), count: r.sorties })];
+  });
+  return stations.length ? { ...ticket, bay: [
+    fmt(words.yesterday, { onTime: previous.onTime, total: previous.n }),
+    fmt(words.today, { onTime: current.onTime, total: current.n }),
+    ...stations,
+  ] } : ticket;
 }
 
 // ---- 日结 ----

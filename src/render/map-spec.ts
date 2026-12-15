@@ -50,7 +50,8 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     shops: map.shops.map((s) => ({ x: s.x, y: s.y, district: s.district })),
     homes: map.buildings.map((b) => ({ x: b.x, y: b.y, district: b.district, kind: b.kind })),
     roofs: map.roofs.map((r) => ({ x: r.x, y: r.y, district: r.district, size: r.size })),
-    ...(map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const }
+    ...(map.districts[0]?.id === 'innerPort' ? { labelChars: [4, 4, 4], labelAnywhere: true }
+      : map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const }
       : map.districts[1]?.id === 'valleyPlaza'
         ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelChars: MOUNTAIN_LABEL_CHARS, labelAnywhere: true } : {}),
   };
@@ -60,6 +61,20 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
 /** 新片区各自生成后拼回原世界坐标，因此已开放的屋顶和店铺不随扩建移动。 */
 export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): City {
   const spec = citySpecFromMap(map, region, helipadNear);
+  // 港口和岛各自铺街。海峡留空，站点、商铺和住址仍用地图里的统一编号。
+  if (map.districts[0]?.id === 'innerPort') {
+    const port = generateCity({
+      ...spec, region: spec.districts[0]!, districts: spec.districts.slice(0, 1),
+      shops: spec.shops.filter(s => s.district === 0),
+      homes: spec.homes.filter(h => h.district === 0),
+      roofs: spec.roofs.filter(r => r.district === 0),
+    });
+    const west = appendDistrict(port, spec, region, 1, 7919, 'market', spec.districts[1]!);
+    const east = appendDistrict(west, spec, region, 2, 15838, 'campus', spec.districts[2]!);
+    // 保留海湾的林地，给订单和店名留出空隙。
+    const trees = east.trees.filter((_, i) => i < west.trees.length || i % 3 === 0);
+    return { ...east, trees, harbor: spec.districts };
+  }
   const south = map.districts.findIndex(({ id }) => id === 'southMarket');
   if (south < 0) {
     const city = generateCity(spec);
@@ -101,6 +116,7 @@ function appendDistrict(base: City, spec: CitySpec, region: Rect, district: numb
     region: buildArea,
     districts: [spec.districts[district]!],
     districtStyles: [style],
+    ...(spec.labelChars ? { labelChars: [spec.labelChars[district]!], labelAnywhere: true } : {}),
     river: spec.river,
     shops: spec.shops.filter((shop) => shop.district === district).map((shop) => ({ ...shop, district: 0 })),
     homes: spec.homes.filter((home) => home.district === district).map((home) => ({ ...home, district: 0 })),

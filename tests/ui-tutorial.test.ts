@@ -63,6 +63,44 @@ describe('新手指南和自动提示', () => {
     }
   });
 
+  it('读档不重播过期的试单、已签合同和已用档位，仍能看到待签约和当天的自动签约结果', () => {
+    const state = createState({ mode: 'campaign', seed: 42, city: 'harbor' });
+    state.step = 15 * DAY_STEPS;
+    const { tips, business } = campaignOf(state);
+    const line = business.lines[0]!;
+    line.phase = 'active';
+    line.tier = 2;
+    line.maxTier = 3;
+    const tip = { step: 5 * DAY_STEPS, station: null, read: false, business: { line: 0 } };
+    tips.push({ ...tip, id: 'businessOpened' }, { ...tip, id: 'businessTrialPassed' },
+      { ...tip, id: 'businessTierUnlocked', business: { line: 0, tier: 2 } },
+      { ...tip, id: 'businessTierUnlocked', business: { line: 0, tier: 3 } });
+    const notice = () => createTutorialView(state, progress).notice;
+    expect(notice()).toMatchObject({ id: 'businessTierUnlocked', queued: 0 });
+    line.tier = 3;
+    expect(notice()).toBeNull();
+    line.phase = 'ready';
+    expect(notice()).toMatchObject({ id: 'businessTrialPassed', queued: 0 });
+    line.phase = 'active';
+    tips.push({ ...tip, id: 'businessTrialPassed', step: state.step, business: { line: 1, trialSign: 'signed' } });
+    expect(notice()).toMatchObject({ id: 'businessTrialPassed', step: state.step });
+    expect(tips.every(t => !t.read)).toBe(true);
+  });
+
+  it('夜宵跨日送完仍能看到这批试单的结果，旧一批的提醒不再出现', () => {
+    const state = createState({ mode: 'campaign', seed: 42 });
+    state.step = 8 * DAY_STEPS + 12;
+    const { tips, business } = campaignOf(state);
+    const line = business.lines[2]!;
+    line.phase = 'trial';
+    line.trialResult = { day: 7, total: 6, onTime: 2 };
+    const tip = { id: 'businessTrialFailed', station: null, read: false, business: { line: 2, onTime: 2 } } as const;
+    tips.push({ ...tip, step: 6 * DAY_STEPS }, { ...tip, step: state.step });
+    expect(createTutorialView(state, progress).notice).toMatchObject({
+      id: 'businessTrialFailed', step: state.step, queued: 0,
+    });
+  });
+
   it('跨城只共享基础内容，水乡的新旧进度各自保留', () => {
     const state = createState({ mode: 'campaign', city: 'waterTown', seed: 42 });
     const shared = [...TUTORIAL_BASICS, 'gateBusy'] as const;

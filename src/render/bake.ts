@@ -9,6 +9,8 @@
 // 纸面由渲染器的底色给，纸纹盖在最上面），河和桥单独一层。
 import { context2d, fillWith, hatchCurrentPath, makeCanvas, rect, strokeLine, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
+import { MOUNTAIN_NIGHT_MARKET_AIRSPACE } from '../content/mountain_v1.ts';
+import { drawHarbor } from './draw/harbor.ts';
 import { drawDistrictLandmark } from './draw/landmarks.ts';
 import { drawTerrainLines, drawTerrainTints } from './draw/terrain.ts';
 import { drawCourt, drawStadium, drawTreeCrown, propAc, propAntenna, propClothesline, propCooling, propHeaters, propHelipad, propPlanters, propPv, propShed, propSkylight, propStair, propTank, treeShadow } from './draw/props.ts';
@@ -384,6 +386,29 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
   // ---- 线稿层：街区描边，河纹，桥，操场，篮球场 ----
   setWorld(ctx);
   ctx.save();
+  const lights = theme.look === 'dusk' || theme.look === 'night';
+  if (drawRiver && city.harbor) drawHarbor(ctx, pal, city.harbor, lights);
+  // 沿街区外沿画水洼与灯影，后续屋顶、运单和航线仍在最上层。
+  if (city.terrain && (lights || theme.look === 'rain')) {
+    const market = MOUNTAIN_NIGHT_MARKET_AIRSPACE;
+    for (const {rect: r, kind} of city.blocks) {
+      if (kind !== 'normal') continue;
+      const x = r.x + r.w * 0.5, y = r.y + r.h + 4;
+      if (theme.look === 'rain') {
+        const half = Math.min(26, r.w * 0.24);
+        strokeLine(ctx, x-half, y, x+half, y, pal.steel, 6, 0.26, 'round');
+        strokeLine(ctx, x-half+2, y-1, x+half*0.5, y-1, pal.paper, 2, 0.8);
+        strokeLine(ctx, x+half, y+3, x+half+7, y+3, pal.steel, 2, 0.5);
+      } else if (r.x < market.x1 && r.x+r.w > market.x0 && r.y < market.y1 && y > market.y0) {
+        for (const dx of [-0.32, 0, 0.32]) {
+          const lamp = x + r.w * dx;
+          strokeLine(ctx, lamp, y-3, lamp, y+2, pal.amber, 15, 0.35, 'round');
+          strokeLine(ctx, lamp, y-3, lamp, y+2, pal.amber, 7, 1, 'round');
+          strokeLine(ctx, lamp, y-2, lamp, y+1, pal.paper, 3);
+        }
+      }
+    }
+  }
   // 描边不画进河里：整块区域减去河
   const poly = riverPolygon(city);
   ctx.beginPath();

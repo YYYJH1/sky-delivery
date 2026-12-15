@@ -5,7 +5,7 @@
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
 import { STR, fmt } from '../content/strings.zh.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, judgeable, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -36,6 +36,7 @@ import { procurementView } from './procurement.ts';
 import type { ProcurementView } from './procurement.ts';
 import type { CandidateRoof } from './roofs.ts';
 import { WATER_MARKET_BAND, activePeak, busyCells, clockText, dayFraction, dayNumber } from './schedule.ts';
+import { cityWeek, shiftReview } from './shift-review.ts';
 import { serviceView } from './service.ts';
 import { reportView } from './report.ts';
 import { recentRoutePeaks } from './route-replay.ts';
@@ -51,7 +52,7 @@ import { southFairView } from './south-fair.ts';
 import type { SouthFairView } from './south-fair.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
-import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, mechanicWork, nearbyLandingItem, openDistrictTags, stationTags, tripleBoxItem } from './tags.ts';
+import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, mechanicWork, nearbyLandingItem, openDistrictTags, padBundlePrice, stationTags, tripleBoxItem } from './tags.ts';
 import type { MechanicOffer, OpenDistrictTag, StationTags, TagState, UpgradeItem } from './tags.ts';
 import { latestDayEnd, latestSummary } from './tickets.ts';
 import type { DayEndView, SummaryView } from './tickets.ts';
@@ -135,6 +136,8 @@ export interface UiData {
   /** 余额，向下取整：显示的数够买什么，就真的能买。 */
   readonly balance: number;
   readonly service: ServiceView;
+  readonly cityWeek: ReturnType<typeof cityWeek>;
+  readonly shifts: ReturnType<typeof shiftReview>;
   readonly report: ReportView | null;
   readonly neighborhood: NeighborhoodView;
   readonly dispatcher: DispatcherView | null;
@@ -368,19 +371,42 @@ function officeSetupView(state: SimState, stations: readonly StationCard[], roof
   return { kind: 'roof', total, shortfall: Math.max(0, total - balance) };
 }
 
-/** 按当前报价给出大学城的下一笔开销。起降点用完时仍可选常规站。 */
+/** 东岛第一座站配好后，根据上一场晚高峰给出增设起降点的总价。纸条只提供一次扩建选择。 */
+function bayPadOffer(state: SimState, pads: readonly CandidateRoof[]): CampusFleetView | null {
+  const campaign = state.campaign;
+  if (!campaign || campaign.ending || campaign.districts[2]!.star >= 4) return null;
+  const row = campaign.peaks.findLast(peak => peak.peak === 'evening')?.districts.find(r => r.district === 2);
+  if (!row || !judgeable(row.n) || row.onTime === row.n) return null;
+  const sites = pads.filter(p => p.district === 2 && (p.ok || p.reason === 'notEnoughMoney'));
+  if (!sites.length) return null;
+  const total = padBundlePrice(Math.min(...sites.map(p => p.price)));
+  return {
+    text: fmt(STR.hud.districtNote.bayEvening, { done: row.onTime, total: row.n }),
+    action: { kind: 'roof', build: 'buildLandingPad', bundle: true, total, shortfall: Math.max(0, total - wholeMoney(campaign.money)) },
+  };
+}
+
+/** 按当前报价给出大学城或滨海两岛的下一笔开销。 */
 function campusFleetView(state: SimState, stations: readonly StationCard[], district: number,
   pads: readonly CandidateRoof[], roofs: readonly CandidateRoof[]): CampusFleetView | null {
   const { campaign, config } = state;
-  if (campaign === null || district !== DISTRICT_CAMPUS || !isOriginalCity(config.city)) return null;
+  const island = config.city === 'harbor' && (district === 1 || district === 2);
+  if (campaign === null || !(island || (district === DISTRICT_CAMPUS && isOriginalCity(config.city)))) return null;
+  if (island && !campaign.districts[district]?.open) return null;
   const local = districtStations(state, stations, district);
   const count = local.reduce((sum, station) => sum + station.drones, 0);
   const target = LANDING_PADS_V1.bayLimit;
-  if (count >= target) return null;
-  const text = fmt(STR.hud.districtNote.campusFleet, { count, target });
+  const east = island && district === 2;
+  const pad = east ? local.find(s => s.landingPad && s.drones < target) : undefined;
+  if (count >= target && !pad) {
+    return east && count < 2 * target && !local.some(s => s.landingPad) ? bayPadOffer(state, pads) : null;
+  }
+  const text = pad && count >= target
+    ? fmt(STR.hud.districtNote.bayPadFleet, { station: pad.number, count: pad.drones, target })
+    : fmt(STR.hud.districtNote.campusFleet, { count, target });
   const gap = (price: number) => Math.max(0, price - wholeMoney(campaign.money));
   local.sort((a, b) => fleetPurchaseRank(b) - fleetPurchaseRank(a) || (b.bayLimit - b.drones) - (a.bayLimit - a.drones) || a.id - b.id);
-  const station = local[0];
+  const station = pad ?? local[0];
   if (station) {
     const { addDrone, addBay } = station.tags;
     const step = (type: 'buyDrone' | 'buyBay', tag: TagState) => ({ type, price: tag.price, shortfall: gap(tag.price) });
@@ -389,7 +415,8 @@ function campusFleetView(state: SimState, stations: readonly StationCard[], dist
       : station.drones >= station.bays && (addBay.ok || addBay.reason === 'notEnoughMoney') ? step('buyBay', addBay) : null;
     return { text, action: { kind: 'station', station: station.id, next } };
   }
-  for (const build of ['buildLandingPad', 'buildStation'] as const) {
+  const order = island ? ['buildStation', 'buildLandingPad'] as const : ['buildLandingPad', 'buildStation'] as const;
+  for (const build of order) {
     const available = (build === 'buildLandingPad' ? pads : roofs).filter(roof =>
       roof.district === district && (roof.ok || roof.reason === 'notEnoughMoney'));
     if (available.length === 0) continue;
@@ -442,8 +469,9 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     ground: groundView(state),
     transfer: transferView(state),
     officeSetup: officeSetupView(state, stations, candidates, stationSlots),
-    canFocusDistricts: originalCity && (noteChoices.length > 1 || marketShown),
-    districtGuide: originalCity ? STR.districtMap.guides[district] ?? null : null,
+    canFocusDistricts: (originalCity && (noteChoices.length > 1 || marketShown)) || (state.config.city === 'harbor' && noteChoices.length > 1),
+    districtGuide: state.config.city === 'harbor' ? STR.districtMap.harbor[district] ?? null
+      : originalCity ? STR.districtMap.guides[district] ?? null : null,
     southMarketShown: marketShown,
     southMarketSetup: district === DISTRICT_SOUTH_MARKET ? setup : null,
     eastStationSetup: district === DISTRICT_EAST_STATION ? setup : null,
@@ -453,6 +481,8 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     live: liveView(state),
     balance: wholeMoney(campaign.money),
     service: serviceView(campaign, state.config.city),
+    cityWeek: view.reportOpen ? cityWeek(state) : null,
+    shifts: view.reportOpen ? shiftReview(state) : [],
     report: view.reportOpen === true && campaign.ending !== null ? reportView(campaign, state.config.city) : null,
     neighborhood: view.reportOpen === true ? neighborhoodView(state) : null,
     dispatcher: dispatcherView(state),

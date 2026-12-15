@@ -63,10 +63,11 @@ export function landingPadPrice(count: number, roof: number, city?: CityId): num
   return Math.round(landingPadBasePrice(count) * (mapForCity(city).roofs[roof]?.priceCoef ?? 1));
 }
 
-/** 给新起降点配满无人机，含自带机位之外的机位费用。 */
-export function landingPadFleetPrice(): number {
+/** 给新起降点配指定架数的无人机，含自带机位之外的机位费用。 */
+export function landingPadFleetPrice(count: number = LANDING_PADS_V1.bayLimit): number {
+  if (!Number.isInteger(count) || count < 0 || count > LANDING_PADS_V1.bayLimit) throw new RangeError('invalid pad fleet');
   let price = 0;
-  for (let n = 1; n <= LANDING_PADS_V1.bayLimit; n++) {
+  for (let n = 1; n <= count; n++) {
     price += dronePrice(n);
     if (n > LANDING_PADS_V1.baysAtBuild) price += bayPrice(n);
   }

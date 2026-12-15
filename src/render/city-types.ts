@@ -153,6 +153,8 @@ export interface TerrainPiece {
 }
 
 export interface City {
+  /** 滨海的陆地边界，海面随河流图层一起绘制。 */
+  readonly harbor?: readonly Rect[];
   readonly seed: number;
   readonly region: Rect;
   readonly streets: readonly Street[];

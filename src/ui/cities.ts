@@ -1,9 +1,10 @@
+import { CITY_IDS } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { CareerCatalog, CareerSlot } from '../save/index.ts';
 
 export function cityFromSearch(search: string): CityId {
   const city = new URLSearchParams(search).get('city');
-  return city === 'waterTown' || city === 'mountain' ? city : 'original';
+  return CITY_IDS.find(id => id === city) ?? 'original';
 }
 
 export function cityUrl(href: string, city: CityId): URL {
@@ -21,6 +22,10 @@ export function cityUrl(href: string, city: CityId): URL {
  */
 export function isMountainOpen(current: CityId, mountainReached: boolean, ended: boolean): boolean {
   return mountainReached || (current === 'waterTown' && ended);
+}
+
+export function isHarborOpen(current: CityId, reached: boolean | undefined, ended: boolean): boolean {
+  return current === 'harbor' || reached === true || (current === 'mountain' && ended);
 }
 
 export function careerFromSearch(search: string): CareerSlot | undefined {

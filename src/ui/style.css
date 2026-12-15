@@ -837,6 +837,14 @@ button.sheet {
   border-top: 1px solid var(--faint);
 }
 
+.shift-scores {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
 .service-row {
   padding: 5px 0;
 }
@@ -2111,17 +2119,28 @@ button.link {
   background: repeating-linear-gradient(90deg, var(--shade) 0 1px, transparent 1px 12px), var(--street);
 }
 
+.map-album-preview.harbor-chart {
+  background: color-mix(in srgb, var(--map-preview-water) 25%, var(--paper));
+}
+
+.harbor-chart .map-preview-block {
+  border-radius: 10% 6% 14% 8%;
+}
+
+.map-preview-block.innerPort,
 .map-preview-block.office,
 .map-preview-block.eastStation,
 .map-preview-block.eastSlope {
   background-color: color-mix(in srgb, var(--map-preview-water) 20%, var(--paper));
 }
 
+.map-preview-block.eastBay,
 .map-preview-block.campus,
 .map-preview-block.summit {
   background-color: color-mix(in srgb, var(--map-preview-park) 26%, var(--paper));
 }
 
+.map-preview-block.westPier,
 .map-preview-block.southMarket,
 .map-preview-block.waterMarket,
 .map-preview-block.valleyPlaza {
@@ -3248,6 +3267,18 @@ button.link {
 .pad-forecast {
   padding: 8px 18px 10px;
   font-size: 15px;
+}
+
+.pad-counts {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.pad-counts button[aria-pressed="true"] {
+  font-weight: 700;
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
 }
 
 .pad-actions {

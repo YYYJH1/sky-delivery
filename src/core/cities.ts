@@ -1,4 +1,5 @@
-import { WATER_TOWN_MAP } from '../content/cities_v1.ts';
+import { HARBOR_MAP } from '../content/harbor_v1.ts';
+import { CITY_IDS, WATER_TOWN_MAP } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import { EAST_STATION_MAP, MAP_V1 } from '../content/map_v1.ts';
 import { MOUNTAIN_CARGO_OPEN } from '../content/mountain_rules_v1.ts';
@@ -8,7 +9,7 @@ import type { TransferRules } from './transfer/types.ts';
 import type { SimConfig } from './types.ts';
 
 export function isCityId(value: unknown): value is CityId {
-  return value === 'original' || value === 'waterTown' || value === 'mountain';
+  return CITY_IDS.some(id => id === value);
 }
 
 /** 原城。南岸街市、东站街区、经营周、片区活动这些结局之后的内容只在原城有，水乡和山城没有。 */
@@ -17,11 +18,12 @@ export function isOriginalCity(city?: CityId): boolean {
 }
 
 export function mapForCity(city: CityId = 'original'): MapV1 {
+  if (city === 'harbor') return HARBOR_MAP;
   return city === 'waterTown' ? WATER_TOWN_MAP : city === 'mountain' ? MOUNTAIN_MAP : EAST_STATION_MAP;
 }
 
 export function startingMapForCity(city: CityId = 'original'): MapV1 {
-  return city === 'waterTown' ? WATER_TOWN_MAP : city === 'mountain' ? MOUNTAIN_MAP : MAP_V1;
+  return city === 'original' ? MAP_V1 : mapForCity(city);
 }
 
 /** 城市的地面配送内容表：地图表里的 ground。没有路网的城市（原城、水乡）没有，经营模式里没有车库和车，也没有定时限飞。 */

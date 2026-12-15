@@ -18,7 +18,13 @@ Click a ticket on the map to send your first drone. Dispatch becomes automatic a
 
 ## Cities and operating weeks
 
-Expand from Old Street to East Station. Reach the first ending to unlock Water Town in 菜单 → 地图. Finish Water Town to unlock Mountain City. Each city keeps its own saves.
+Expand from Old Street to East Station. Reach the first ending to unlock Water Town in 菜单 → 地图. Finish Water Town to unlock Mountain City, then finish Mountain City to unlock Harbor City. Each city keeps its own saves.
+
+**Harbor City (滨海)**　Start at the inner harbor. Lunch orders head west to the fish market. Dinner orders head east to the bay. Island restaurants also deliver to the mainland. Before opening an island, check the minimum total for access, a station and a drone. Select 查看本区 to zoom in.
+
+If any east island orders missed their dinner deadline, look for 选址配机 on the district note. Four drones are selected by default. Choose fewer or select 只建点 for the pad alone. Check the total and remaining balance before you click a roof. Clicking buys the selected package. Reach four stars in all three districts to finish the story, then keep playing.
+
+**Dispatch in all four cities**　In 配送数据, switch between lunch and dinner to compare on-time deliveries for the same shift on two days. Starting the day after you reach a city’s ending, results are recorded each night and grouped into seven-day weeks. Open 本城七日记 to see daily targets and last week’s results.
 
 | Where | What to try |
 |---|---|

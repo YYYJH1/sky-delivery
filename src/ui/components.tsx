@@ -6,7 +6,7 @@
 // 物件是纸做的：小票是点阵字加锯齿的下沿，纸条是纸白底加蓝黑细边，价签切角打孔，都配一张代码画的背景图（Sheet）。
 import { Fragment } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { BASE_COLORS } from '../content/palette.ts';
 import { ROOF_ART } from '../content/roof-art.ts';
 import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.zh.ts';
@@ -46,6 +46,9 @@ import {
   blocked,
   buildKind,
   buildMode,
+  cityTravel,
+  padBundle,
+  padFleetSize,
   businessOpen,
   cardHeight,
   challengePanel,
@@ -113,11 +116,38 @@ export function Ticket({ d }: { d: UiData }) {
   );
 }
 
+function ShiftComparison({ d }: { d: UiData }) {
+  const [peak, setPeak] = useState<'noon' | 'evening' | null>(null);
+  const s = d.shifts.find(row => row.peak === peak) ?? d.shifts[0];
+  if (!s) return null;
+  const words = STR.shiftReview;
+  return (
+    <section class="service-list" data-part="shift-review">
+      <strong>{words.title}</strong>
+      <div class="pad-counts">
+        {d.shifts.map(r => <button key={r.peak} class="business-action" type="button"
+          data-part={`shift-review-${r.peak}`} aria-pressed={r === s}
+          onClick={() => setPeak(r.peak)}>{peakName(r.peak)}</button>)}
+      </div>
+      <div data-part="shift-heading">{s.title}</div>
+      {s.rows.map(row => <div class="shift-scores" key={row.text}>
+        <span>{row.text}</span><small>{row.previous}</small>
+      </div>)}
+      {s.tip && <p>{s.tip}</p>}
+      {d.board && <button class="business-action" type="button" data-part="shift-board"
+        onClick={() => actions.openDispatchSettings('manual', s.peak)}>
+        {d.board.tabs ? fmt(words.open, { peak: peakName(s.peak) }) : words.shared}
+      </button>}
+    </section>
+  );
+}
+
 function ServicePanel({ d }: { d: UiData }) {
   const view = d.service;
   const scroll = useRef<HTMLDivElement>(null);
   const report = useRef<HTMLElement>(null);
   const regulars = useRef<HTMLElement>(null);
+  const week = useRef<HTMLElement>(null);
   const routePeaks = useRef<HTMLElement>(null);
   const hasRoutes = d.routePeaks.length > 0 && !mapFailed.value;
   const hasForecast = forecastReviewAvailable.value;
@@ -146,6 +176,8 @@ function ServicePanel({ d }: { d: UiData }) {
             aria-pressed={forecastOptions} onClick={actions.toggleForecastOptions}>
             {forecastOptions ? STR.hud.forecast.hideOptions : STR.hud.forecast.showOptions}
           </button>}
+          {d.cityWeek && <a class="link" href="#service-city-week" data-part="service-jump-city-week"
+            onClick={(event) => jumpTo(event, week.current)}>{STR.cityWeek.title}</a>}
           {hasRoutes ? (
             <a class="link" href="#service-route-peaks" data-part="service-jump-routes" onClick={(event) => jumpTo(event, routePeaks.current)}>{STR.routes.recent}</a>
           ) : null}
@@ -159,6 +191,17 @@ function ServicePanel({ d }: { d: UiData }) {
       )}
       <div class="service-scroll" data-part="service-scroll" ref={scroll}>
         <p>{view.next}</p>
+        <ShiftComparison d={d} />
+        {d.cityWeek && <section id="service-city-week" ref={week} tabIndex={-1} class="service-list" data-part="city-week">
+          <strong>{STR.cityWeek.title}</strong>
+          <div>{d.cityWeek.title}</div>
+          <div>{d.cityWeek.previous ?? STR.cityWeek.start}</div>
+          <p>{d.cityWeek.goal}</p>
+          <small>{d.cityWeek.legend}</small>
+          {d.cityWeek.rows.map(r => <div class="shift-scores" key={r.day}>
+            <span>{r.day}</span><small>{r.score}</small><span>{r.status}</span>
+          </div>)}
+        </section>}
         <p class="anniversary" data-part="service-anniversary">{view.anniversary}</p>
         {view.discounts > 0 ? <p>{fmt(STR.service.discounts, { count: view.discounts })}</p> : null}
         {view.milestones.length > 0 ? (
@@ -251,6 +294,7 @@ export function LivePanel({ d }: { d: UiData }) {
             {r.farthest ? <MarkUnderline seed={30 + r.district} /> : null}
           </span>
           {r.goal === null ? null : <span class="live-goal">{r.goal}</span>}
+          {r.hint ? <span class="live-goal" data-part="live-hint">{r.hint}</span> : null}
         </div>
       ))}
     </Sheet>
@@ -521,7 +565,7 @@ export function PriceTags({ d }: { d: UiData }) {
       {d.padBuild === null ? null : (
         <Tag
           part="tag-pad"
-          text={fmt(STR.hud.price.buildLandingPad, { price: d.padBuild.tag.price })}
+          text={fmt(padBundle.value && cityTravel.value.current === 'harbor' ? STR.hud.districtNote.allPads : STR.hud.price.buildLandingPad, { price: d.padBuild.tag.price })}
           seed={26}
           dim={d.padBuild.tag.dim}
           on={buildMode.value && buildKind.value === 'buildLandingPad'}
@@ -594,7 +638,8 @@ function PadForecast({ d }: { d: UiData }) {
   if (!buildMode.value || buildKind.value !== 'buildLandingPad' || pad === null) return null;
   const assessment = roofForecast.value;
   const busy = assessment === 'running';
-  const canForecast = d.forecast !== null && challengePanel.value === null;
+  const bayBundle = padBundle.value && cityTravel.value.current === 'harbor';
+  const canForecast = !bayBundle && d.forecast !== null && challengePanel.value === null;
   return (
     <Sheet kind="strip" seed={27} class="block paper pad-forecast" part="pad-forecast">
       <div class="pad-actions">
@@ -612,6 +657,16 @@ function PadForecast({ d }: { d: UiData }) {
         )}
         <PanelClose part="cancel-pad-build" label={STR.hud.cancelBuild} onClose={actions.cancelBuild} inline />
       </div>
+      {bayBundle ? <div data-part="bay-pad-order">
+        <div class="pad-counts">
+          {[0, 1, 2, 3, 4].map(count => <button key={count} type="button" class="business-action"
+            data-part={`pad-count-${count}`} aria-pressed={padFleetSize.value === count}
+            onClick={() => actions.choosePadFleet(count)}>
+            {count === 0 ? STR.hud.districtNote.padEmpty : fmt(STR.hud.districtNote.padCount, { count })}
+          </button>)}
+        </div>
+        {STR.hud.districtNote.bayPadOrder}
+      </div> : null}
       {canForecast ? <div>{fmt(STR.hud.pad.scope, { drones: pad.drones, sequences: pad.sequences })}</div> : null}
       {assessment === null || assessment === 'running' ? null : (
         <div aria-live="polite">

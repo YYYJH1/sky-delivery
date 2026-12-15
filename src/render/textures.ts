@@ -340,6 +340,7 @@ function drawFlagDecoration(ctx: Ctx, theme: Theme, x: number, y: number): void 
 }
 
 export interface StationTextureKey {
+  readonly bays?: number;
   readonly w: number;
   readonly h: number;
   readonly color: number;
@@ -375,8 +376,8 @@ export class DynamicTextures {
   /** 站点屋顶，原点在屋顶左上角。 */
   station(k: StationTextureKey): Texture {
     const shadow = Math.round(k.h * 0.09);
-    return this.cached(`st:${k.w}:${k.h}:${k.color}:${k.number}:${k.annex === true ? 1 : 0}${k.decoration ?? ''}`, () => {
-      const art: StationArt = { w: k.w, h: k.h, number: k.number, color: mapStationColor(this.theme.pal, k.color), font: this.fonts.serif, shadow, annex: k.annex === true };
+    return this.cached(`st:${k.bays ?? 0}:${k.w}:${k.h}:${k.color}:${k.number}:${k.annex === true ? 1 : 0}${k.decoration ?? ''}`, () => {
+      const art: StationArt = { bays: k.bays ?? 0, w: k.w, h: k.h, number: k.number, color: mapStationColor(this.theme.pal, k.color), font: this.fonts.serif, shadow, annex: k.annex === true };
       return standalone(k.w + shadow + 4, k.h + shadow + 4, 2, 2, (ctx) => {
         drawStationRoof(ctx, this.theme, art);
         if (k.decoration === undefined || k.decoration === 'none') return;

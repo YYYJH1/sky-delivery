@@ -303,6 +303,7 @@ export interface OpenDistrictTag {
   readonly bundle?: CampusBundle;
   readonly southMarketBudget?: number;
   readonly eastStationBudget?: number;
+  readonly islandBudget?: number;
   readonly office?: OfficePreview;
 }
 
@@ -373,11 +374,13 @@ export function openDistrictTags(state: SimState): OpenDistrictTag[] {
     const bundle: CampusBundle | undefined = startupBudget === undefined ? undefined
       : { total: startupBudget, shortfall: Math.max(0, startupBudget - wholeMoney(money)) };
     const office = key === 'showOffice' && original ? officePreview(state, district, quote.price) : undefined;
-    const localRoof = southMarket || eastStation ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
-    const localBudget = quote.price + localRoof + OFFICE_STARTER_FLEET_PRICE;
+    const island = state.config.city === 'harbor' && regularStationCount(state) < maxStationsOf('harbor');
+    const localRoof = southMarket || eastStation || island ? Math.min(...candidateRoofs(state, 'buildStation', district).map((roof) => roof.price)) : Infinity;
+    const localBudget = quote.price + localRoof + (island ? dronePrice(1, state.config.city) : OFFICE_STARTER_FLEET_PRICE);
     out.push({ district, price: quote.price, ok: quote.ok, dim: money < quote.price, reason: quote.reason, command,
       ...(startupBudget === undefined ? {} : { startupBudget }), ...(bundle === undefined ? {} : { bundle }), ...(office === undefined ? {} : { office }),
-      ...(Number.isFinite(localBudget) ? eastStation ? { eastStationBudget: localBudget } : { southMarketBudget: localBudget } : {}) });
+      ...(!Number.isFinite(localBudget) ? {} : island ? { islandBudget: localBudget }
+        : eastStation ? { eastStationBudget: localBudget } : { southMarketBudget: localBudget }) });
   });
   return out;
 }
@@ -412,23 +415,23 @@ export function campusGroupText(bundle: CampusBundle, openingPrice: number): Cam
 
 // ---- 起降点连同无人机一起买 ----
 
-/** 在一块屋顶上建起降点并配满无人机的合计价：起降点的价加上配满无人机和停机位的价。 */
-export function padBundlePrice(roofPrice: number): number {
-  return roofPrice + landingPadFleetPrice();
+/** 在一块屋顶上建起降点并按选定架数配机的合计价：起降点的价加上按选定架数配机和停机位的价。 */
+export function padBundlePrice(roofPrice: number, count?: number): number {
+  return roofPrice + landingPadFleetPrice(count);
 }
 
-/** 余额够不够在这块屋顶上建起降点并配满无人机。余额按显示的整数算。 */
-export function padBundleAffordable(roofPrice: number, money: number): boolean {
-  return wholeMoney(money) >= padBundlePrice(roofPrice);
+/** 余额够不够在这块屋顶上建起降点并按选定架数配机。余额按显示的整数算。 */
+export function padBundleAffordable(roofPrice: number, money: number, count?: number): boolean {
+  return wholeMoney(money) >= padBundlePrice(roofPrice, count);
 }
 
 /**
- * 新起降点配满无人机要依次发的命令。建点时自带 baysAtBuild 个停机位，
+ * 新起降点按选定架数配机要依次发的命令。建点时自带 baysAtBuild 个停机位，
  * 第几架无人机超出自带的停机位，就在买它之前先加一个停机位。价格合计与核心的 landingPadFleetPrice 相同。
  */
-export function padFleetCommands(station: number): Command[] {
+export function padFleetCommands(station: number, count: number = LANDING_PADS_V1.bayLimit): Command[] {
   const commands: Command[] = [];
-  for (let n = 1; n <= LANDING_PADS_V1.bayLimit; n++) {
+  for (let n = 1; n <= count; n++) {
     if (n > LANDING_PADS_V1.baysAtBuild) commands.push({ type: 'buyBay', station });
     commands.push({ type: 'buyDrone', station });
   }
@@ -445,11 +448,12 @@ export interface PadBundleResult {
   readonly station: number | null;
 }
 
-/** 建起降点，再配满无人机。中途有一条命令不成功就停下，已经买下的留着。 */
-export function buildPadWithFleet(run: RunCommand, roof: number): PadBundleResult {
+/** 建起降点，再按选定架数配机。中途有一条命令不成功就停下，已经买下的留着。 */
+export function buildPadWithFleet(run: RunCommand, roof: number, count: number = LANDING_PADS_V1.bayLimit): PadBundleResult {
+  if (!Number.isInteger(count) || count < 0 || count > LANDING_PADS_V1.bayLimit) return { done: false, station: null };
   const built = run({ type: 'buildLandingPad', roof });
   if (!built.ok) return { done: false, station: null };
-  for (const command of padFleetCommands(built.id)) {
+  for (const command of padFleetCommands(built.id, count)) {
     if (!run(command).ok) return { done: false, station: built.id };
   }
   return { done: true, station: built.id };

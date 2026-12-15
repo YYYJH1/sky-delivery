@@ -388,3 +388,21 @@ export function renderMusicDay(sampleRate: number = MUSIC_RATE): Float32Array {
 export function renderMusicNight(sampleRate: number = MUSIC_RATE): Float32Array {
   return renderMusic('night', sampleRate);
 }
+
+// 高峰多一层轻短的木质敲击。四小节一个循环，尾音在下一拍前消失。
+export function renderRush(): Float32Array {
+  const beat = MUSIC_RATE * 60 / MUSIC_BPM.day;
+  const samples = new Float32Array(Math.round(16 * beat));
+  for (const tick of [0, 3, 6, 8, 11, 14, 15, 16, 19, 22, 24, 27, 30]) {
+    const start = Math.round(tick * beat / 2);
+    const accent = tick % 8 === 0;
+    const pitch = accent ? 220 : 440;
+    for (let i = 0; i < MUSIC_RATE * 0.16; i++) {
+      const t = i / MUSIC_RATE;
+      const phase = TWO_PI * pitch * t;
+      const envelope = Math.min(1, 300 * t) * Math.exp(-40 * t) * (1 - t / 0.16);
+      samples[start + i] = (accent ? 0.058 : 0.031) * envelope * (Math.sin(phase) + 0.35 * Math.sin(2.4 * phase));
+    }
+  }
+  return samples;
+}

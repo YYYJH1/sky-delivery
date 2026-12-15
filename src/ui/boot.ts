@@ -98,6 +98,7 @@ export interface CityBoot {
   readonly waterTownReached: boolean;
   /** 山城可以进了：水乡有过结局，或者山城已有存档。 */
   readonly mountainReached: boolean;
+  readonly harborReached: boolean;
   readonly originalCompleted: boolean;
   /** 元数据读取失败，或存档是更新的版本写的时，禁止自动写入，以保留已有经营档。 */
   readonly save: SlotOptions | null;
@@ -130,17 +131,17 @@ export async function readCityArchive(store: KeyValueStore, city: CityId, namesp
   }
 }
 
-/** 记结局的键：原城是 original-ending，水乡是 water-town-ending。 */
-function endingKey(city: 'original' | 'waterTown', namespace = DEFAULT_NAMESPACE): string {
-  return `${namespace}${city === 'original' ? 'original-ending' : 'water-town-ending'}`;
+/** 前三城各自保留结局标记。 */
+function endingKey(city: 'original' | 'waterTown' | 'mountain', namespace = DEFAULT_NAMESPACE): string {
+  return `${namespace}${city === 'original' ? 'original-ending' : city === 'waterTown' ? 'water-town-ending' : 'mountain-ending'}`;
 }
 
-/** 回退到早期进度以前，记住玩家已获得的城市入口：原城的结局开放水乡，水乡的结局开放山城。 */
-export async function rememberCityEnding(store: KeyValueStore, city: 'original' | 'waterTown', namespace?: string): Promise<void> {
+/** 回退到早期进度以前，记住玩家已获得的城市入口：原城、水乡、山城的结局分别开放下一座城市。 */
+export async function rememberCityEnding(store: KeyValueStore, city: 'original' | 'waterTown' | 'mountain', namespace?: string): Promise<void> {
   await store.set(endingKey(city, namespace), '1');
 }
 
-export async function cityEndingRemembered(store: KeyValueStore, city: 'original' | 'waterTown', namespace?: string): Promise<boolean> {
+export async function cityEndingRemembered(store: KeyValueStore, city: 'original' | 'waterTown' | 'mountain', namespace?: string): Promise<boolean> {
   try {
     return (await store.get(endingKey(city, namespace))) === '1';
   } catch {
@@ -167,9 +168,13 @@ export async function originalCareerCompleted(store: KeyValueStore, namespace?: 
 
 /** 水乡有过结局：记过结局，或者水乡任一经营档的存档里有结局。山城据此开放。 */
 export async function waterTownCareerCompleted(store: KeyValueStore, namespace?: string): Promise<boolean> {
-  if (await cityEndingRemembered(store, 'waterTown', namespace)) return true;
+  return finishedCareer(store, 'waterTown', namespace);
+}
+
+async function finishedCareer(store: KeyValueStore, city: 'waterTown' | 'mountain', namespace?: string): Promise<boolean> {
+  if (await cityEndingRemembered(store, city, namespace)) return true;
   for (const slot of CAREER_SLOTS) {
-    const archive = await readCareerEvidence(store, 'waterTown', slot, namespace).catch(() => null);
+    const archive = await readCareerEvidence(store, city, slot, namespace).catch(() => null);
     if (archive?.state.campaign?.ending != null) return true;
   }
   return false;
@@ -201,29 +206,39 @@ export async function bootCity(store: KeyValueStore, wallMs: number, seed: numbe
   const candidate = await bootCareer(store, wallMs, seed, requested, namespace, fromCheckpoint, slot);
   const originalCompleted = (requested === 'original' && candidate.booted.state.campaign?.ending != null)
     || await originalCareerCompleted(store, namespace);
+  // 两局任一局完成山城就开放滨海。已导入的滨海档仍可独立续玩。
+  const harborReached = (requested === 'mountain' && candidate.booted.state.campaign?.ending != null)
+    || (requested === 'harbor' && candidate.booted.savedStep !== null)
+    || await finishedCareer(store, 'mountain', namespace)
+    || await readCityArchive(store, 'harbor', namespace) !== null;
+  if (requested === 'harbor') {
+    if (harborReached) return { ...candidate, waterTownReached: true, mountainReached: true, harborReached, originalCompleted };
+    return bootCity(store, wallMs, seed, 'mountain', namespace);
+  }
   if (requested === 'mountain') {
     const waterCompleted = await waterTownCareerCompleted(store, namespace);
-    if (candidate.booted.savedStep !== null || waterCompleted) {
-      return { ...candidate, waterTownReached: true, mountainReached: true, originalCompleted };
+    if (candidate.booted.savedStep !== null || waterCompleted || harborReached) {
+      return { ...candidate, waterTownReached: true, mountainReached: true, harborReached, originalCompleted };
     }
     // 水乡还没有结局，进不了山城：改进水乡，水乡也进不了时进原城
     const fallback = await bootCity(store, wallMs, seed, 'waterTown', namespace, false, slot);
     return { ...fallback, mountainReached: false };
   }
   if (requested === 'waterTown') {
-    const mountainReached = candidate.booted.state.campaign?.ending != null || await mountainArchiveReached(store, namespace);
-    if (candidate.booted.savedStep !== null || originalCompleted) return { ...candidate, waterTownReached: true, mountainReached, originalCompleted };
+    const mountainReached = harborReached || candidate.booted.state.campaign?.ending != null || await mountainArchiveReached(store, namespace);
+    if (candidate.booted.savedStep !== null || originalCompleted || harborReached) return { ...candidate, waterTownReached: true, mountainReached, harborReached, originalCompleted };
     const original = await bootCareer(store, wallMs, seed, 'original', namespace, false);
-    return { ...original, waterTownReached: false, mountainReached: false, originalCompleted };
+    return { ...original, waterTownReached: false, mountainReached: false, harborReached, originalCompleted };
   }
-  const waterTownReached = originalCompleted || await readCityArchive(store, 'waterTown', namespace) !== null;
-  const mountainReached = await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace);
-  return { ...candidate, waterTownReached, mountainReached, originalCompleted };
+  const waterTownReached = harborReached || originalCompleted || await readCityArchive(store, 'waterTown', namespace) !== null;
+  const mountainReached = harborReached || await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace);
+  return { ...candidate, waterTownReached, mountainReached, harborReached, originalCompleted };
 }
 
 /** 山城可以经营：水乡有过结局，或者山城已经有存档。地图册里山城的卡和谷地夜市用同一个条件。 */
 export async function mountainCareerReached(store: KeyValueStore, namespace?: string): Promise<boolean> {
-  return await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace);
+  return await waterTownCareerCompleted(store, namespace) || await mountainArchiveReached(store, namespace)
+    || await cityEndingRemembered(store, 'mountain', namespace) || await readCityArchive(store, 'harbor', namespace) !== null;
 }
 
 /** 山城已经有存档：玩家进过山城。 */

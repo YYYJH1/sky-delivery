@@ -6,7 +6,7 @@ import type { SoundId } from '../src/audio/catalog.ts';
 import { MAX_GAP_STEPS, NIGHT_FROM_TICK, RECENT_STEPS, isNight, soundsBetween, takeSnapshot } from '../src/audio/triggers.ts';
 import type { AudioSnapshot } from '../src/audio/triggers.ts';
 import {
-  DAY_STEPS,
+  DAY_STEPS, EXPRESS_LINE, CROSS_DISTRICT_LINE,
   DroneState,
   PROMISE_STEPS,
   TAKEOFF_STEPS,
@@ -232,6 +232,18 @@ describe('takeSnapshot：从真实的状态抄快照', () => {
     expect(JSON.stringify(snapshot)).toBe(frozen);
   });
 
+  it.each([[EXPRESS_LINE, 240], [CROSS_DISTRICT_LINE, 420], [-1, 300]])('业务 %i 的声音按承诺步数 %i 判定', (line, limit) => {
+    for (const elapsed of [limit - 1, limit, limit + 1]) {
+      const state = quietState();
+      const o = outcomeOrder(state, { district: 0, tOrder: 800, delivered: 800 + elapsed });
+      o.line = line;
+      state.step = o.tDeliver;
+      const prev = takeSnapshot(state);
+      state.step++;
+      expect(soundsBetween(prev, takeSnapshot(state)).includes('onTime')).toBe(elapsed <= limit);
+    }
+  });
+
   it('订单结果：送达的按承诺时间分准时和超时，退单单列，大单有标记，没有结果的和太早的不算', () => {
     const state = quietState();
     outcomeOrder(state, { district: 0, tOrder: 0, delivered: 100 }); // 结果太早
@@ -413,4 +425,11 @@ describe('用真实的核心检查触发', () => {
     recordPeakSummary(loaded, 0, 'noon');
     expect(soundsBetween(before, takeSnapshot(loaded))).toEqual([]);
   });
+});
+
+it('暂停建站复用落卡声，原地观察、退回和读档保持安静', () => {
+  expect(between({stations: 1}, {stations: 2}, 0)).toEqual(['rule']);
+  expect(between({stations: 2}, {stations: 2}, 0)).toEqual([]);
+  expect(between({stations: 2}, {stations: 1}, 0)).toEqual([]);
+  expect(between({stations: 1}, {stations: 2}, -1)).toEqual([]);
 });

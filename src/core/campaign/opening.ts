@@ -5,6 +5,7 @@ import type { CityId } from '../../content/cities_v1.ts';
 import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE } from '../../content/districts_v1.ts';
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { MOUNTAIN_DISTRICT_RATES } from '../../content/mountain_rules_v1.ts';
+import { HARBOR_RATES } from '../../content/harbor_v1.ts';
 import { isOriginalCity } from '../cities.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { SimState } from '../types.ts';
@@ -35,6 +36,7 @@ export function openingMultiplier(district: number, day: number, city?: CityId):
 }
 
 function openingTable(district: number, city?: CityId): readonly number[] {
+  if (city === 'harbor') return HARBOR_RATES[district]?.opening ?? [];
   if (city === 'mountain') return MOUNTAIN_DISTRICT_RATES[district]?.opening ?? [];
   if (district === DISTRICT_EAST_STATION) return EAST_STATION_RATE.opening;
   return district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_RATE.opening : DISTRICT_RATES_V1[district]?.opening ?? [];

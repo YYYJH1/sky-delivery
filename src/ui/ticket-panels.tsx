@@ -249,6 +249,10 @@ export function SummaryTicket({ d }: { d: UiData }) {
             {s.night.map(line => <div key={line}>{line}</div>)}
             <p class="review-hint">{STR.summary.night.hint}</p>
           </section> : null}
+          {s.bay ? <section class="review-section" data-part="summary-bay">
+            <h3>{STR.summary.bay.title}</h3>
+            {s.bay.map(line => <div key={line}>{line}</div>)}
+          </section> : null}
           {s.campus ? <section class="review-section" data-part="summary-campus">
             <h3>{STR.summary.campus.title}</h3>
             {s.campus.map(line => <div key={line}>{line}</div>)}

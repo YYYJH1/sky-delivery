@@ -114,9 +114,9 @@ function lockText(key: RuleLock, city?: CityId): string | null {
     case 'zoneColumn':
       return STR.board.locked.zone;
     case 'prioDistrict':
-      return city === 'waterTown' ? STR.city.marketPrio : city === 'mountain' ? STR.city.valleyPrio : STR.board.locked.prioDistrict;
+      return city === 'harbor' ? STR.city.pierPrio : city === 'waterTown' ? STR.city.marketPrio : city === 'mountain' ? STR.city.valleyPrio : STR.board.locked.prioDistrict;
     case 'roundtrip':
-      return city === 'waterTown' ? STR.city.marketRoundtrip : city === 'mountain' ? STR.city.valleyRoundtrip : STR.board.locked.roundtrip;
+      return city === 'harbor' ? STR.city.pierRoundtrip : city === 'waterTown' ? STR.city.marketRoundtrip : city === 'mountain' ? STR.city.valleyRoundtrip : STR.board.locked.roundtrip;
     case 'firstBusiness':
       return STR.board.locked.income;
     default:

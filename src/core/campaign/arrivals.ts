@@ -1,5 +1,6 @@
 // 经营模式的订单：开局的五张固定订单，以及开局结束之后每个开通的片区各自产生的随机订单。
 import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
+import { HARBOR_RATES } from '../../content/harbor_v1.ts';
 import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
@@ -31,6 +32,7 @@ import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.
 /** 各片区一天里每一步的相对来单率，由内容表的控制点算出。 */
 const ORIGINAL_DISTRICT_RATES = [...DISTRICT_RATES_V1, SOUTH_MARKET_RATE, EAST_STATION_RATE];
 const DISTRICT_CURVES = ORIGINAL_DISTRICT_RATES.map((d) => curveSteps(d.curveSeconds, d.curveRate));
+const HARBOR_CURVES = HARBOR_RATES.map(d => curveSteps(d.curveSeconds, d.curveRate));
 const WATER_MARKET_CURVE = curveSteps(WATER_MARKET_RATE.curveSeconds, WATER_MARKET_RATE.curveRate);
 const MOUNTAIN_CURVES = MOUNTAIN_DISTRICT_RATES.map((d) => curveSteps(d.curveSeconds, d.curveRate));
 
@@ -44,6 +46,10 @@ export function openingOrdersOf(city?: CityId): readonly OpeningOrderV1[] {
  * 开业期倍数见 opening.ts，不在开业期里是 1，缺省也是 1。山城再乘周末倍数，day 是游戏日（从 0 数起），不给时按平日算。
  */
 export function districtLambda(district: number, tickOfDay: number, star: number, opening = 1, city?: CityId, day?: number): number {
+  if (city === 'harbor') {
+    const factor = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1]!;
+    return (HARBOR_RATES[district]!.baseRate / 60) * HARBOR_CURVES[district]![tickOfDay]! * factor * opening * DT;
+  }
   if (city === 'mountain') {
     const multiplier = STAR_MULTIPLIER_V1[Math.min(Math.max(star, 1), STAR_MULTIPLIER_V1.length) - 1] as number;
     const curve = MOUNTAIN_CURVES[district]?.[tickOfDay] as number;
@@ -90,6 +96,27 @@ function openingResolved(state: SimState, campaign: CampaignState): boolean {
   });
 }
 
+// 午市和晚市，靠岸的店先向岛上送餐，随后堤岸住户更常向同一座岛点餐。
+// 只重分已开店铺的权重，保留原来的距离、热度和每单的随机数消耗。
+function harborWeights(state: SimState, district: number, cumulative: readonly number[]) {
+  const second = (state.step % DAY_STEPS) / STEPS_PER_SECOND;
+  const island = second >= 60 && second < 145 ? 1 : second >= 215 && second < 305 ? 2 : 0;
+  if (!island) return cumulative;
+  if (district === 0 && second < (island === 1 ? 95 : 250)) return cumulative;
+  const source = district === 0 ? island : 0;
+  let total = 0;
+  return cumulative.map((sum, i) => {
+    const weight = sum - (cumulative[i - 1] ?? 0);
+    const shop = state.world.merchants[i]!;
+    // 岛上两处码头各自接内港一侧的单，少让午晚两拨无人机从另一座岛横穿海湾。
+    const farIsland = district !== 0 && shop.district !== 0 && shop.district !== district;
+    const sameBank = (shop.x < state.world.width / 2) === (district === 1);
+    const weightAtPier = district === 0 ? 9 : district !== island ? 1 : sameBank ? 2.2 : 0.6;
+    total += weight * (farIsland ? 0.25 : shop.district === source ? weightAtPier : 1);
+    return total;
+  });
+}
+
 /** 在开通的片区里抽一张随机订单：楼在片区里等概率，店在全部已开张的店里按权重抽。 */
 function generateOrder(state: SimState, campaign: CampaignState, district: number, event: BusinessEvent | null, rng: RngState, localOffice: boolean): void {
   const uBuilding = nextFloat(rng);
@@ -99,7 +126,8 @@ function generateOrder(state: SimState, campaign: CampaignState, district: numbe
   const candidates = state.world.buildingsByDistrict[district] as number[];
   const building = candidates[Math.min(Math.floor(uBuilding * candidates.length), candidates.length - 1)] as number;
   const weights = campaign.cumWeights[building]!;
-  const cum = localOffice ? officeWeights(state, weights) : weights;
+  const cum = localOffice ? officeWeights(state, weights)
+    : state.config.city === 'harbor' ? harborWeights(state, district, weights) : weights;
   const merchant = searchCumulative(cum, uMerchant * (cum[cum.length - 1] as number));
   const spec = {
     merchant,

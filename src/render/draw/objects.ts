@@ -244,6 +244,7 @@ export function drawRail(ctx: Ctx, theme: Theme, x0: number, y: number, x1: numb
 
 // ---- 站点 ----
 export interface StationArt {
+  readonly bays?: number;
   readonly w: number;
   readonly h: number;
   readonly number: string;
@@ -283,6 +284,14 @@ export function drawStationRoof(ctx: Ctx, theme: Theme, art: StationArt): void {
   ctx.setLineDash([7, 5]);
   strokeWith(ctx, pal.paper, 1.4, 0.9);
   ctx.setLineDash([]);
+  // 屋顶下沿的停机灯随实际机位增加，不改变点击区域。
+  const lights = art.bays ?? 0;
+  const spacing = Math.min(8, (w - 16) / Math.max(1, lights));
+  for (let i = 0; i < lights; i++) {
+    const x = 9 + spacing * (i + 0.5);
+    strokeLine(ctx, x, h-4, x, h-2, pal.ink, 4);
+    strokeLine(ctx, x, h-4, x, h-2, pal.paper, 2.5);
+  }
   // 起降圈和编号
   const { cx, cy, r } = landingCircle(w, h);
   if (!art.annex) {
