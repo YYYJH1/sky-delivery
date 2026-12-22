@@ -371,10 +371,14 @@ describe('桌面版的程序库清单多一行 Electron，清单下多一句说�
     expect(panel).toContain("class={desktop ? 'block paper menu credits-panel credits-desktop' : 'block paper menu credits-panel'}");
     const css = readFileSync(join(UI, 'shell.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(/\.credits-license-text\s*\{[^}]*max-height:\s*max\(220px, calc\(max\(100vh, 720px\) \/ var\(--s\) - var\(--credits-above\)\)\)/.test(css)).toBe(true);
-    expect(/\.credits-panel\s*\{[^}]*--credits-above:\s*(\d+)px/.exec(css)?.[1]).toBe('700');
-    const desktopAbove = Number(/\.credits-panel\.credits-desktop\s*\{[^}]*--credits-above:\s*(\d+)px/.exec(css)?.[1]);
+    // 上面有日程纸条时跟着它的下沿走，标题画面上没有纸条，用后备值。这里按后备值加出框以外的部分占的高度
+    const aboveOf = (selector: string): number => {
+      const m = new RegExp(`${selector}\\s*\\{[^}]*--credits-above:\\s*calc\\(var\\(--strip-bottom, (\\d+)px\\) \\+ (\\d+)px\\)`).exec(css);
+      return Number(m?.[1]) + Number(m?.[2]);
+    };
+    expect(aboveOf('\\.credits-panel')).toBe(700);
     // 多出来的一行清单和一句说明高 62 像素（1920 × 1080 的窗口里量得的）
-    expect(desktopAbove).toBe(762);
+    expect(aboveOf('\\.credits-panel\\.credits-desktop')).toBe(762);
   });
 });
 

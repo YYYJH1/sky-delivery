@@ -9,6 +9,11 @@
   outline: none;
 }
 
+/* 标题画面上没有日程纸条，从这里打开的面板不按它让位 */
+.title-layer ~ .menu-corner {
+  --strip-bottom: initial;
+}
+
 /* 压暗的一层：盖住静止的地图，也挡住对地图的点击 */
 .title-dim {
   position: absolute;
@@ -220,9 +225,14 @@
 /* ---- 制作人员页 ----
    面板宽 840：许可证原文是 80 列左右的等宽排版，框里放得下一整行，不会在行中间折断。
    面板自己不滚动（overflow 和设置页一样改回 visible，菜单样式的 auto 会让纸的投影多出 5 像素的滚动高度），
-   只有许可全文的框滚动，框的最大高度按窗口高度留出上面的清单和标题。--credits-above 是框以外的部分占的高度。 */
+   只有许可全文的框滚动，框的最大高度按窗口高度留出上面的清单和标题。--credits-above 是框以外的部分占的高度，含上边距。
+   从结局纸条打开时上面有日程纸条，面板从纸条下面开始。 */
+.credits-corner {
+  padding-top: calc(var(--strip-bottom, 79px) + 3px);
+}
+
 .credits-panel {
-  --credits-above: 700px;
+  --credits-above: calc(var(--strip-bottom, 79px) + 621px);
   width: 840px;
   background: var(--paper);
   overflow: visible;
@@ -230,7 +240,7 @@
 
 /* 桌面版的程序库清单多一行 Electron，清单下多一句说明，一共高 62px，框的最大高度相应收短，整张纸还是放得进窗口 */
 .credits-panel.credits-desktop {
-  --credits-above: 762px;
+  --credits-above: calc(var(--strip-bottom, 79px) + 683px);
 }
 
 .credits-body {
@@ -405,10 +415,11 @@
    一本小册子：纸样式沿用设置页。面板自己不滚动（overflow 改回 visible，原因同制作人员页），只有下面的清单滚动，
    清单的最大高度按窗口高度留出标题。每项一行：左边是目标，右边是达成的游戏日或最好的一次，达成的一项右端盖一个章。
    少量站点一项的目标写出三个片区的名称，在 860 宽的面板里占两行，所以每行上下内边距收到 5，十二项加上多出的一行，
-   在 1080 高的窗口里手册的底边仍在下面的片区纸条之上。
-   面板的顶边在日程纸条下面。纸条带两条预告行（事件和它的说明）时底边在 152 左右，所以上边距取 160。清单的最大高度相应少 20。 */
+   日程纸条的预告不超过两行时，在 1080 高的窗口里手册的底边仍在下面的片区纸条之上。
+   面板的顶边在日程纸条下面。纸条带两条预告行（事件和它的说明）时底边在 152 左右，所以上边距取 160，纸条更高时再往下让，清单的最大高度跟着减小。 */
 .handbook-corner {
-  padding-top: 160px;
+  --handbook-top: max(160px, calc(var(--strip-bottom, 105px) + 8px));
+  padding-top: var(--handbook-top);
 }
 
 .handbook-panel {
@@ -419,7 +430,7 @@
 
 .handbook-body {
   box-sizing: border-box;
-  max-height: max(260px, calc(max(100vh, 720px) / var(--s) - 290px));
+  max-height: max(260px, calc(max(100vh, 720px) / var(--s) - var(--handbook-top) - 130px));
   padding: 14px 26px 18px;
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -59,6 +59,13 @@ body {
   inset: 0;
   pointer-events: none;
   --s: 1;
+  /* 上方正中那一列纸条的下沿，单位是布局像素。只有日程纸条时就是它的下沿，由 components.tsx 量出来写进 --strip-bottom */
+  --column-bottom: var(--strip-bottom, 105px);
+}
+
+/* 航线回放条开着时，它在日程纸条下面隔 10 的地方。它的高度由 ticket-panels.tsx 量出来写进 --replay-height */
+#hud:has(.route-strip) {
+  --column-bottom: calc(var(--strip-bottom, 105px) + 10px + var(--replay-height, 0px));
 }
 
 .airspace-overlay {
@@ -246,7 +253,13 @@ body {
   top: calc(110px * var(--s));
 }
 
-/* 右侧：打开派单设置时，小票和标签让到面板的左边。 */
+/* 分时预案比白板宽，左端在上方正中那一列纸条的正下方，所以从那一列的下沿（--column-bottom）开始放。日程纸条的下沿平时在 105，
+   当天有预告行，或者时刻数字下面多一行名称时更低。下面还有航线回放条时，再低一条的高度 */
+.rm.open.plan {
+  top: calc((var(--column-bottom) + 5px) * var(--s));
+}
+
+/* 右侧：打开派单设置时，小票和标签让到面板的左边，也在上方正中那一列纸条的正下方，上边距同样跟着那一列走，高度的上限跟着减小。 */
 .rt {
   right: 0;
   top: 0;
@@ -255,12 +268,23 @@ body {
   transform: scale(var(--s));
 }
 
+/* 白板宽 520，离窗口边 24，中间再隔 8 */
 .rt.beside {
-  padding-right: 536px;
+  padding-right: 552px;
 }
 
 .rt.beside-dispatcher {
   padding-right: 656px;
+}
+
+.rt.beside,
+.rt.beside-dispatcher {
+  padding-top: calc(var(--column-bottom) + 3px);
+}
+
+/* 地图册、存档页、新手指南、成就和制作人员页都从日程纸条下面开始放。纸条高的日子，右边的小票和白板的顶边比它们高，会从上面露出半截，所以它们开着时先不显示 */
+#hud:has(> .map-picker-corner, > .save-panel-corner, > .tutorial-guide-corner, > .handbook-corner, > .credits-corner) > :is(.rt, .rm) {
+  visibility: hidden;
 }
 
 /* 屏幕中间偏上：结局 */
@@ -273,7 +297,8 @@ body {
 
 .challenge-corner {
   left: 0;
-  top: calc(206px * var(--s));
+  /* 上面资金小票的下沿在 150，隔 10 像素，同经营时左栏（.tl）里小票和下面纸条的间距 */
+  top: calc(160px * var(--s));
   padding-left: 24px;
   transform-origin: 0 0;
   transform: scale(var(--s));
@@ -284,6 +309,11 @@ body {
   padding: 12px 18px 16px;
   font-size: 18px;
   line-height: 1.45;
+}
+
+/* 开班前可以打开改装单和分时调度。它们从左下角往上排，会伸到开班纸条的背后，所以这时放到纸条右边，隔 10 */
+#hud:has(> .challenge-corner > [data-part="challenge-prep"]) .bl-stack > :is(.upgrades, .dispatcher) {
+  margin-left: 380px;
 }
 
 .challenge-paper [data-part="shift-practice"] .challenge-actions {
@@ -462,6 +492,14 @@ body {
 
 .challenge-option-label {
   margin-top: 6px;
+}
+
+/* 谷地夜市的车库位置：组名和两个路口按钮放在同一行，开班纸条矮一些 */
+.challenge-option-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
 }
 
 .challenge-option-row {
@@ -887,6 +925,7 @@ button.sheet {
 
 .dispatch-settings select,
 .dispatch-settings input {
+  box-sizing: border-box;
   min-width: 0;
   width: 100%;
   font: inherit;
@@ -953,6 +992,11 @@ button.sheet {
   font-size: 24px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* 时钟下面多一行（集市时段或限飞时段）时整块靠上放，第二行的下沿不碰到时间轴左边的小字 */
+.clock.two-line {
+  align-self: start;
 }
 
 .market-clock {
@@ -1956,7 +2000,7 @@ button.link {
 }
 
 .map-picker-corner {
-  padding-top: 100px;
+  padding-top: calc(var(--strip-bottom, 97px) + 3px);
 }
 
 .map-picker {
@@ -1968,7 +2012,7 @@ button.link {
 .map-album-content {
   --map-preview-water: #2f6eb5;
   --map-preview-market: #de8a00;
-  max-height: calc(max(100vh, 720px) / var(--s) - 192px);
+  max-height: calc(max(100vh, 720px) / var(--s) - var(--strip-bottom, 97px) - 95px);
   padding: 14px 24px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2748,12 +2792,17 @@ button.link {
 }
 
 /* 高峰小结比窗口高时（三个片区都开通，又有与开局策略的对照，再加上机队时间构成），内容在 ticket-scroll 里滚动，
-   底部的操作固定在小票下沿，不会被窗口切掉。最高到窗口下沿留 12 的位置，上面是速度纸条下面的 108。滚动条不画，用滚轮。
+   底部的操作固定在小票下沿，不会被窗口切掉。最高到窗口下沿留 12 的位置，上面是速度纸条下面的 108，让到派单设置左边时是上方正中那一列纸条的下沿。滚动条不画，用滚轮。
    ticket-scroll 左右各多 10，手画的圈画出文字外面一点，不被裁掉 */
 .long-ticket.scrolls {
   display: flex;
   flex-direction: column;
   max-height: calc(max(100vh, 720px) / var(--s) - 120px);
+}
+
+.beside .long-ticket.scrolls,
+.beside-dispatcher .long-ticket.scrolls {
+  max-height: calc(max(100vh, 720px) / var(--s) - var(--column-bottom) - 15px);
 }
 
 /* 点阵字的行盒比行高高一点，最后一行的字会多出 3 左右，下面留 4，免得内容放得下时也能滚动 */
@@ -3183,6 +3232,12 @@ button.link {
   white-space: nowrap;
 }
 
+/* 让到派单设置左边时不贴窗口边，标签不伸到旁边的面板上 */
+.beside .ticket-tab,
+.beside-dispatcher .ticket-tab {
+  margin-right: 0;
+}
+
 .ticket-peek > span {
   display: block;
 }
@@ -3202,6 +3257,11 @@ button.link {
   max-width: 900px;
   padding: 9px 20px 10px;
   line-height: 1.4;
+}
+
+/* 白板开着时回放条收窄，右端的两个按钮不伸到白板底下。白板左边离窗口右边 544，中间再隔 8，回放条在窗口正中，所以两边各留 552 */
+#hud:has(> .rm.open:not(.plan)) .route-strip {
+  max-width: min(900px, calc(100vw / var(--s) - 1104px));
 }
 
 .route-head {
@@ -3413,7 +3473,7 @@ button.link {
 
 /* 存档页：标题在滚动区外，手动档和确认表单共用同一张纸。 */
 .save-panel-corner {
-  padding-top: 100px;
+  padding-top: calc(var(--strip-bottom, 97px) + 3px);
 }
 
 .save-manager {
@@ -3425,7 +3485,7 @@ button.link {
 
 .save-panel-scroll {
   box-sizing: border-box;
-  max-height: calc(max(100vh, 720px) / var(--s) - 180px);
+  max-height: calc(max(100vh, 720px) / var(--s) - var(--strip-bottom, 97px) - 83px);
   padding: 15px 22px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;

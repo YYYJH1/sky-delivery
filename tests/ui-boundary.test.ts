@@ -124,8 +124,10 @@ describe('引用关系', () => {
   const PACKAGES = ['preact', 'preact/hooks', '@preact/signals'];
   /** 制作人员页的许可全文：构建时用 ?raw 把这两份说明打进游戏（credits-text.ts），界面只能这样引用它们。 */
   const LICENSE_TEXTS = [join(ROOT, 'licenses', 'third-party_zh.md?raw'), join(ROOT, 'public', 'fonts', 'SOURCES_zh.md?raw')];
+  /** 设置页的版本号取自游戏的 package.json。 */
+  const PACKAGE_JSON = join(ROOT, 'package.json');
 
-  it('src/ui 只引用自己的文件、src/core/index.ts、src/app/index.ts、src/save/index.ts、src/audio/index.ts、内容表、渲染模块、许可文本，以及 preact 和 signals', () => {
+  it('src/ui 只引用自己的文件、src/core/index.ts、src/app/index.ts、src/save/index.ts、src/audio/index.ts、内容表、渲染模块、许可文本、版本号用的 package.json，以及 preact 和 signals', () => {
     const bad: string[] = [];
     for (const file of UI_FILES) {
       for (const imp of importsOf(file)) {
@@ -137,11 +139,18 @@ describe('引用关系', () => {
         const inUi = target.startsWith(`${UI}/`) && /\.(tsx?|css)$/.test(target);
         const inContent = target.startsWith(`${join(SRC, 'content')}/`) && target.endsWith('.ts');
         const inRender = target.startsWith(`${join(SRC, 'render')}/`) && target.endsWith('.ts');
-        const allowed = inUi || inContent || inRender || LICENSE_TEXTS.includes(target) || target === CORE_INDEX || target === APP_INDEX || target === SAVE_INDEX || target === AUDIO_INDEX;
+        const allowed = inUi || inContent || inRender || LICENSE_TEXTS.includes(target) || target === PACKAGE_JSON || target === CORE_INDEX || target === APP_INDEX || target === SAVE_INDEX || target === AUDIO_INDEX;
         if (!allowed) bad.push(`${name(file)}: ${imp.specifier}`);
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('整个 src/ui 里只有 settings-panel.tsx 引用 package.json，而且只取 version 一个名字', () => {
+    const users = UI_FILES.flatMap((file) => importsOf(file)
+      .filter((imp) => imp.specifier.startsWith('.') && resolve(dirname(file), imp.specifier) === PACKAGE_JSON)
+      .map((imp) => ({ file: base(file), names: imp.names })));
+    expect(users).toEqual([{ file: 'settings-panel.tsx', names: ['version'] }]);
   });
 
   it('界面不引用核心的其他文件：核心只通过 src/core/index.ts 引用', () => {

@@ -322,7 +322,7 @@ function ValleyNightPlanChoices({ view, onChange }: { readonly view: ChallengePa
   );
   return (
     <div class="challenge-ground-plan" data-part="challenge-valley-plan">
-      <div role="group" aria-labelledby="challenge-valley-station-title">
+      <div class="challenge-option-inline" role="group" aria-labelledby="challenge-valley-station-title">
         <div class="challenge-option-label" id="challenge-valley-station-title">{TEXT.valleyNight.stationLabel}</div>
         <div class="challenge-option-row" data-part="challenge-valley-stations">{stations.map(button)}</div>
       </div>

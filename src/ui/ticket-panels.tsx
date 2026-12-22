@@ -306,16 +306,22 @@ export function SummaryTicket({ d }: { d: UiData }) {
   );
 }
 
+/** 回放条量出了大小：把高度写进 --replay-height，单位是布局像素。样式表里加上它，算出上方正中那一列纸条的下沿。 */
+function markReplayHeight(size: { readonly h: number }): void {
+  document.getElementById('hud')?.style.setProperty('--replay-height', `${size.h}px`);
+}
+
 /**
  * 航线回放条：地图上叠着一场高峰的航线时，贴在日程纸条下面，和它放在上方正中的同一列里（Schedule 的 children），
  * 所以总在纸条实际的底边下面，纸条下面有没有预告行都不压。上一行是标题、画到的游戏时刻、「重放」和「收起」，
  * 下一行是各站的趟数和单数，站名前的色块是这座站的航线的颜色，末尾一句图例。回看时游戏照常走，所以这条纸只占上方正中，不压右边的小票。
+ * 派单设置开着时，分时预案和让到左边的小票、标签在这条纸的下面，按它的高度往下让。
  */
 export function RouteReplayStrip() {
   const view = routeStrip.value;
   if (view === null) return null;
   return (
-    <Sheet kind="strip" seed={65} class="block paper route-strip" part="route-replay" attrs={{ role: 'region', 'aria-label': view.title }}>
+    <Sheet kind="strip" seed={65} class="block paper route-strip" part="route-replay" onSize={markReplayHeight} attrs={{ role: 'region', 'aria-label': view.title }}>
       <div class="route-head">
         <strong class="route-title" data-part="route-title">{view.title}</strong>
         <span class="route-clock" data-part="route-clock">{routeClock.value}</span>

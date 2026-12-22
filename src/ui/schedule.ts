@@ -96,7 +96,7 @@ export const TICK_MARKS: readonly TickMark[] = [10, 12, 14, 16, 18, 20].map((hou
   at: (hour * 60 - DAY_START_MINUTES) / DAY_LENGTH_MINUTES,
 }));
 
-// ---- 段名的摆放：时间轴上方一行字，午高峰、晚高峰、业务和限飞各写一个名，不叠在一起 ----
+// ---- 段名的摆放：时间轴上方一行写午高峰、晚高峰、业务和限飞的名，时刻数字下面一行写急送、赶集一类的名，同一行里不叠在一起 ----
 
 /** 段名的字号，同样式表里 .band-name，一个字占这么宽，设计像素。 */
 export const BAND_NAME_EM = 14;
@@ -157,6 +157,33 @@ export function airspaceNamePlace(
     if (left !== null) return { text, left };
   }
   return null;
+}
+
+/** 时间轴下面一行里的一个段名：标记在纸条上的横坐标，和要写的字。 */
+export interface LowerName {
+  readonly center: number;
+  readonly text: string;
+}
+
+/**
+ * 时间轴下面一行段名各自的左端，次序同 names。先正对自己的标记居中，离左边一个不到 BAND_NAME_GAP 时往右让，
+ * 最右边一个超出纸条时从右往左收。这一行最多四个名，合起来比纸条窄，总放得下。
+ */
+export function lowerNameLefts(names: readonly LowerName[], width: number): number[] {
+  const order = names.map((_, i) => i).sort((a, b) => names[a]!.center - names[b]!.center || a - b);
+  const sizes = names.map((name) => nameWidth(name.text));
+  const lefts = names.map((name, i) => name.center - sizes[i]! / 2);
+  let floor = 0;
+  for (const i of order) {
+    lefts[i] = Math.max(lefts[i]!, floor);
+    floor = lefts[i]! + sizes[i]! + BAND_NAME_GAP;
+  }
+  let ceiling = width;
+  for (const i of [...order].reverse()) {
+    lefts[i] = Math.min(lefts[i]!, ceiling - sizes[i]!);
+    ceiling = lefts[i]! - BAND_NAME_GAP;
+  }
+  return lefts;
 }
 
 // ---- 运力占用带：时间轴下面的一条细带，24 格，涂的深浅是前一天这一段里占用的无人机的比例 ----

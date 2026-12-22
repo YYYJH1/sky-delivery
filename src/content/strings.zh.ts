@@ -1460,6 +1460,7 @@ export const STR = {
       fullscreen: '全屏',
       enterFullscreen: '进入全屏',
       exitFullscreen: '退出全屏',
+      version: '版本',
       close: '关闭',
     },
     /** 结局纸条上的按钮 */

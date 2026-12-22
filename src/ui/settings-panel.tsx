@@ -1,8 +1,10 @@
-// 设置页：四根音量滑杆（总音量、音效、环境声、音乐），声音开关，窗口不在前面时是否静音，全屏。
+// 设置页：四根音量滑杆（总音量、音效、环境声、音乐），声音开关，窗口不在前面时是否静音，全屏，最后一行是版本号。
+// 版本号取自 package.json 的 version，只取这一个名字，打包时别的字段不带进去。
 // 沿用现有面板的纸样式，从游戏菜单和从标题画面都能打开。改动立刻生效并保存，右上角有「关闭」，Esc 也能关。
 // 部件只读 state.ts 里的界面状态，点击交给 actions。文字全部取自词表。
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { STR } from '../content/strings.zh.ts';
+import { version } from '../../package.json';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, fullscreenAvailable, fullscreenOn, soundSettings } from './state.ts';
 import { VOLUME_SLIDERS, toPercent, volumePatch } from './sound-settings.ts';
@@ -76,6 +78,10 @@ export function SettingsPanel() {
               </span>
             </div>
           ) : null}
+          <div class="settings-row">
+            <span class="settings-name">{TEXT.version}</span>
+            <span class="settings-control" data-part="settings-version">{version}</span>
+          </div>
         </div>
       </Sheet>
     </div>

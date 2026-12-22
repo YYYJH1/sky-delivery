@@ -33,7 +33,8 @@ import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { SavePanel } from './save-panel.tsx';
-import { PEAK_BANDS, TICK_MARKS, airspaceNamePlace, centeredNameSpan, clockText, dayFraction } from './schedule.ts';
+import { PEAK_BANDS, TICK_MARKS, airspaceNamePlace, centeredNameSpan, clockText, dayFraction, lowerNameLefts } from './schedule.ts';
+import type { LowerName } from './schedule.ts';
 import { SettingsPanel } from './settings-panel.tsx';
 import { shiftRecordRows } from './shift-records.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
@@ -304,19 +305,31 @@ export function LivePanel({ d }: { d: UiData }) {
 // ---- 顶部正中：日程纸条 ----
 // 时间轴下面有一条细带，24 格，涂的深浅是前一天各时段占用的无人机的比例。带铺满整条时间轴，每格 30 个游戏分钟，
 // 位置和刻度、高峰区段用同一个比例（schedule.ts 的 PEAK_BANDS、TICK_MARKS、busyCells）。没有前一天的记录时不画这条带。
-// 上方正中是一列纸条：日程纸条在最上面，children 依次摆在它下面（航线回放条）。纸条的高度随下面的预告行变，下面的纸条跟着它走，不按固定的高度留空。
+// 急送、跨片区专线、赶集和一次性大单的名字不写在时间轴上方，写在时刻数字下面单独一行（schedule.ts 的 lowerNameLefts）。
+// 当天有这样的名字时才有这一行，带和纸条跟着往下让。时钟下面多一行集市时段或限飞时段时，时钟整块靠上放。
+// 上方正中是一列纸条：日程纸条在最上面，children 依次摆在它下面（航线回放条）。纸条的高度随段名那一行和下面的预告行变，下面的纸条跟着它走，不按固定的高度留空。
 const RULER_WIDTH = 520;
 const RULER_HEIGHT = 62;
 /** 运力占用带：顶边的位置，高度，带下面留的余量。带的起点左边写小字，鼠标停在带上显示说明。 */
 const BUSY_TOP = 61;
 const BUSY_HEIGHT = 8;
 const BUSY_MARGIN = 2;
+/** 时刻数字下面那一行段名的基线。时刻数字的基线在 57，这一行在数字下面，不压数字和当前时刻的三角标记。 */
+const LOWER_NAME_Y = 73;
+/** 多出这一行时，运力占用带和纸条往下让的高度。 */
+const LOWER_NAME_ROW = 16;
+/** 纸条上沿离窗口上边的距离，同样式表里 .tc 的上边距。 */
+const STRIP_TOP = 20;
+
+/** 纸条量出了大小：把下沿的位置写进 --strip-bottom，单位是布局像素。在纸条正下方的面板，样式表里都按它往下让。 */
+function markStripBottom(size: { readonly h: number }): void {
+  document.getElementById('hud')?.style.setProperty('--strip-bottom', `${STRIP_TOP + size.h}px`);
+}
 
 export function Schedule({ d, children }: { d: UiData; children?: ComponentChildren }) {
   const markerX = d.dayFraction * RULER_WIDTH;
   const busy = d.busy;
   const market = d.marketBand;
-  const height = busy === null ? RULER_HEIGHT : BUSY_TOP + BUSY_HEIGHT + BUSY_MARGIN;
   const businessMarks = d.businessPanel?.lines.flatMap((line) => line?.mark == null ? [] : [{ line: line.line, ...line.mark }]) ?? [];
   const expansion = d.businessPanel?.expansion;
   // 结局之前的事件不经业务面板，结局之后的事件在业务扩展里，两处不会同时有
@@ -337,20 +350,33 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
   const airspaceRange = airspace === null ? null : fmt(STR.challenge.airspace.range, { start: clockText(airspace.start), end: clockText(airspace.end) });
   const airspaceLeft = airspace === null ? 0 : dayFraction(airspace.start) * RULER_WIDTH;
   const airspaceWidth = airspace === null ? 0 : dayFraction(airspace.end) * RULER_WIDTH - airspaceLeft;
+  // 业务段名正对的位置：时段的中点。只有一个时刻时就是它
+  const markCenter = (mark: (typeof businessMarks)[number]): number => ((mark.at + (mark.endAt ?? mark.splitAt ?? mark.at)) * RULER_WIDTH) / 2;
   // 时间轴上方一行字：午、晚高峰的段名居中在各自的区段上，业务的段名居中在标记上，限飞段名挪到不压它们的地方。
   // 放不下全名时写短名。短名也放不下就不写。纸条左侧时钟下面那一行仍写限飞的时段
   const takenNames = [
     ...PEAK_BANDS.map((band) => centeredNameSpan(((band.from + band.to) / 2) * RULER_WIDTH, peakName(band.key))),
-    ...businessMarks.filter((mark) => mark.line <= 3).map((mark) => centeredNameSpan(((mark.at + (mark.endAt ?? mark.splitAt ?? mark.at)) * RULER_WIDTH) / 2, mark.text)),
+    ...businessMarks.filter((mark) => mark.line <= 3).map((mark) => centeredNameSpan(markCenter(mark), mark.text)),
   ];
   const airspaceNameAt = airspace === null ? null
     : airspaceNamePlace(airspaceLeft + airspaceWidth / 2, { full: airspaceName, short: STR.hud.schedule.airspaceShort }, takenNames, RULER_WIDTH);
   const fairMark = d.southFair?.mark;
   const districtActivity = d.districtActivities?.marker;
+  // 时刻数字下面一行的段名：急送和跨片区专线（业务序号大于 3）、赶集、一次性大单。key 是业务序号、fair 或 large
+  const lowerNames: (LowerName & { readonly key: number | string })[] = [
+    ...businessMarks.filter((mark) => mark.line > 3).map((mark) => ({ key: mark.line, center: markCenter(mark), text: mark.text })),
+    ...(fairMark == null ? [] : [{ key: 'fair', center: fairMark.at * RULER_WIDTH, text: fairMark.name }]),
+    ...(largeMark == null ? [] : [{ key: 'large', center: largeMark * RULER_WIDTH, text: STR.business.lines.at(-1)! }]),
+  ];
+  const lowerLefts = lowerNameLefts(lowerNames, RULER_WIDTH);
+  const lowerAt = new Map(lowerNames.map(({ key }, i) => [key, lowerLefts[i]!]));
+  const lowerRow = lowerNames.length === 0 ? 0 : LOWER_NAME_ROW;
+  const busyTop = BUSY_TOP + lowerRow;
+  const height = (busy === null ? RULER_HEIGHT : BUSY_TOP + BUSY_HEIGHT + BUSY_MARGIN) + lowerRow;
   return (
     <div class="corner tc">
-      <Sheet kind="strip" seed={13} class="block paper schedule" part="schedule">
-        <div class="clock">
+      <Sheet kind="strip" seed={13} class="block paper schedule" part="schedule" onSize={markStripBottom}>
+        <div class={market === null && airspace === null ? 'clock' : 'clock two-line'}>
           {fmt(STR.hud.schedule.dayTime, { day: d.day, time: d.clock })}
           {market === null ? null : (
             <div class="market-clock" data-part="schedule-water-market-text">
@@ -412,7 +438,7 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
                   <title>{mark.splitLabel}</title>
                   <line class="business-tick" x1={mark.splitAt * RULER_WIDTH} y1="18" x2={mark.splitAt * RULER_WIDTH} y2="33" />
                 </g>}
-                <text class="band-name" x={(mark.at + (mark.endAt ?? mark.splitAt ?? mark.at)) * RULER_WIDTH / 2} y={mark.line > 3 ? 46 : 13} text-anchor="middle">{mark.text}</text>
+                <text class="band-name" x={lowerAt.get(mark.line) ?? markCenter(mark)} y={mark.line > 3 ? LOWER_NAME_Y : 13} text-anchor={mark.line > 3 ? 'start' : 'middle'}>{mark.text}</text>
               </g>
             ))}
             {mealBatches.map((batch) => {
@@ -427,7 +453,7 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
             {fairMark == null ? null : <g data-part="south-fair-mark">
               <title>{fairMark.label}</title>
               <line class="business-tick" x1={fairMark.at * RULER_WIDTH} y1="18" x2={fairMark.at * RULER_WIDTH} y2="33" />
-              <text class="band-name" x={fairMark.at * RULER_WIDTH} y="47" text-anchor="middle">{fairMark.name}</text>
+              <text class="band-name" x={lowerAt.get('fair')} y={LOWER_NAME_Y} text-anchor="start">{fairMark.name}</text>
             </g>}
             {districtActivity == null ? null : <g data-part="district-activity-mark">
               <title>{districtActivity.label}</title>
@@ -436,14 +462,14 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
             {largeMark == null ? null : (
               <g data-part="business-large-mark">
                 <line class="business-tick" x1={largeMark * RULER_WIDTH} y1="18" x2={largeMark * RULER_WIDTH} y2="32" />
-                <text class="band-name" x={largeMark * RULER_WIDTH} y="46" text-anchor="middle">{STR.business.lines.at(-1)}</text>
+                <text class="band-name" x={lowerAt.get('large')} y={LOWER_NAME_Y} text-anchor="start">{STR.business.lines.at(-1)}</text>
               </g>
             )}
             <line class="now-line" x1={markerX} y1="17" x2={markerX} y2="35" />
             <polygon class="now-mark" points={`${markerX - 6},46 ${markerX + 6},46 ${markerX},35`} />
             {busy === null ? null : (
               <g data-part="busy-band">
-                <text class="busy-label" x="-8" y={BUSY_TOP + BUSY_HEIGHT - 1} text-anchor="end" data-part="busy-label">
+                <text class="busy-label" x="-8" y={busyTop + BUSY_HEIGHT - 1} text-anchor="end" data-part="busy-label">
                   {STR.hud.schedule.busyLabel}
                 </text>
                 {busy.map((cell, i) => (
@@ -453,13 +479,13 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
                     data-part={`busy-cell-${i}`}
                     data-pct={cell.pct}
                     x={cell.from * RULER_WIDTH}
-                    y={BUSY_TOP}
+                    y={busyTop}
                     width={(cell.to - cell.from) * RULER_WIDTH}
                     height={BUSY_HEIGHT}
                     style={`fill-opacity:${cell.opacity}`}
                   />
                 ))}
-                <rect class="busy-frame" x="0.5" y={BUSY_TOP + 0.5} width={RULER_WIDTH - 1} height={BUSY_HEIGHT - 1} />
+                <rect class="busy-frame" x="0.5" y={busyTop + 0.5} width={RULER_WIDTH - 1} height={BUSY_HEIGHT - 1} />
               </g>
             )}
           </svg>
@@ -470,7 +496,7 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
             style={{ left: `${airspaceLeft}px`, width: `${airspaceWidth}px` }}
             onClick={actions.focusAirspace} />}
           {busy === null ? null : (
-            <div class="busy-zone" data-part="busy-zone" style={`top:${BUSY_TOP - 3}px;height:${BUSY_HEIGHT + 6}px`}>
+            <div class="busy-zone" data-part="busy-zone" style={`top:${busyTop - 3}px;height:${BUSY_HEIGHT + 6}px`}>
               <div class="busy-hint" data-part="busy-hint">
                 {STR.hud.schedule.busyHint}
               </div>
@@ -1257,7 +1283,7 @@ export function Hud() {
       {active && (career || challenge.id === 'double-peak' || challenge.id === 'plaza-relay' || (challenge.id === 'first-shift' && challenge.phase === 'setup'))
         ? <BoardPanel d={d} career={career} /> : null}
       {career && dispatcherOpen.value && d.dispatcher !== null ? (
-        <div class="corner rm open">
+        <div class="corner rm open plan">
           <DispatcherPanel view={d.dispatcher} onShowManual={() => actions.openDispatchSettings('manual')} />
         </div>
       ) : null}

@@ -1,6 +1,7 @@
 // 日程纸条的时刻换算：一天 3600 步对应 9:30 到 21:30，两个高峰各占一段，标记按步数摆。
 import { describe, expect, it } from 'vitest';
-import { BUSY_SEGMENTS, DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, SUMMARY_DELAY } from '../src/core/index.ts';
+import { STR } from '../src/content/strings.zh.ts';
+import { BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSY_SEGMENTS, CROSS_DISTRICT_LINE, DAY_STEPS, EVENING_WINDOW, EXPRESS_LINE, LARGE_ORDER_LINE, NOON_WINDOW, SUMMARY_DELAY, southFairRules } from '../src/core/index.ts';
 import {
   BAND_NAME_GAP,
   BUSY_OPACITY_MAX,
@@ -18,10 +19,11 @@ import {
   clockText,
   dayFraction,
   dayNumber,
+  lowerNameLefts,
   minuteOfDay,
   nameWidth,
 } from '../src/ui/schedule.ts';
-import type { NameSpan } from '../src/ui/schedule.ts';
+import type { LowerName, NameSpan } from '../src/ui/schedule.ts';
 
 describe('游戏内时刻', () => {
   it('一天从 9:30 开始，到 21:30 结束，一天 720 分钟', () => {
@@ -309,5 +311,75 @@ describe('限飞段名的全名和短名', () => {
     expect(airspaceNamePlace(centerOf(2500, 2800), NAMES, edge, WIDTH)).toEqual({ text: '限飞', left: 100 + BAND_NAME_GAP });
     const less = [{ from: 0, to: 100 }, { from: 100 + gap - 1, to: 520 }];
     expect(airspaceNamePlace(centerOf(2500, 2800), NAMES, less, WIDTH)).toBeNull();
+  });
+});
+
+describe('时间轴下面一行的段名', () => {
+  const WIDTH = 520;
+  /** 各段名占的左右两端，次序同传入的。 */
+  const spansOf = (names: readonly LowerName[]): NameSpan[] =>
+    lowerNameLefts(names, WIDTH).map((left, i) => ({ from: left, to: left + nameWidth(names[i]!.text) }));
+  /** 两两之间至少隔一个字宽，留浮点误差。 */
+  const apart = (spans: readonly NameSpan[]): boolean =>
+    spans.every((a, i) => spans.every((b, j) => i >= j || a.to + BAND_NAME_GAP <= b.from + 1e-9 || b.to + BAND_NAME_GAP <= a.from + 1e-9));
+
+  it('一个名字时正对标记居中。没有名字时返回空数组', () => {
+    expect(lowerNameLefts([], WIDTH)).toEqual([]);
+    expect(lowerNameLefts([{ center: 200, text: '急送' }], WIDTH)).toEqual([200 - nameWidth('急送') / 2]);
+  });
+
+  it('返回的次序同传入的，挤在一起时按位置次序往右让，位置相同时先传入的在左', () => {
+    const roomy = [{ center: 400, text: '跨片区专线' }, { center: 100, text: '一次性大单' }, { center: 200, text: '急送' }];
+    expect(lowerNameLefts(roomy, WIDTH)).toEqual(roomy.map(({ center, text }) => center - nameWidth(text) / 2));
+    // 靠左的「赶集活动」居中不动，靠右的「急送」让到它右边一个字宽处，虽然它先传入
+    const crowded = [{ center: 210, text: '急送' }, { center: 200, text: '赶集活动' }];
+    expect(lowerNameLefts(crowded, WIDTH)).toEqual([200 + nameWidth('赶集活动') / 2 + BAND_NAME_GAP, 200 - nameWidth('赶集活动') / 2]);
+    const same = [{ center: 200, text: '急送' }, { center: 200, text: '夜宵' }];
+    expect(lowerNameLefts(same, WIDTH)).toEqual([200 - nameWidth('急送') / 2, 200 + nameWidth('急送') / 2 + BAND_NAME_GAP]);
+  });
+
+  it('靠右边放不下时往左收，仍不重叠', () => {
+    expect(lowerNameLefts([{ center: 515, text: '急送' }], WIDTH)).toEqual([WIDTH - nameWidth('急送')]);
+    const names = [{ center: 490, text: '跨片区专线' }, { center: 515, text: '急送' }];
+    const spans = spansOf(names);
+    expect(spans[1]!.to).toBe(WIDTH);
+    expect(spans[0]!.to).toBeCloseTo(spans[1]!.from - BAND_NAME_GAP, 9);
+    expect(apart(spans)).toBe(true);
+  });
+
+  it('急送、跨片区专线、赶集和一次性大单的真实时刻和名字：每一种组合都隔开、在纸条里、包含自己的标记', () => {
+    const at = (step: number): number => (step / DAY_STEPS) * WIDTH;
+    const business = (line: number): LowerName => {
+      const { tick, duration = 0 } = BUSINESS_LINES[line]!;
+      return { center: at(tick + duration / 2), text: STR.business.lines[line]! };
+    };
+    const large: LowerName = { center: at(BUSINESS_EXPANSION_V1.large.tick), text: STR.business.lines[LARGE_ORDER_LINE]! };
+    const modes = [
+      [undefined, STR.southFair.entry],
+      ['split', STR.southFair.weekend.title],
+      ['festival', STR.southFair.festival.title],
+    ] as const;
+    const fairs: LowerName[] = modes.flatMap(([mode, text]) => {
+      const { ticks } = southFairRules(mode);
+      return [ticks.early, ticks.late].map((tick) => ({ center: at(tick), text }));
+    });
+    const others = [business(EXPRESS_LINE), business(CROSS_DISTRICT_LINE), large];
+    let combos = 0;
+    for (let pick = 0; pick < 2 ** others.length; pick++) {
+      for (const fair of [null, ...fairs]) {
+        const names = [...others.filter((_, i) => (pick >> i) % 2 === 1), ...(fair === null ? [] : [fair])];
+        const spans = spansOf(names);
+        const label = JSON.stringify(names);
+        expect(apart(spans), label).toBe(true);
+        spans.forEach(({ from, to }, i) => {
+          expect(from, label).toBeGreaterThanOrEqual(0);
+          expect(to, label).toBeLessThanOrEqual(WIDTH);
+          expect(from, label).toBeLessThanOrEqual(names[i]!.center);
+          expect(to, label).toBeGreaterThanOrEqual(names[i]!.center);
+        });
+        combos += 1;
+      }
+    }
+    expect(combos).toBe(8 * 7);
   });
 });

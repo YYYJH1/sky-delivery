@@ -404,6 +404,7 @@ describe('词表：标题画面、菜单里新增的两项、设置页、制作�
         fullscreen: '全屏',
         enterFullscreen: '进入全屏',
         exitFullscreen: '退出全屏',
+        version: '版本',
         close: '关闭',
       },
       ending: { credits: '制作人员' },
