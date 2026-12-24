@@ -2,6 +2,7 @@
 // 每一项在 campaign.unlocks 里记下开放的那一步，-1 表示还没开放。已经开放的不会再锁上，掉星之后也不锁。
 // 靠状态本身判断的几项（站数、载量、片区开通、价签、双层货箱、数据员）由 refreshUnlocks 在每步开始时和每个命令之后检查。
 // 靠统计判断的几项在各自的时刻检查：日结（settle.ts）和高峰小结（summary.ts）。
+import { EARLY_DAYS_V1 } from '../../content/early_days_v1.ts';
 import { ECONOMY_V1 } from '../../content/economy_v1.ts';
 import { CAMPAIGN_RULES_V1 } from '../../content/rules_v1.ts';
 import { UNLOCKS_V1 } from '../../content/unlocks_v1.ts';
@@ -111,8 +112,11 @@ export function unlock(state: SimState, key: UnlockKey): boolean {
  * - 开通写字楼区：午晚两套策略，同时把现在的策略分成两套
  * - 开通内容表 UNLOCKS_V1.prioOpensWith 指定的片区（写字楼区）：「{片区}优先」。内容表里这一项是 null 时不在这里开放，由日结判断
  * - 第一次日结之后余额达到内容表 UNLOCKS_V1.priceTagsBalance：价签
+ * - 带 campaign.earlyDays 的局（见 early-days.ts）：开局的订单送完以后，资金达到内容表 EARLY_DAYS_V1.tagsAtMoney 时价签就开放，
+ *   最晚等到 tagsAfterPeaks 给定的那场高峰小结生成之后，那时不看余额
  * - 价签开放：双层货箱和数据员同时开放。价签已经开放而它们还没开放的旧存档，读档之后的下一次检查也会补开，开放的步取检查的那一步
  *   数据员到岗时放出「数据员已到岗」的便签，推演不收费，所以不看余额
+ *   带 campaign.earlyDays 的局例外：双层货箱和数据员等第一次日结之后才开放
  */
 export function refreshUnlocks(state: SimState): void {
   const campaign = state.campaign;
@@ -126,10 +130,16 @@ export function refreshUnlocks(state: SimState): void {
     unlock(state, 'ruleSets');
   }
   if (UNLOCKS_V1.prioOpensWith !== null && campaign.districts[UNLOCKS_V1.prioOpensWith]?.open === true) unlock(state, 'prioDistrict');
+  const early = campaign.earlyDays;
+  if (early !== undefined) {
+    const { tagsAtMoney, tagsAfterPeaks } = EARLY_DAYS_V1;
+    if (tagsAtMoney > 0 && campaign.opening.done && campaign.money >= tagsAtMoney) unlock(state, 'priceTags');
+    if (tagsAfterPeaks > 0 && campaign.peaks.length >= tagsAfterPeaks) unlock(state, 'priceTags');
+  }
   if (campaign.days.length >= 1 && campaign.money >= UNLOCKS_V1.priceTagsBalance) unlock(state, 'priceTags');
   // 双层货箱随价签开放：价签出现时就能比较「加停机位和无人机」与「双层货箱」两笔购买。
   // 数据员也随价签到岗：玩家第一次要比较的购买在价签出现之后，推演不收费，资金不足的购买也可以推演
-  if (campaign.unlocks.priceTags >= 0) {
+  if (campaign.unlocks.priceTags >= 0 && (early === undefined || campaign.days.length >= 1)) {
     unlock(state, 'doubleBox');
     unlock(state, 'dataClerk');
   }

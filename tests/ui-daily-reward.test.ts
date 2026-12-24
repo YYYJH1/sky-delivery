@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DAILY_REWARD_V1 } from '../src/content/daily_reward_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DAY_STEPS, NOON_WINDOW, applyCommand, lockDailyReward, settleDay } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { newCampaign } from '../src/ui/boot.ts';
@@ -125,8 +125,8 @@ describe('奖励卡上的文字', () => {
     expect(text.cards.speed.when).toBe(when(STR.upgrades.flightSpeed3.when));
     expect(text.cards.handover.when).toBe(when(STR.upgrades.quickHandover1.when));
     expect(text.cards.handover.when).toBe(when(STR.upgrades.quickHandover2.when));
-    expect(text.cards.loan.when).toBe('适用条件　订单多于运力');
-    expect(text.cards.price.when).toBe('适用条件　运力有余');
+    expect(text.cards.loan.when).toBe('适合　订单多于运力');
+    expect(text.cards.price.when).toBe('适合　运力有余');
   });
 
   it('卡名：借用无人机、午高峰加价、飞行加速、交接加速', () => {

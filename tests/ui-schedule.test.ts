@@ -1,6 +1,6 @@
 // 日程纸条的时刻换算：一天 3600 步对应 9:30 到 21:30，两个高峰各占一段，标记按步数摆。
 import { describe, expect, it } from 'vitest';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSY_SEGMENTS, CROSS_DISTRICT_LINE, DAY_STEPS, EVENING_WINDOW, EXPRESS_LINE, LARGE_ORDER_LINE, NOON_WINDOW, SUMMARY_DELAY, southFairRules } from '../src/core/index.ts';
 import {
   BAND_NAME_GAP,

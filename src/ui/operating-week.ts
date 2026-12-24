@@ -1,5 +1,5 @@
-import { SHOPS, districtName, fmt, stationNumeral, STR } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { SHOPS, districtName, fmt, stationNumeral, STR } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import {
   SOUTH_MARKET_FAIR, WEEKEND_MARKET, FESTIVAL_MARKET, weekendMarketOffer, festivalMarketOffer, DISTRICT_SOUTH_MARKET, DISTRICT_EAST_STATION, GROUP_MEAL_LINE, OPERATING_WEEK_DAYS, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK,
   OPERATING_WEEK_OTHER_MIN_ORDERS, OPERATING_WEEK_OTHER_RATE,
@@ -193,7 +193,7 @@ function weekReview(state: SimState, week: OperatingWeek) {
     support.total ? fmt(COMMISSION.dutySupport, { shifts: shifts.length, support: fmt(TEXT.score, support) })
       : shifts.length ? fmt(COMMISSION.dutyIdle, { shifts: shifts.length }) : '',
     splits.length ? fmt(COMMISSION.dutyMeals, { splits: splits.length, perfect: splits.filter(row => commissionDayMet('meals', row)).length }) : '',
-  ].join('') || null;
+  ].filter(Boolean).join(STR.common.sentenceGap) || null;
   const stamps = weekStamps(week);
   const record = stamps.support || stamps.meals ? fmt(COMMISSION.record, stamps) : null;
   return { milestone, current, prior, duty, record };
@@ -246,7 +246,7 @@ export function operatingWeekView(state: SimState, open = true) {
     days: OPERATING_WEEK_DAYS,
     startToday: operatingWeekStartDay(state) === day,
     choices: !week || week.days.length >= OPERATING_WEEK_DAYS ? weekCommissions(state).map(id => ({
-      id, label: COMMISSION[id], rule: commissionRule(id) + fmt(COMMISSION.goal, { days: WEEK_COMMISSION_DAYS }),
+      id, label: COMMISSION[id], rule: commissionRule(id) + STR.common.sentenceGap + fmt(COMMISSION.goal, { days: WEEK_COMMISSION_DAYS }),
     })) : [],
     goals: fmt(TEXT.goals, { days: OPERATING_WEEK_REQUIRED_DAYS, target: OPERATING_WEEK_TARGET_RATE, other: OPERATING_WEEK_OTHER_RATE }),
     samples: includesEast

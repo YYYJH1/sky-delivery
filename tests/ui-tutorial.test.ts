@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DAY_STEPS, addOrder, createState, pushTip } from '../src/core/index.ts';
-import { TUTORIAL_BASICS, completeTutorialTopic, createTutorialView, parseTutorialProgress, seedTutorialProgress } from '../src/ui/tutorial.ts';
+import { STR, fmt } from '../src/content/strings.ts';
+import { DAY_STEPS, addOrder, createState, openEarlyDays, pushTip } from '../src/core/index.ts';
+import { TUTORIAL_BASICS, completeTutorialTopic, createTutorialView, parseTutorialProgress, reorderTipOn, seedTutorialProgress } from '../src/ui/tutorial.ts';
 import { campaignOf } from './campaign-helpers.ts';
 
 const progress = { enabled: true, completed: [] } as const;
@@ -40,6 +42,47 @@ describe('新手指南和自动提示', () => {
     const next = addOrder(state, { merchant: 1, building: 1, portion: 1, prepSteps: 0 });
     next.tAssign = state.step;
     expect(createTutorialView(state, afterAutomatic).coach?.id).toBe('clock');
+  });
+
+  it('原城新开的局：买无人机的开放条件是资金够买一架。便签写哪座站有空停机位，买满以后换成通用的一句', () => {
+    expect(createTutorialView(createState({ mode: 'campaign', seed: 42 }), progress).buyOnceAffordable).toBe(false);
+    const state = createState({ mode: 'campaign', seed: 42 });
+    openEarlyDays(state);
+    expect(createTutorialView(state, progress).buyOnceAffordable).toBe(true);
+    pushTip(state, 'canAddBay');
+    expect(createTutorialView(state, progress).coach).toMatchObject({ id: 'canAddBay', text: fmt(STR.tutorial.freeBay, { station: '一' }) });
+    state.stations[0]!.bays -= 1;
+    expect(createTutorialView(state, progress).coach).toMatchObject({ id: 'canAddBay', text: STR.tips.canAddBay });
+    // 指南里那一格的开放条件跟着换
+    expect(readFileSync(new URL('../src/ui/tutorial-panel.tsx', import.meta.url), 'utf8'))
+      .toContain("active?.id === 'canAddBay' && view.buyOnceAffordable ? TEXT.onceAffordable : selected?.when");
+  });
+
+  it('点订单插队的提示等到三张订单在排才出现，出现以后排着两张也留着，只剩一张就收起', () => {
+    const state = createState({ mode: 'campaign', seed: 42 });
+    campaignOf(state).opening.done = true;
+    const done = { enabled: true, completed: ['clock'] } as const;
+    const wait = () => addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 0 });
+    const shows = (shown: boolean) => createTutorialView(state, done, null, [], reorderTipOn(state, shown)).coach?.id === 'firstRedOrder';
+    wait();
+    wait();
+    pushTip(state, 'firstRedOrder');
+    // 两张：玩家还没点，前一张往往已经派走
+    expect(shows(false)).toBe(false);
+    wait();
+    expect(shows(false)).toBe(true);
+    expect(createTutorialView(state, done).coach?.id).toBe('firstRedOrder');
+    state.pending.pop();
+    expect(shows(true)).toBe(true);
+    // 只剩一张：点了也没有先后可变
+    state.pending.pop();
+    expect(shows(true)).toBe(false);
+    // 又排起来，还是等到三张
+    wait();
+    expect(shows(false)).toBe(false);
+    wait();
+    expect(shows(false)).toBe(true);
+    expect(readFileSync(new URL('../src/ui/game.ts', import.meta.url), 'utf8')).toContain('reorderTip = reorderTipOn(game, reorderTip);');
   });
 
   it('后续功能只在使用所在面板时提示，业务通知始终可见', () => {
@@ -132,5 +175,22 @@ describe('新手指南和自动提示', () => {
     expect(view.enabled).toBe(false);
     expect(view.coach).toBeNull();
     expect(view.topics).toContainEqual({ id: 'boardReady', status: 'ready' });
+  });
+});
+
+describe('操作说明的打开和关闭（game.ts 的接线）', () => {
+  const game = readFileSync(new URL('../src/ui/game.ts', import.meta.url), 'utf8');
+  const body = (from: string, to: string): string => game.slice(game.indexOf(from), game.indexOf(to));
+
+  it('便签的「查看说明」连着菜单打开，关掉说明就连菜单一起关。菜单里打开的只关说明', () => {
+    expect(body('actions.openGuide = ', 'actions.closeGuide = ')).toMatch(/if \(!menuOpen\.peek\(\)\) \{\s*actions\.openMenu\(\);\s*guideOpenedMenu = true;\s*\}/);
+    expect(body('actions.closeGuide = ', 'async function prepareSaveChange'))
+      .toMatch(/if \(guideOpenedMenu\) closeMenu\(\);\s*else guideOpen\.value = false;/);
+    // 关菜单放开菜单的暂停，游戏回到打开之前的运行或暂停；记号同时忘掉，之后从菜单里打开的说明只关自己
+    const close = body('function closeMenu(', 'actions.closeMenu = ');
+    expect(close).toContain('guideOpenedMenu = false;');
+    expect(close).toContain("release('menu', stayPaused);");
+    // Esc 和右键走同一个动作
+    expect(game).toContain('else if (guideOpen.peek()) actions.closeGuide();');
   });
 });

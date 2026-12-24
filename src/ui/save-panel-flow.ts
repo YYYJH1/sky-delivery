@@ -1,5 +1,5 @@
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { SimState } from '../core/index.ts';
 import { CareerError, CheckpointError, careerSlotOptions, encodeSaveCode, inspectCareer, listCheckpoints, readCareerCatalog, readCareerProgress, readCheckpoint, renameCareer, renameCheckpoint, rollbackCheckpoint, saveGame, startCareer, writeCheckpoint } from '../save/index.ts';
 import type { CareerSlot, CheckpointSummary, KeyValueStore } from '../save/index.ts';
@@ -276,14 +276,29 @@ export function createSavePanelFlow(host: SavePanelHost) {
     }
   }
 
-  return {
+  /** 打开面板，开始读这座城的内容。返回这次载入，面板本来就开着时什么也不做，返回 null。 */
+  function openPanel(mode: SavePanelView['mode'], target: CityId): Promise<void> | null {
+    if (savePanel.peek() !== null) return null;
+    savePanel.value = { mode, current: city, selected: city, currentCareer: career, selectedCareer: career,
+      currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), mountainUnlocked: cityUnlocked('mountain'), harborUnlocked: cityUnlocked('harbor'), careers: [], careerToken: null,
+      liveStep: game.step, ...host.currentAuto(),
+      slots: [], undo: null, preview: null, code: null, message: null, loading: true, busy: false };
+    return showCity(target);
+  }
+
+  const flow = {
     open(mode: SavePanelView['mode'] = 'saves', target = city): void {
-      if (savePanel.peek() !== null) return;
-      savePanel.value = { mode, current: city, selected: city, currentCareer: career, selectedCareer: career,
-        currentName: fmt(COPY.career.slot, { slot: career }), waterTownUnlocked: host.waterTownUnlocked(), mountainUnlocked: cityUnlocked('mountain'), harborUnlocked: cityUnlocked('harbor'), careers: [], careerToken: null,
-        liveStep: game.step, ...host.currentAuto(),
-        slots: [], undo: null, preview: null, code: null, message: null, loading: true, busy: false };
-      void showCity(target);
+      void openPanel(mode, target);
+    },
+    /** 打开存档面板，载入完就导出当前进度。载入期间面板关掉了，或者换了城市、经营档，就不导出。 */
+    openExport(): void {
+      const loading = openPanel('saves', city);
+      if (loading === null) return;
+      // 载入期间的命令会被丢掉，所以等载入完。关掉面板、换城市和经营档都会让 request 往前走
+      const opened = request;
+      void loading.then(() => {
+        if (request === opened) flow.command({ type: 'export' });
+      });
     },
     close(): void {
       if (savePanel.peek()?.busy) return;
@@ -319,4 +334,5 @@ export function createSavePanelFlow(host: SavePanelHost) {
       if (view !== null && isCurrent(view.selected, view.selectedCareer)) update(host.currentAuto());
     },
   };
+  return flow;
 }

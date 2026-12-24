@@ -3,6 +3,7 @@
 // 字体样式表用主页面里同一份的地址，字体族取自主页面的 --pixel，颜色取自色表（palette.ts）的小票白和热敏黑，
 // 白天和夜间都是这两个固定的颜色，对比不随地图的明暗变。
 // 用到的浏览器接口只写成结构类型，测试里传假的窗口和文档。真实的由 browserMiniEnv() 从全局取。
+import { PAGE_LANG } from '../content/language.ts';
 import { BASE_COLORS } from '../content/palette.ts';
 
 /** 地图画布：画布复制要的宽高。 */
@@ -137,7 +138,7 @@ export async function openMiniWindow(title: string, onClose: () => void, env: Mi
   const popup = await env.host.requestWindow({ width: MINI_WIDTH, height: MINI_MAP_HEIGHT + MINI_STATUS_HEIGHT });
   const doc = popup.document;
   doc.title = title;
-  doc.documentElement.lang = 'zh-CN';
+  doc.documentElement.lang = PAGE_LANG;
   const sheet = doc.createElement('link');
   sheet.rel = 'stylesheet';
   sheet.href = env.fontSheet;

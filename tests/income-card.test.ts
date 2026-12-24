@@ -1,7 +1,7 @@
 // 「收入优先」整局里的表现：自动玩家打到业务配送过之后，卡开放，换上之后照常派单、照常结算。
 // 规则本身的排序见 rules.test.ts，开放条件的推导见 campaign-business.test.ts。
 import { describe, expect, it } from 'vitest';
-import { ruleCard } from '../src/content/strings.zh.ts';
+import { ruleCard } from '../src/content/strings.ts';
 import { DAY_STEPS, OrderStatus, applyCommand, buildRound, businessStarted, dispatchRound, roundSequence, ruleOpen, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { incomeRule } from '../src/core/dispatch/select.ts';

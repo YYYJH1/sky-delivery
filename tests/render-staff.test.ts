@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { EAST_STATION_MAP, ORIGINAL_MAP } from '../src/content/map_v1.ts';
+import { EN } from '../src/content/strings.en.ts';
+import { overlay } from '../src/content/strings.ts';
+import { ZH } from '../src/content/strings.zh.ts';
 import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, mapForCity } from '../src/core/index.ts';
 import type { DistrictActivity } from '../src/core/index.ts';
 import { businessArrivals, businessDayStart } from '../src/core/campaign/business.ts';
 import { STATION_SIZES } from '../src/render/city.ts';
 import type { City } from '../src/render/city-types.ts';
+import type { StaffRole } from '../src/render/draw/objects.ts';
 import { fromCenter, overlapArea, overlaps } from '../src/render/geometry.ts';
 import type { Rect } from '../src/render/geometry.ts';
 import { CLERK_HEIGHT, CLERK_WIDTH, bayPositions, clerkScale, clerkSpot, slotSize, stationAttendantSpot } from '../src/render/layout.ts';
 import { generateMapCity, HELIPAD_NEAR } from '../src/render/map-spec.ts';
 import { CONTACT_DROP, eastContactSpot, eastTrainActivity, mealPackerPost, mealPackerShop, stationAttendantStation, staffMark } from '../src/render/scene.ts';
+import { staffPlates } from '../src/render/staff-plates.ts';
 import { mapLayoutFor } from '../src/ui/map-state.ts';
 import { campaignOf, must, quietState, roofWhere, withMoney } from './campaign-helpers.ts';
 
@@ -190,5 +195,37 @@ describe('远近的显示规则', () => {
     expect(staffMark(true, true, false)).toBe('tag');
     expect(staffMark(false, false, true)).toBe('tag');
     expect(staffMark(false, false, false)).toBe('tag');
+  });
+});
+
+/** StaffRole 的全部成员。类型里加了或删了角色而这里没跟着改，类型检查不过。 */
+const ROLES: Record<StaffRole, true> = { clerk: true, mechanic: true, procurement: true, specialist: true, dispatcher: true, stationAttendant: true, mealPacker: true, eastContact: true, coordinator: true };
+
+describe('地图人物的名牌', () => {
+  it('中文：九个角色各一行，姓名和职务对得上人', () => {
+    const rows = staffPlates(ZH.STR);
+    expect(rows.map(([role]) => role).sort()).toEqual(Object.keys(ROLES).sort());
+    expect(Object.fromEntries(rows.map(([role, name, title]) => [role, [name, title]]))).toEqual({
+      clerk: ['数据员', null],
+      mechanic: ['周岚', '机务员'],
+      procurement: ['许宁', '采购员'],
+      specialist: ['许文宜', null],
+      dispatcher: ['程青', null],
+      stationAttendant: ['林晓', '值班站务员'],
+      mealPacker: ['何晴', '团餐打包员'],
+      eastContact: ['孟川', '东站接驳员'],
+      coordinator: ['程悦', '配送协调员'],
+    });
+  });
+
+  it('英文：同样九个角色各一行，试玩版里会露面的四个人名牌上没有汉字', () => {
+    const rows = staffPlates(overlay(ZH.STR, EN.STR));
+    expect(rows.map(([role]) => role).sort()).toEqual(Object.keys(ROLES).sort());
+    for (const [role, name] of rows) expect(name, role).not.toBe('');
+    // 英文界面只在试玩版里有。另外五个人的业务和片区试玩版不开放，英文词表还没有他们，取到的仍是中文
+    const inDemo: readonly StaffRole[] = ['clerk', 'mechanic', 'procurement', 'stationAttendant'];
+    const shown = rows.filter(([role]) => inDemo.includes(role));
+    expect(shown).toHaveLength(inDemo.length);
+    for (const [role, name, title] of shown) expect(`${name} ${title ?? ''}`, role).not.toMatch(/\p{Script=Han}/u);
   });
 });

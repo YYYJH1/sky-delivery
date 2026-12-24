@@ -258,9 +258,10 @@ export function peakRecord(state: SimState, day: number, peak: PeakName): PeakRe
 /**
  * 在小结时刻生成一场高峰的记录，存进 campaign.peaks，并检查靠小结触发的两件事：
  * - 超时的订单（含还没送到的）超过来单的一定比例（内容表 UNLOCKS_V1.selectLateAbove）：「调度策略」一栏开放
- * - 有站至少有 1 架无人机排队（等待起飞或等待降落）的时间占这一场的比例大于内容表的 gateBusyPct：
- *   放出「起降口忙不过来」的便签，参数是这个比例最大的站的编号，相同取编号小的。
- *   比例用排队的步数和这一场的步数直接比，不取记录里下取整的百分数：10.9% 记为 10，下取整之后不大于 10，实际已经超过了一成
+ * - 有站至少有 1 架无人机排队（等待起飞或等待降落）的时间占这一场的比例大于内容表的 gateBusyPct，
+ *   并且这一场小结上写给玩家看的起降排队占订单时间的百分数不小于 gateBusyShare：
+ *   放出「起降口忙不过来」的便签，参数是排队比例最大的站的编号，相同取编号小的。
+ *   排队比例用排队的步数和这一场的步数直接比，不取记录里下取整的百分数：10.9% 记为 10，下取整之后不大于 10，实际已经超过了一成
  * 双层货箱不在这里开放，它随价签一起开放，见 unlocks.ts。
  * 要在高峰的小结时刻（状态推进到 summaryStep）调用，早了统计口径不对。
  */
@@ -348,7 +349,8 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
 
   if (s.nOrders > 0 && 100 * s.nLate > UNLOCKS_V1.selectLateAbove * s.nOrders) unlock(state, 'selectColumn');
   // 「起降口忙不过来」的便签。排队的步数乘 100 大于内容表的百分数乘这一场的步数，整数运算，没有浮点误差。
-  // 各站的行按编号从小到大，比例相同时留下先遇到的，也就是编号小的。这一场没有计数时步数为 0，不会触发
+  // 各站的行按编号从小到大，比例相同时留下先遇到的，也就是编号小的。这一场没有计数时步数为 0，不会触发。
+  // 起降排队在订单时间里占得很少时，小结写的是别的环节最慢，便签不该同时劝人花钱升级起降口
   let busiest = -1;
   let busiestSteps = 0;
   rows.stations.forEach((row, i) => {
@@ -358,7 +360,7 @@ export function recordPeakSummary(state: SimState, day: number, peak: PeakName):
       busiestSteps = queued;
     }
   });
-  if (busiest >= 0) pushTip(state, 'gateBusy', busiest);
+  if (busiest >= 0 && segments !== null && segments.waitGate >= NOTES_V1.gateBusyShare) pushTip(state, 'gateBusy', busiest);
   return record;
 }
 

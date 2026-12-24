@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { closingPlan as CLOSING, practiceMap, practiceResult } from './south-fair.ts';
 import type { ClosingGroup, ClosingRoof, ClosingSlot } from './south-fair.ts';
-import { fmt, STR } from '../content/strings.zh.ts';
+import { fmt, STR } from '../content/strings.ts';
 import { clockText } from './schedule.ts';
 
 const T = STR.southFair.practice;

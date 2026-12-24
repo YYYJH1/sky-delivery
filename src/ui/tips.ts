@@ -3,8 +3,9 @@
 // 点击便签发 readTip 命令，核心标成已读，下一张才出现。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
-import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, gainTotal, unreadTips } from '../core/index.ts';
+import { sentenceLines } from '../content/sentences.ts';
+import { STR, fmt, stationNumeral } from '../content/strings.ts';
+import { BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, fleetBayUnits, gainTotal, isLandingPad, unreadTips } from '../core/index.ts';
 import type { SimState, TipId, TipRecord } from '../core/index.ts';
 import { businessLineName, businessTierName } from './business.ts';
 import { gainTotalLine } from './tickets.ts';
@@ -17,8 +18,17 @@ export interface TipView {
   readonly queued: number;
 }
 
-/** 一条便签的文字。「起降口忙不过来」带站号，站号是核心里的编号加一，写成汉字。 */
-export function tipText(tip: TipRecord, city?: CityId): string {
+/** 还在用的常规站里，编号最小的一座空着停机位的站，写成站号（从 1 起）。都停满了为 null。 */
+export function freeBayStation(state: SimState): number | null {
+  const station = state.stations.find((s) => !s.removed && !isLandingPad(state, s.id) && s.bays > fleetBayUnits(state, s.id));
+  return station === undefined ? null : station.id + 1;
+}
+
+/**
+ * 一条便签的文字。「起降口忙不过来」带站号，站号是核心里的编号加一，写成汉字。
+ * free 是空着停机位的站号（freeBayStation），给了它，「为本站购买无人机」直接写哪座站能买。
+ */
+export function tipText(tip: TipRecord, city?: CityId, free: number | null = null): string {
   const other = tip.business === undefined || tip.business.line === GROUP_MEAL_LINE ? null : businessLineName(tip.business.line);
   switch (tip.id) {
     case 'firstOrder':
@@ -30,7 +40,7 @@ export function tipText(tip: TipRecord, city?: CityId): string {
     case 'boardReady':
       return STR.tips.boardReady;
     case 'canAddBay':
-      return STR.tips.canAddBay;
+      return free === null ? STR.tips.canAddBay : fmt(STR.tutorial.freeBay, { station: stationNumeral(free) });
     case 'dataClerk':
       return STR.tips.dataClerk;
     case 'gateBusy':
@@ -58,8 +68,19 @@ export function tipText(tip: TipRecord, city?: CityId): string {
   }
 }
 
-/** 读旧档时只显示仍然有效的业务提醒。保留存档里的记录和已读状态。 */
+/**
+ * 还没读的便签，按出现的先后。读旧档时只显示仍然有效的业务提醒，存档里的记录和已读状态不动。
+ * 能买无人机和调度设置两张在同一步出现时，先贴能买无人机的那张：玩家刚看完小结，手里正好有钱。
+ */
 export function visibleTips(state: SimState): TipRecord[] {
+  const tips = validTips(state);
+  const board = tips.findIndex((tip) => tip.id === 'boardReady');
+  const buy = tips.findIndex((tip) => tip.id === 'canAddBay');
+  if (board >= 0 && buy > board && tips[buy]!.step === tips[board]!.step) tips.splice(board, 0, ...tips.splice(buy, 1));
+  return tips;
+}
+
+function validTips(state: SimState): TipRecord[] {
   return unreadTips(state).filter(tip => {
     const info = tip.business;
     if (!info) return true;
@@ -91,15 +112,15 @@ export function currentTip(state: SimState): TipView | null {
   const first = unread[0];
   return first === undefined ? null : {
     id: first.id,
-    text: tipText(first, state.config.city),
+    text: tipText(first, state.config.city, freeBayStation(state)),
     queued: unread.length - 1,
     ...(first.business === undefined ? {} : { step: first.step }),
   };
 }
 
-/** 结局的文字按句分行：每个句号收一行，免得一句话在中间折成两行。句号写成转义，代码里不出现中文标点。 */
+/** 结局的文字按句分行，免得一句话在中间折成两行。 */
 export function endingLines(text: string): string[] {
-  return text.split(/(?<=\u3002)/u).filter((line) => line !== '');
+  return sentenceLines(text);
 }
 
 /** 结局的文字，还没到结局时为 null。对照过的话，后面接一句累计比开局策略多准时或少准时几单。 */
@@ -110,5 +131,6 @@ export function endingText(state: SimState): string | null {
   const gain = gainTotal(campaign.peaks);
   const line = gainTotalLine(gain.total, gain.peaks);
   const template = state.config.city === 'mountain' ? STR.system.endingMountain : STR.system.ending;
-  return fmt(template, { orders: ending.orders, days: ending.days }) + (line ?? '');
+  const text = fmt(template, { orders: ending.orders, days: ending.days });
+  return line === null ? text : text + STR.common.sentenceGap + line;
 }

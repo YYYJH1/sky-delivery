@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, tutorialView } from './state.ts';
 import type { TutorialTopicId } from './tutorial.ts';
@@ -17,6 +17,7 @@ export function TutorialGuide() {
   const active = view.topics.find(({ id }) => id === (pinned ?? view.coach?.id))
     ?? (first?.status === 'locked' ? first : view.topics.find(({ status }) => status === 'ready')) ?? first;
   const selected = active === undefined ? null : TEXT.topics[active.id];
+  const when = active?.id === 'canAddBay' && view.buyOnceAffordable ? TEXT.onceAffordable : selected?.when;
 
   return (
     <div class="menu-corner tutorial-guide-corner">
@@ -49,7 +50,7 @@ export function TutorialGuide() {
               <section class="tutorial-guide-detail" data-part="guide-topic-detail" id="tutorial-detail" aria-labelledby="tutorial-detail-title">
                 <h3 id="tutorial-detail-title">{selected.title}</h3>
                 <p>{selected.body}</p>
-                {active?.status === 'locked' ? <p class="tutorial-unlock">{TEXT.sectionClosed} · {selected.when}</p> : null}
+                {active?.status === 'locked' ? <p class="tutorial-unlock">{TEXT.sectionClosed} · {when}</p> : null}
               </section>
             )}
           </div>

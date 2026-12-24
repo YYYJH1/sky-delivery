@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { SPEED, createState, hashState, quoteCommand, refreshShops, stationPrice } from '../src/core/index.ts';
 import { STATION_SIZES } from '../src/render/city.ts';
 import { averageFlightSeconds, candidateRoofs, roofFlight, roofLines, secondsText } from '../src/ui/roofs.ts';

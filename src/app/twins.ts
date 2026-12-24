@@ -15,7 +15,7 @@
 // - 其余命令在副本里失败了，副本就和主状态对不上了，这个副本作废：丢掉，已经记下的数留在跟踪里，之后不再记。点击订单插队是例外，
 //   这张订单在副本里可能已经派出，失败了不算对不上。
 // 同时最多 MAX_TWINS 个，超过时丢掉最早的。跟踪被核心删掉（写满行数或过期）之后，对应的副本也丢掉。
-// 副本只读起降排队、每趟单数、回站飞行占比（取自小结记录里的各站一行、准时和超时的单数、机队时间构成），所以推进它用轻量的一步（核心的 stepLight），
+// 副本只读起降排队、每趟单数、回站飞行占比（取自小结记录里的各站一行、机队时间构成和这一场的订单），所以推进它用轻量的一步（核心的 stepLight），
 // 不算派单里「提前派出」的比较名单。这些指标与用 step 推进时逐位相同，副本里只有「提前派出」的记录不再更新。createTwins 的 light 选项设为 false 时改用 step。
 import { canTrackEffect, mirrorDailyReward, peakRecord, quoteCommand, recordTwin, replayOnCopy, step, stepLight } from '../core/index.ts';
 import type { Command, CommandType, EffectWatch, SimState } from '../core/index.ts';
@@ -237,7 +237,7 @@ export function createTwins(options: TwinsOptions = {}): TwinSet {
         if (record === undefined) continue;
         for (const twin of twins) {
           const own = peakRecord(twin.state, record.day, record.peak);
-          if (own !== null) recordTwin(twin.watch, own);
+          if (own !== null) recordTwin(twin.watch, twin.state, own);
         }
       }
     },

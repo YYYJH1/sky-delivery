@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { MOUNTAIN_MAP } from '../src/content/mountain_v1.ts';
-import { MOUNTAIN_DISTRICTS, MOUNTAIN_SHOPS } from '../src/content/strings.zh.ts';
+import { MOUNTAIN_DISTRICTS, MOUNTAIN_SHOPS } from '../src/content/strings.ts';
 import { markerUnits } from '../src/render/camera.ts';
 import { overlapArea } from '../src/render/geometry.ts';
 import { generateMapCity } from '../src/render/map-spec.ts';

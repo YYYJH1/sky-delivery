@@ -6,6 +6,7 @@ import { signal } from '@preact/signals';
 import { boardToScreen } from '../render/camera.ts';
 import type { Camera } from '../render/camera.ts';
 import type { TicketPoint } from '../render/scene.ts';
+import { hasHan, textEm } from '../render/text-width.ts';
 import { ticketReach } from './map-hit.ts';
 import { placeLabels } from './map-layout.ts';
 import type { Rect } from './map-layout.ts';
@@ -71,7 +72,7 @@ export function tipTarget(id: string): TipTarget | null {
   }
 }
 
-/** 便签上的字一个字占多宽，加上左右的内边距，设计像素。 */
+/** 便签上的字一个汉字占多宽，加上左右的内边距，设计像素。 */
 const TIP_EM = 22;
 const TIP_PAD = 36;
 /** 便签最窄、最宽多少设计像素。 */
@@ -83,12 +84,15 @@ const BREAK_AFTER = String.fromCodePoint(0xff0c, 0x3002, 0x3001, 0xff1b, 0xff1a,
 /**
  * 便签的宽度：十一个字以内一行写完，再长的折成几行，宽度刚好放得下最长的一段（一段到逗号或句号为止）。
  * 这样短的便签窄，贴在窄的地方也放得下，长的便签折在标点后面，不把一个词拆开。
+ * 英文没有中文标点可以断开，一行写得完就按实际宽度，写不完直接用最宽的，让它少折几行。
  */
 export function tipWidth(text: string): number {
+  const clamp = (width: number): number => Math.min(TIP_MAX_WIDTH, Math.max(TIP_MIN_WIDTH, width));
+  if (!hasHan(text)) return clamp(Math.ceil(textEm(text, 'SkyHand') * TIP_EM) + TIP_PAD + 4);
   const chars = [...text].length;
   const longest = Math.max(...text.split(new RegExp(`(?<=[${BREAK_AFTER}])`, 'u')).map((part) => [...part].length));
   const cells = chars <= 11 ? chars : longest;
-  return Math.min(TIP_MAX_WIDTH, Math.max(TIP_MIN_WIDTH, cells * TIP_EM + TIP_PAD + 4));
+  return clamp(cells * TIP_EM + TIP_PAD + 4);
 }
 
 /** 便签歪几度：按 id 取，每张便签总是歪同样的角度，不同的便签歪法不一样。 */
@@ -120,21 +124,32 @@ export function sameSpot(a: TipSpot | null, b: TipSpot | null): boolean {
 }
 
 /**
- * 订单便签贴在哪张小票旁边：urgent 为真时贴最早的一张变红的小票，没有变红的就贴最早的一张，urgent 为假时也贴最早的一张。
- * points 是票杆上等待中的小票在画板上的位置，isUrgent 说一张订单变红没有。订单 id 小的下单早。
- * 站和别的小票不能压，店名和片区名尽量不压。没有小票时返回 null。
+ * 订单便签贴在哪张小票旁边。urgent 为假时贴最早的一张。
+ * urgent 为真时便签说的是点订单提优先级，圈住的那张点了要有变化：还在待派，并且派单名次大于 1，
+ * 按名次从小到大取第一张挂出来的小票。名次由 rankOf 给，从 1 起，和小票上标的是同一份，已经派出的订单没有名次。
+ * 名次拿不到的不圈。没有可圈的返回 null，便签按没有目标的办法贴。
+ * points 是票杆上等待中的小票在画板上的位置，订单 id 小的下单早。站和别的小票不能压，店名和片区名尽量不压。没有小票时返回 null。
  */
 export function orderSpot(
   points: readonly TicketPoint[],
   camera: Camera,
   urgent: boolean,
-  isUrgent: (order: number) => boolean,
   stations: readonly Rect[],
   texts: readonly Rect[],
+  rankOf?: (order: number) => number | undefined,
 ): TipSpot | null {
   if (points.length === 0) return null;
   const sorted = [...points].sort((a, b) => a.order - b.order);
-  const target = (urgent ? sorted.find((p) => isUrgent(p.order)) : undefined) ?? (sorted[0] as TicketPoint);
+  let target = sorted[0] as TicketPoint;
+  if (urgent) {
+    let best: { point: TicketPoint; rank: number } | null = null;
+    for (const point of sorted) {
+      const rank = rankOf?.(point.order);
+      if (rank !== undefined && rank > 1 && (best === null || rank < best.rank)) best = { point, rank };
+    }
+    if (best === null) return null;
+    target = best.point;
+  }
   const reach = ticketReach(camera);
   const box = (p: TicketPoint): Rect => {
     const at = boardToScreen(camera, p.x, p.y);
@@ -147,8 +162,8 @@ export function orderSpot(
   };
 }
 
-/** 便签离目标的几档距离，窗口像素，紧贴的四个位置都放不下时由近到远试。 */
-const RINGS: readonly number[] = [24, 48, 90];
+/** 便签离目标的几档距离，窗口像素，紧贴的四个位置都放不下时由近到远试。菜单按钮下面有小结时要到第四、第五档才让得开。 */
+const RINGS: readonly number[] = [24, 48, 90, 150, 230];
 
 /**
  * 在目标旁边给一张 w 乘 h 的便签挑位置：先试目标的下方、上方、右边、左边，再试离开一段的八个方向，

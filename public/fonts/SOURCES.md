@@ -2,14 +2,14 @@
 
 # Font sources and licenses
 
-The game ships four fonts. The woff2 files here are subsets: each keeps only the characters used by the game text (src/content/strings.zh.ts), plus the printable ASCII range and a few typographic symbols. All four fonts are under the SIL Open Font License 1.1, and the full license texts are the OFL-*.txt files in this folder. The license of the game code does not change because of them (OFL FAQ 1.3). The OFL applies to the font files only.
+The game ships four fonts. The woff2 files here are subsets: each keeps only the characters the game can show (src/content/strings.zh.ts and the license notes on the credits page), plus the printable ASCII range and a few typographic symbols. Noto Serif SC is used only for the game title, district names, staff roles and a few similar places, so it keeps fewer characters. All four fonts are under the SIL Open Font License 1.1, and the full license texts are the OFL-*.txt files in this folder. The license of the game code does not change because of them (OFL FAQ 1.3). The OFL applies to the font files only.
 
 | File | Font | Version | Size |
 |---|---|---|---|
-| sky-serif-bold.woff2 | Noto Serif SC, instance at wght=700 | 2.003-H1 | about 44 KB |
-| sky-pixel.woff2 | Fusion Pixel Font 12px proportional, zh_hans | 2026.11.10 | about 35 KB |
-| sky-hand.woff2 | Xiaolai Regular | 3.126 | about 177 KB |
-| sky-sans.woff2 | Noto Sans SC, variable, weight axis kept from 400 to 700 | 2.004-H2 | about 264 KB |
+| sky-serif-bold.woff2 | Noto Serif SC, instance at wght=700 | 2.003-H1 | about 50 KB |
+| sky-pixel.woff2 | Fusion Pixel Font 12px proportional, zh_hans | 2026.11.10 | about 37 KB |
+| sky-hand.woff2 | Xiaolai Regular | 3.126 | about 188 KB |
+| sky-sans.woff2 | Noto Sans SC, variable, weight axis kept from 400 to 700 | 2.004-H2 | about 279 KB |
 
 The CSS names are SkySerif, SkyPixel, SkyHand and SkySans, see fonts.css.
 

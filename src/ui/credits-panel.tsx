@@ -5,7 +5,7 @@
 // 第一份说明开头的段落写给仓库的读者，页面里换成写给玩家的一段。桌面版的程序库清单多一行 Electron，清单下有一句说明，网页版没有。
 // 部件只读 state.ts 里的界面状态，点击交给 actions。文字全部取自词表。
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { CREDIT_FONTS, cellLines, creditLibraries, inlineParts, parseDocument, replaceFirstParagraph } from './credits.ts';
 import type { CreditEntry, DocBlock } from './credits.ts';
 import { FONT_SOURCES_TEXT, THIRD_PARTY_TEXT } from './credits-text.ts';

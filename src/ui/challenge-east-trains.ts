@@ -2,7 +2,7 @@
 // 小卡和价签里能补机的站。纯函数，只读关卡给出的计划和成绩，选择交给核心靠 actions.setEastTrainsPlan。
 import { EAST_TRAINS_CHALLENGE, EAST_TRAINS_STATIONS } from '../app/index.ts';
 import type { EastTrainsLoanTrains, EastTrainsPlan } from '../app/index.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 
 export type { EastTrainsLoanTrains, EastTrainsPlan };
 

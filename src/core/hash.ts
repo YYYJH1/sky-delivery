@@ -323,6 +323,8 @@ function hashCampaign(h: Hasher, c: CampaignState): void {
   if (c.districtActivityLog !== undefined && c.districtActivityLog.length > 0) h.value(c.districtActivityLog);
   // 日结二选一：只有开通了这项内容的经营档才有，没有开通的局面哈希与没有这项内容时相同
   if (c.dailyReward !== undefined) h.value(c.dailyReward);
+  // 开局前几天的来单计数：只有原城新开的经营档才有，没有这一项的局面哈希与没有这项内容时相同
+  if (c.earlyDays !== undefined) h.value(c.earlyDays);
   // 成就（c.handbook）不进哈希：它是从上面的小结记录、日结记录和经营状态判定出来的只读记录，没有模拟代码读它，
   // 所以它不会让两局的模拟结果分叉，写进哈希只会让每个经营档的哈希在第一场高峰之后都不同于没有成就的主干。
   // 它随存档保存，读档的往返由存档的测试核对。

@@ -1,6 +1,7 @@
 // 界面物件的外观里不碰浏览器的那几块：固定种子的随机数，手画的圈、线和星，便签贴在哪里（目标、位置、歪的角度）。
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { TIP_IDS } from '../src/core/index.ts';
 import type { Camera } from '../src/render/camera.ts';
 import { boardToScreen } from '../src/render/camera.ts';
@@ -135,11 +136,11 @@ describe('订单便签贴在哪张小票旁边', () => {
   const centerOf = (r: Rect): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
   it('没有小票：没有位置', () => {
-    expect(orderSpot([], camera, false, () => false, [], [])).toBeNull();
+    expect(orderSpot([], camera, false, [], [])).toBeNull();
   });
 
   it('贴最早的一张（订单编号最小）', () => {
-    const spot = orderSpot(points, camera, false, () => false, [], []);
+    const spot = orderSpot(points, camera, false, [], []);
     expect(spot).not.toBeNull();
     const c = centerOf((spot as NonNullable<typeof spot>).anchor);
     const early = at(points[1] as TicketPoint);
@@ -147,23 +148,38 @@ describe('订单便签贴在哪张小票旁边', () => {
     expect(c.y).toBeCloseTo(early.y, 6);
   });
 
-  it('订单变红的便签贴最早的一张变红的小票，没有变红的就贴最早的一张', () => {
-    const red = orderSpot(points, camera, true, (order) => order === 5 || order === 7, [], []);
-    const c = centerOf((red as NonNullable<typeof red>).anchor);
-    const target = at(points[0] as TicketPoint); // 变红的里面编号最小的是 5，对应第三个点
-    const expected = at(points[2] as TicketPoint);
-    expect(Math.hypot(c.x - expected.x, c.y - expected.y)).toBeLessThan(1e-6);
-    expect(Math.hypot(c.x - target.x, c.y - target.y)).toBeGreaterThan(10);
-    const none = orderSpot(points, camera, true, () => false, [], []);
-    const n = centerOf((none as NonNullable<typeof none>).anchor);
-    const early = at(points[1] as TicketPoint);
-    expect(Math.hypot(n.x - early.x, n.y - early.y)).toBeLessThan(1e-6);
+  it('提优先级的便签圈还在待派、名次大于 1 里名次最靠前的一张，和变不变红无关', () => {
+    const circled = (ranks: Record<number, number>): number | null => {
+      const spot = orderSpot(points, camera, true, [], [], (order) => ranks[order]);
+      if (spot === null) return null;
+      const c = centerOf(spot.anchor);
+      return points.find((p) => Math.hypot(c.x - at(p).x, c.y - at(p).y) < 1e-6)!.order;
+    };
+    // 下单最早的 3 排第一，圈排第二的 7，不圈更早下单的 5
+    expect(circled({ 3: 1, 5: 3, 7: 2 })).toBe(7);
+    expect(circled({ 3: 2, 5: 1, 7: 3 })).toBe(3);
+    // 3 已经派出，没有名次，不圈
+    expect(circled({ 5: 1, 7: 2 })).toBe(7);
+    // 第一名以外没有挂出来的待派小票：不圈
+    expect(circled({ 7: 1 })).toBeNull();
+    expect(circled({ 3: 1 })).toBeNull();
+    expect(circled({})).toBeNull();
+    // 名次拿不到的不圈
+    expect(orderSpot(points, camera, true, [], [])).toBeNull();
+    // 圈住的那张之外，别的小票都不能压
+    const spot = orderSpot(points, camera, true, [], [], (order) => ({ 3: 1, 5: 2, 7: 3 } as Record<number, number>)[order]);
+    expect(spot?.avoid).toHaveLength(2);
+  });
+
+  it('画面里点订单的名次就是小票上标的那一份', () => {
+    const game = readFileSync(new URL('../src/ui/game.ts', import.meta.url), 'utf8');
+    expect(game).toContain('next = orderSpot(mapView.ticketPoints(), camera, target.urgent, stations, mapTextObstacles(), (order) => ranks.get(order));');
   });
 
   it('别的小票和站不能压，店名只是尽量不压', () => {
     const station: Rect = { x: 100, y: 100, w: 50, h: 40 };
     const text: Rect = { x: 10, y: 10, w: 60, h: 20 };
-    const spot = orderSpot(points, camera, false, () => false, [station], [text]);
+    const spot = orderSpot(points, camera, false, [station], [text]);
     const got = spot as NonNullable<typeof spot>;
     expect(got.avoid).toHaveLength(3);
     expect(got.avoid).toContainEqual(station);
@@ -171,9 +187,9 @@ describe('订单便签贴在哪张小票旁边', () => {
   });
 
   it('同样的位置判为相同，位置变了判为不同', () => {
-    const a = orderSpot(points, camera, false, () => false, [], []);
-    const b = orderSpot(points, camera, false, () => false, [], []);
-    const c = orderSpot(points.slice(0, 1), camera, false, () => false, [], []);
+    const a = orderSpot(points, camera, false, [], []);
+    const b = orderSpot(points, camera, false, [], []);
+    const c = orderSpot(points.slice(0, 1), camera, false, [], []);
     expect(sameSpot(a, b)).toBe(true);
     expect(sameSpot(a, c)).toBe(false);
     expect(sameSpot(null, null)).toBe(true);
@@ -201,6 +217,19 @@ describe('便签挑位置', () => {
     const tip: Rect = { x: p.left, y: p.top, w: 250, h: 100 };
     expect(rectsOverlap(tip, station)).toBe(false);
     expect(rectsOverlap(tip, anchor)).toBe(false);
+  });
+
+  it('菜单按钮下面是刚弹出的小结：挪到小结下面，不压住它的一角', () => {
+    for (const scale of [1, 1.5]) {
+      const r = (x: number, y: number, w: number, h: number): Rect => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
+      const menu = r(1213, 20, 38, 24);
+      const taken = [r(1043, 13, 170, 35), r(1065, 72, 199, 96), r(390, 13, 500, 51)];
+      const window = r(12 / scale, 12 / scale, 1280 - 24 / scale, 720 - 24 / scale);
+      const [w, h] = [214 * scale, 120 * scale];
+      const p = placeTip(w, h, menu, taken, [], window);
+      const tip: Rect = { x: p.left, y: p.top, w, h };
+      for (const other of [menu, ...taken]) expect(rectsOverlap(tip, other)).toBe(false);
+    }
   });
 
   it('目标在窗口角落：位置夹在范围里面', () => {

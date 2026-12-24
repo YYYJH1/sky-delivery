@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { ClosingPractice } from './closing-practice.tsx';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { weekendTime } from './south-fair.ts';
 import type { SouthFairCommand, SouthFairView } from './south-fair.ts';
 import { actions } from './state.ts';

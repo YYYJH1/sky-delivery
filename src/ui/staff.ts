@@ -1,15 +1,15 @@
 // 地图人物的状态一行、点人物打开的纸条，以及东站两班车结束后的反馈句。
 // 林晓、何晴、孟川跟随班次，周岚和许宁使用改装与采购面板的实时报价。
 // 全是纯函数，只读游戏状态，不碰 DOM，不读系统时钟，输出只由状态和参数决定，测试可以直接调用。
-import type { DistrictIndex } from '../content/strings.zh.ts';
-import { STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
+import type { DistrictIndex } from '../content/strings.ts';
+import { STR, districtName, fmt, stationNumeral } from '../content/strings.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, GROUP_MEAL_LINE, PROMISE_STEPS, SOUTH_MARKET_FAIR, WEEKEND_MARKET, weekendWaves,
   activeDistrictActivity, activeDistrictActivityCrew, activeWeekSupport, businessSchedule, dayOf, groundDuty, groundDutyStation, districtActivityWaves, eastTrainWindows, isLandingPad,
   districtActivityRecords, operatingWeekSupportPlan, orderById, orderPromiseSteps, peakWindow, reservesDistrictActivityCrew, resultStep, scoreActivityBatches,
 } from '../core/index.ts';
 import type { DistrictActivity, DistrictActivityBatch, EastTrain, Order, SimState } from '../core/index.ts';
-import { activityRecordOn, eastTrainActivity, mealPackerPost, mechanicStation, procurementStation, settledPackerActivity, stationAttendantStation } from '../render/scene.ts';
+import { activityRecordOn, clerkStation, eastTrainActivity, mealPackerPost, mechanicStation, procurementStation, settledPackerActivity, stationAttendantStation } from '../render/scene.ts';
 import type { EastTrainDay, StaffFrame, StaffId } from '../render/scene.ts';
 import { clockText } from './schedule.ts';
 
@@ -351,6 +351,7 @@ export function eastContactLine(state: SimState): string | null {
 export type StaffPaper =
   | { readonly kind: 'upgrades' }
   | { readonly kind: 'procurement' }
+  | { readonly kind: 'stats' }
   | { readonly kind: 'garage'; readonly station: number }
   | { readonly kind: 'activity'; readonly district: number }
   | { readonly kind: 'week' }
@@ -359,7 +360,7 @@ export type StaffPaper =
 
 /**
  * 点这个人物打开哪一张纸条。林晓：看他状态一行说的那件事，专班开活动纸条，经营周支援开经营周页，今天什么事也没有时开他所在站点的小卡。
- * 何晴：站在活动店时开活动纸条，站在赶集的店时开赶集纸条，其余开团餐。孟川：开列车接驳的活动纸条。
+ * 何晴：站在活动店时开活动纸条，站在赶集的店时开赶集纸条，其余开团餐。孟川：开列车接驳的活动纸条。数据员：开配送数据，推演在那里开启。
  * 人物没有出现，或者没有可开的纸条时为 null。
  */
 export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
@@ -368,6 +369,8 @@ export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
       return mechanicStation(state) === null ? null : { kind: 'upgrades' };
     case 'procurement':
       return procurementStation(state) === null ? null : { kind: 'procurement' };
+    case 'clerk':
+      return clerkStation(state) === null ? null : { kind: 'stats' };
     case 'coordinator': {
       const station = groundDutyStation(state);
       return station === null ? null : { kind: 'garage', station };
@@ -394,6 +397,7 @@ export function staffPaper(id: StaffId, state: SimState): StaffPaper | null {
 export interface OpenPapers {
   readonly upgrades?: boolean;
   readonly procurement?: boolean;
+  readonly stats?: boolean;
   readonly garage?: number | null;
   readonly activityDistrict: number | null;
   readonly operatingWeek: boolean;
@@ -406,6 +410,7 @@ export function staffPaperOpen(paper: StaffPaper, open: OpenPapers): boolean {
   switch (paper.kind) {
     case 'upgrades': return open.upgrades === true;
     case 'procurement': return open.procurement === true;
+    case 'stats': return open.stats === true;
     case 'garage': return open.garage === paper.station;
     case 'activity': return open.activityDistrict === paper.district;
     case 'week': return open.operatingWeek;

@@ -3,7 +3,7 @@
 import { VALLEY_NIGHT_CHALLENGE, VALLEY_NIGHT_NODES } from '../app/index.ts';
 import type { ValleyNightPlan, ValleyNightReach, ValleyNightStation, ValleyNightView } from '../app/index.ts';
 import { MOUNTAIN_VALLEY_ROADS } from '../content/mountain_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { SimState } from '../core/index.ts';
 import type { ChallengeMapGround } from './challenge-plaza-ground.ts';
 

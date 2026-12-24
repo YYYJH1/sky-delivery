@@ -1,3 +1,4 @@
+import { DEMO } from './edition.ts';
 import type { DishKind } from './shop_kinds_v1.ts';
 
 interface BusinessLineV1 {
@@ -20,6 +21,12 @@ export const LARGE_ORDER_LINE = 6;
 export const ORIGINAL_BUSINESS_LINES = 3;
 export const GROUP_MEAL_TICK = 500;
 
+/**
+ * 六种业务是否安排。试玩版一种都不安排，不排试单，也不出订单。
+ * 建第二座站的日子照记（core/campaign/business.ts 的 recordBusinessStation），存档带进完整版后由那里接着排团餐试单。
+ */
+const OFFERED = !DEMO;
+
 const LATER_LINE_TIERS = [{ count: 8 }, { count: 16 }, { count: 18 }, { count: 40 }, { count: 52 }];
 
 export const BUSINESS_V1 = {
@@ -40,7 +47,7 @@ export const BUSINESS_V1 = {
   lines: [
     {
       id: 'groupMeal',
-      enabled: true,
+      enabled: OFFERED,
       tick: GROUP_MEAL_TICK,
       priceMultiplier: 1,
       dishes: ['riceBowl', 'noodle'],
@@ -52,16 +59,16 @@ export const BUSINESS_V1 = {
         { count: 48, buildings: 2 },
       ],
     },
-    { id: 'afternoonTea', enabled: true, tick: 1650, duration: 300, priceMultiplier: 1.1, dishes: ['coffee', 'sweetSoup'], tiers: [...LATER_LINE_TIERS] },
-    { id: 'lateNight', enabled: true, tick: 3150, duration: 400, priceMultiplier: 1.3, dishes: ['friedRice', 'grill'], tiers: [...LATER_LINE_TIERS] },
+    { id: 'afternoonTea', enabled: OFFERED, tick: 1650, duration: 300, priceMultiplier: 1.1, dishes: ['coffee', 'sweetSoup'], tiers: [...LATER_LINE_TIERS] },
+    { id: 'lateNight', enabled: OFFERED, tick: 3150, duration: 400, priceMultiplier: 1.3, dishes: ['friedRice', 'grill'], tiers: [...LATER_LINE_TIERS] },
   ] as readonly BusinessLineV1[],
 };
 
 export const BUSINESS_LINES: readonly BusinessLineV1[] = [
   ...BUSINESS_V1.lines,
-  { id: 'breakfast', enabled: true, tick: 125, duration: 225, priceMultiplier: 1.0, dishes: ['pancake', 'riceNoodle', 'dumpling'], tiers: [{ count: 8 }, { count: 12 }, { count: 18 }, { count: 26 }] },
-  { id: 'express', enabled: true, tick: 1150, duration: 300, priceMultiplier: 1.55, dishes: [], tiers: [{ count: 6 }, { count: 10 }, { count: 15 }, { count: 21 }] },
-  { id: 'crossDistrict', enabled: true, tick: 2400, duration: 400, priceMultiplier: 1.45, dishes: [], tiers: [{ count: 6 }, { count: 10 }, { count: 16 }, { count: 24 }] },
+  { id: 'breakfast', enabled: OFFERED, tick: 125, duration: 225, priceMultiplier: 1.0, dishes: ['pancake', 'riceNoodle', 'dumpling'], tiers: [{ count: 8 }, { count: 12 }, { count: 18 }, { count: 26 }] },
+  { id: 'express', enabled: OFFERED, tick: 1150, duration: 300, priceMultiplier: 1.55, dishes: [], tiers: [{ count: 6 }, { count: 10 }, { count: 15 }, { count: 21 }] },
+  { id: 'crossDistrict', enabled: OFFERED, tick: 2400, duration: 400, priceMultiplier: 1.45, dishes: [], tiers: [{ count: 6 }, { count: 10 }, { count: 16 }, { count: 24 }] },
 ];
 
 export const BUSINESS_EXPANSION_V1 = {

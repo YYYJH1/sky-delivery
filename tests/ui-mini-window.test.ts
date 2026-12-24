@@ -2,7 +2,7 @@
 // 小窗文档里带过去的字体和颜色，文字每秒最多改一次、没变不改，关掉再打开。窗口和文档用假的，不开浏览器。
 import { describe, expect, it } from 'vitest';
 import { BASE_COLORS, LOOK_NAMES, LOOK_VARIANTS } from '../src/content/palette.ts';
-import { STR, fmt, peakName, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, peakName, stationNumeral } from '../src/content/strings.ts';
 import { DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PROMISE_STEPS, liveRows } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { miniStatus, peakScore } from '../src/ui/mini-status.ts';

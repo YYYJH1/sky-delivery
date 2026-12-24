@@ -134,6 +134,6 @@ describe('起降点推演与效果', () => {
     }
     state.step = summaryStep(1, 'noon');
     const record = recordPeakSummary(state, 1, 'noon');
-    expect(effectValue('landingPad', built.id, record, watch.merchantIds)).toBe(3);
+    expect(effectValue(state, 'landingPad', built.id, record, watch.merchantIds)).toBe(3);
   });
 });

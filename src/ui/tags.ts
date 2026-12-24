@@ -1,12 +1,14 @@
 // 价签和改装列表的状态：价格、能不能买、为什么不能买。价格和条件都由核心的 quoteCommand 给出，这里不另算。
 // 纯函数，不碰 DOM。
 import type { CityId } from '../content/cities_v1.ts';
-import { AIR_PICKUP_PRICE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, cargoAvailable, dronePrice, districtShown, gatePrice, isOriginalCity, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, longestTripSteps, mapForCity, maxStationsOf, mechanicAvailable, nearestLandingPrice, officePreparationUntilDay, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, stationBasePrice } from '../core/index.ts';
+import { AIR_PICKUP_PRICE, DAY_STEPS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET, FLEET_UPGRADES_V1, LANDING_PADS_V1, cargoAvailable, dronePrice, districtShown, gatePrice, isOriginalCity, isUnlocked, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, longestTripSteps, mapForCity, maxStationsOf, mechanicAvailable, nearestLandingPrice, officePreparationUntilDay, officeStationReserved, quoteCommand, regularStationCount, regularStationSlots, showKeyOf, stationBasePrice, stationPrice, upgradePrice } from '../core/index.ts';
 import type { Command, CommandFailure, CommandQuote, SimState } from '../core/index.ts';
+import { quoteFleetExpansion } from '../app/index.ts';
 import { ECONOMY_V1 } from '../content/economy_v1.ts';
-import { STR, districtName, fmt } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { wholeMoney } from './money.ts';
+import { failureContext, failureText } from './reasons.ts';
 import type { UiHint } from './reasons.ts';
 import type { BuildKind, CandidateRoof } from './roofs.ts';
 import { candidateRoofs } from './roofs.ts';
@@ -74,6 +76,24 @@ export function buildTag(state: SimState, candidates: readonly CandidateRoof[], 
     return { price, ok: false, dim: money < price, reason: 'roofTaken' };
   }
   return { price: cheapest.price, ok: cheapest.ok, dim: money < cheapest.price, reason: cheapest.reason };
+}
+
+/**
+ * 选建站屋顶时的提示。下一座是第二座站时多写一句第三座的最低价，它比第二座贵好几倍。
+ * 第二座站的价留给写字楼区的局（officeStationReserved），那里已经露面时写明那里的第一座和其余的各从多少钱起。
+ */
+export function buildStationPrompt(state: SimState, candidates: readonly CandidateRoof[]): string {
+  const city = state.config.city;
+  const lowest = (prices: readonly number[]): number => Math.min(...prices);
+  if (officeStationReserved(state)) {
+    const office = districtShown(state, DISTRICT_OFFICE) ? candidateRoofs(state, 'buildStation', DISTRICT_OFFICE) : [];
+    const others = candidates.filter((roof) => roof.district !== DISTRICT_OFFICE);
+    if (office.length === 0 || others.length === 0) return STR.hud.newStationPrompt;
+    return fmt(STR.hud.officeStationPrompt, { first: lowest(office.map((roof) => roof.price)), other: lowest(others.map((roof) => roof.price)) });
+  }
+  const second = regularStationSlots(state, 0) === maxStationsOf(city) - 1;
+  if (!second || candidates.length === 0) return STR.hud.newStationPrompt;
+  return fmt(STR.hud.secondStationPrompt, { price: lowest(candidates.map((roof) => stationPrice(2, roof.roof, city))) });
 }
 
 // ---- 改装 ----
@@ -163,6 +183,8 @@ export function mechanicWork(rows: readonly UpgradeItem[], money: number): strin
 function quoted(key: UpgradeKey, quote: CommandQuote, command: Command, money: number): UpgradeItem {
   if (quote.reason === 'alreadyOwned') return { key, price: quote.price, note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } };
   if (quote.reason === 'needTwoStations') return { key, price: quote.price, note: 'locked', dim: false, click: { kind: 'hint', hint: 'needTwoStations' } };
+  // 新开的原城经营里，价签比双层货箱早开放几个小时：没开放时照没开放画，不能只看钱够不够
+  if (quote.reason === 'doubleBoxLocked') return { key, price: quote.price, note: 'locked', lockText: STR.reasons.doubleBoxLocked, dim: false, click: { kind: 'none' } };
   return { key, price: quote.price, note: 'desc', dim: money < quote.price, click: { kind: 'run', command } };
 }
 
@@ -241,6 +263,18 @@ export function nearbyLandingItem(state: SimState): UpgradeItem {
 }
 
 /**
+ * 没选站点时起降口一行写的价格：有半价机会就按半价写，和选中站点之后看到的一样。
+ * 升 3 级要先有一座 2 级的站，没有时唯一的半价会先用在 2 级上，写原价。
+ */
+function gatePriceNow(state: SimState, level: 2 | 3): number {
+  const full = gatePrice(level, state.config.city);
+  const campaign = state.campaign;
+  if (campaign === null) return full;
+  const next = level === 2 || campaign.stations.some((info, id) => info.gateLevel === 2 && state.stations[id]?.removed !== true);
+  return next ? upgradePrice(campaign, full) : full;
+}
+
+/**
  * 起降口升级，只列下一级，给站点小卡用。没有选中站点时列出 2 级，点击提示先选一座站。
  * 选中的站已经是 3 级时列出 3 级，标为已经买过。
  */
@@ -248,7 +282,7 @@ export function gateItem(state: SimState, station: number | null): UpgradeItem {
   const campaign = state.campaign;
   const money = campaign?.money ?? 0;
   if (station === null) {
-    const price = gatePrice(2, state.config.city);
+    const price = gatePriceNow(state, 2);
     return { key: 'gate2', price, note: 'needStation', dim: money < price, click: { kind: 'hint', hint: 'noStationSelected' } };
   }
   const info = campaign?.stations[station];
@@ -272,7 +306,7 @@ export function gateRows(state: SimState, station: number | null): readonly [Upg
   const money = campaign?.money ?? 0;
   const owned = (key: 'gate2' | 'gate3', price: number): UpgradeItem => ({ key, price, note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } });
   if (station === null) {
-    const price = gatePrice(3, state.config.city);
+    const price = gatePriceNow(state, 3);
     return [gateItem(state, null), { key: 'gate3', price, note: 'needStation', dim: money < price, click: { kind: 'hint', hint: 'noStationSelected' } }];
   }
   const level = campaign?.stations[station]?.gateLevel ?? 1;
@@ -457,4 +491,21 @@ export function buildPadWithFleet(run: RunCommand, roof: number, count: number =
     if (!run(command).ok) return { done: false, station: built.id };
   }
   return { done: true, station: built.id };
+}
+
+/**
+ * 一次买一个停机位和一架无人机。两样合起来能买才发命令，否则一条也不发，返回要提示的话。
+ * 钱不够时，还差多少按两样的合计算。命令已经发出时返回 null。
+ */
+export function expandFleetAt(state: SimState, station: number, run: RunCommand): string | null {
+  const quote = quoteFleetExpansion(state, station);
+  if (!quote.ok) {
+    const reason = quote.reason ?? 'unknownCommand';
+    const context = reason === 'notEnoughMoney'
+      ? { shortfall: Math.max(1, Math.ceil(quote.price - (state.campaign?.money ?? 0))) }
+      : failureContext(state, { type: 'buyBay', station }, reason);
+    return failureText(reason, context);
+  }
+  if (run({ type: 'buyBay', station }).ok) run({ type: 'buyDrone', station });
+  return null;
 }

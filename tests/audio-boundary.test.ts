@@ -1,4 +1,4 @@
-// 声音模块（src/audio）的边界：只引用自己目录里的文件和 src/core/index.ts，不用 Math.random，
+// 声音模块（src/audio）的边界：只引用自己目录里的文件、src/core/index.ts 和 src/content/edition.ts，不用 Math.random，
 // 合成、触发、限频、设置这几个文件是纯函数，不碰浏览器和时钟，只有 browser.ts 碰全局对象，
 // 代码里没有写死的中文，注释里不用分号和破折号连接句子，也没有开发过程的说法和本机路径。
 import { readdirSync, readFileSync } from 'node:fs';
@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const AUDIO = join(ROOT, 'src', 'audio');
 const CORE_INDEX = join(ROOT, 'src', 'core', 'index.ts');
+/** 完整版还是试玩版，以及存储名字的开头。只有常量，不引用任何文件，声音设置的键靠它取名。 */
+const EDITION = join(ROOT, 'src', 'content', 'edition.ts');
 
 const FILES = readdirSync(AUDIO)
   .filter((name) => name.endsWith('.ts'))
@@ -66,7 +68,7 @@ describe('源文件都在', () => {
 });
 
 describe('引用关系', () => {
-  it('只引用自己目录里的文件和 src/core/index.ts，不引用别的目录和第三方库', () => {
+  it('只引用自己目录里的文件、src/core/index.ts 和给存储取名的 src/content/edition.ts，不引用别的目录和第三方库', () => {
     const bad: string[] = [];
     for (const file of FILES) {
       for (const spec of importsOf(file)) {
@@ -76,10 +78,11 @@ describe('引用关系', () => {
         }
         const target = resolve(dirname(file), spec);
         const inAudio = target.startsWith(`${AUDIO}/`) && target.endsWith('.ts');
-        if (!inAudio && target !== CORE_INDEX) bad.push(`${base(file)}: ${spec}`);
+        if (!inAudio && target !== CORE_INDEX && target !== EDITION) bad.push(`${base(file)}: ${spec}`);
       }
     }
     expect(bad).toEqual([]);
+    expect(importsOf(EDITION)).toEqual([]);
   });
 
   it('核心只有 triggers.ts 和 player.ts 引用：player.ts 只拿状态的类型，triggers.ts 不引用会改状态的函数', () => {

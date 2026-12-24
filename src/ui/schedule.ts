@@ -1,6 +1,7 @@
 // 日程纸条用到的时刻换算：游戏内一天 360 秒（3600 步）对应 9:30 到 21:30，两个高峰在纸条上各占一段。
 // 纯函数，只由步数决定，不读系统时钟，不碰 DOM。
 import { WATER_MARKET_RATE } from '../content/cities_v1.ts';
+import { textEm } from '../render/text-width.ts';
 import { BUSY_SEGMENTS, BUSY_SEGMENT_STEPS, DAY_STEPS, EVENING_WINDOW, NOON_WINDOW, PeakId, STEPS_PER_SECOND, peakAt } from '../core/index.ts';
 
 /** 一天从 9:30 开始，单位是分钟。 */
@@ -98,7 +99,7 @@ export const TICK_MARKS: readonly TickMark[] = [10, 12, 14, 16, 18, 20].map((hou
 
 // ---- 段名的摆放：时间轴上方一行写午高峰、晚高峰、业务和限飞的名，时刻数字下面一行写急送、赶集一类的名，同一行里不叠在一起 ----
 
-/** 段名的字号，同样式表里 .band-name，一个字占这么宽，设计像素。 */
+/** 段名的字号，同样式表里 .band-name，一个汉字占这么宽，设计像素。 */
 export const BAND_NAME_EM = 14;
 /** 两个段名之间至少留的空：一个字宽。 */
 export const BAND_NAME_GAP = 14;
@@ -111,7 +112,7 @@ export interface NameSpan {
 
 /** 一段文字的宽度。 */
 export function nameWidth(text: string): number {
-  return [...text].length * BAND_NAME_EM;
+  return textEm(text, 'SkySans') * BAND_NAME_EM;
 }
 
 /** 文字居中放在 center 时占的范围。 */

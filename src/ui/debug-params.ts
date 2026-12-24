@@ -15,6 +15,7 @@
 // 只要给了上面任何一个参数，就用单独的存档位置，不读也不写正常的存档。
 // 网址带 KNOWN_PARAMS 里的任何一个参数（包括 challenge），页面也不显示标题画面，见 title.ts。
 // 纯函数，不碰 DOM。
+import { STORAGE_NAME } from '../content/edition.ts';
 import { DroneState, UNLOCK_KEYS, applyCommand, autoPoolAfterDoubleBox, isUnlocked, markTipRead, orderById, refreshShops, refreshUnlocks, step, unlock } from '../core/index.ts';
 import type { SimState, UnlockKey } from '../core/index.ts';
 import { LOOK_NAMES } from '../render/look.ts';
@@ -46,8 +47,8 @@ export interface GameParams {
   readonly errors: readonly string[];
 }
 
-/** 调试开局用的存档键前缀，和正常存档（sky-delivery.）分开。 */
-export const DEBUG_NAMESPACE = 'sky-delivery.debug.';
+/** 调试开局用的存档键前缀，和正常存档（DEFAULT_NAMESPACE）分开。 */
+export const DEBUG_NAMESPACE = `${STORAGE_NAME}.debug.`;
 
 /** 网址里认得的参数名。标题画面也看它：网址带其中任何一个，页面就不显示标题画面（title.ts）。 */
 export const KNOWN_PARAMS: readonly string[] = ['seed', 'ff', 'money', 'pause', 'unlock', 'open', 'stars', 'misses', 'readtips', 'drones', 'look', 'challenge'];

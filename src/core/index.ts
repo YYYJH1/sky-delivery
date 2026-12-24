@@ -26,7 +26,7 @@ export { addOrder, orderById } from './systems/orders.ts';
 export { creditOrder, deliverOrder, settlement } from './systems/settlement.ts';
 export { createBusinessRng, createEastStationRng, createRng, nextFloat, nextInt, nextRange, poisson } from './rng.ts';
 export type { RngState } from './rng.ts';
-export { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, buildWorld, planStations } from './world.ts';
+export { DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_OFFICE, DISTRICT_SOUTH_MARKET, buildWorld, planStations } from './world.ts';
 export { buildRound, canPool, dispatchRound, dispatchable, planRound, previewDispatch, recordEarlyDispatches, roundSequence, ruleIds } from './dispatch/index.ts';
 export type {
   Assignment,
@@ -83,7 +83,7 @@ export { CONTENT_VERSION } from '../content/version.ts';
 export { FORECAST_V1 } from '../content/forecast_v1.ts';
 export { FLEET_UPGRADES_V1 } from '../content/fleet_upgrades_v1.ts';
 export { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
-export { isLandingPad, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, regularStationCount, regularStationSlots, stationBayCap } from './campaign/landing-pads.ts';
+export { isLandingPad, landingPadBasePrice, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, officeStationReserved, regularStationCount, regularStationSlots, stationBayCap } from './campaign/landing-pads.ts';
 export { AIR_PICKUP_PRICE, EXTENSION_TRAITS, TRIPLE_BOX_CAPACITY, TRIPLE_BOX_PRICE } from '../content/postgame_upgrades_v1.ts';
 export { extensionRoof, nearbyRoof, roofExtensionPrice } from './campaign/roof-extensions.ts';
 export { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, EXPRESS_LINE, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE } from '../content/business_v1.ts';
@@ -105,7 +105,7 @@ export { campaignArrivals, districtLambda, openingOrdersOf } from './campaign/ar
 export { currentOpeningMultiplier, districtOpenDay, officePreparationUntilDay, openingMultiplier, openingPhase } from './campaign/opening.ts';
 export type { OpeningPhase } from './campaign/opening.ts';
 export { districtPatienceSeconds, orderPatienceSteps, patienceSteps, shortestPatienceSteps } from './campaign/patience.ts';
-export { applyCommand, quoteCommand } from './campaign/commands.ts';
+export { applyCommand, quoteCommand, upgradePrice } from './campaign/commands.ts';
 export type { Command, CommandFailure, CommandQuote, CommandResult, CommandType, PriceKind } from './campaign/commands.ts';
 export { bayCap, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, gatePrice, maxStationsOf, nearestLandingPrice, pricesOf, stationBasePrice, stationPrice } from './campaign/prices.ts';
 export { bayCount, droneCount, fleetOf, inboundTo, nearestFreeStation, stationCount } from './systems/stations.ts';
@@ -123,6 +123,7 @@ export { DAILY_REWARD_KINDS, DAILY_REWARD_V1 } from '../content/daily_reward_v1.
 export type { DailyRewardKind } from '../content/daily_reward_v1.ts';
 export { activeRewardKind, rewardAmountFactor, rewardHandlingFactor, rewardSpeedFactor } from './campaign/daily-reward-effects.ts';
 export { canChooseReward, chooseRewardCard, enableDailyRewards, lockDailyReward, mirrorDailyReward, offerDailyReward, retireLoans, rewardAvailable, selectedRewardIndex } from './campaign/daily-reward.ts';
+export { earlyTagsPending, openEarlyDays } from './campaign/early-days.ts';
 export { decideStar, districtNote, keepRule, meetsRule, pct, pickNoteKind, protectedRanges, resultStep, starRule, tallyResults, windowOfDay } from './campaign/rating.ts';
 export type { DistrictNote, NoteKind, ResultCounts, StarDecision, StepRange } from './campaign/rating.ts';
 export { UNLOCK_KEYS, businessStarted, districtShown, isUnlocked, lockedUnlocks, refreshUnlocks, ruleLock, ruleOffered, ruleOpen, showKeyOf, unlock } from './campaign/unlocks.ts';
@@ -136,6 +137,7 @@ export type { BaselineDraft, Shadow } from './campaign/shadow.ts';
 export { FLEET_CLASSES, FleetClass, busySegmentOf, emptyTally, fleetClassOf, isBackFlight, recordFleet, recordSortie, resetPeakTally, takeDayBusy } from './campaign/fleet.ts';
 export { gainTotal, incomeStanding, peakGain, peakStanding } from './campaign/records.ts';
 export { canTrackEffect, dropEffectWatches, effectValue, recordTwin, settleEffects, watchPurchase } from './campaign/effects.ts';
+export { ordersPerTrip, tripsOf } from './campaign/trips.ts';
 export type { PeakStanding, Standing } from './campaign/records.ts';
 export type { PeakTicket, SentenceInput, Sentences } from './campaign/summary.ts';
 export { TIP_IDS, hasTip, markTipRead, pushTip, tipsPhase, unreadTips } from './campaign/tips.ts';

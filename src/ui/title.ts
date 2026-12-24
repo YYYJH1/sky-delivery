@@ -1,15 +1,24 @@
-// 标题画面的内容和规则：什么时候显示，有哪几个按钮，小票上写什么，上下方向键怎么移动选中。
+// 标题画面的内容和规则：什么时候显示，有哪几个按钮，小票上写什么，上下方向键怎么移动选中。页面的标题也在这里拼。
 // 纯函数，只由参数决定，不碰 DOM，不读系统时钟。画面在 title-screen.tsx，开关和接线在 game.ts。
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { CareerSlot } from '../save/index.ts';
 import { KNOWN_PARAMS } from './debug-params.ts';
 import { wholeMoney } from './money.ts';
 import { clockText, dayNumber } from './schedule.ts';
 
 /**
+ * 页面的标题，浏览器的标签页和桌面版的窗口都显示它。完整版是游戏名，试玩版在游戏名后面空一格接试玩版标记。
+ * text 是取字的词表，不给时用当前语言的。
+ */
+export function pageTitle(demo: boolean, text: typeof STR = STR): string {
+  const { name } = text.shell.title;
+  return demo ? `${name} ${text.demo.mark}` : name;
+}
+
+/**
  * 这次打开页面要不要显示标题画面。每次打开游戏先显示，只有两种情况不显示：
- * 网址带调试参数（KNOWN_PARAMS，含挑战页面的 challenge），截图脚本和测试靠这个造局面。
+ * 网址带调试参数（KNOWN_PARAMS，含挑战页面的 challenge），测试靠这个造局面。
  * 或者 skipOnce 为真：游戏自己为读档、换经营档、换城、进出挑战、下一关、重试而跳转或重新载入页面之前，
  * 写了一个一次性标记（page-leave.ts），新页面读到它就跳过标题画面。
  * 别的网址都显示，包括只带 career、city、fromCheckpoint 的网址（玩家按 F5 或从收藏打开，标题画面写网址里的那个经营档），

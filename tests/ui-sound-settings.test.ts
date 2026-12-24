@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/audio/settings.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import type { AudioSettings } from '../src/audio/settings.ts';
 import { VOLUME_SLIDERS, fromPercent, toPercent, volumePatch } from '../src/ui/sound-settings.ts';
 

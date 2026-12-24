@@ -4,6 +4,7 @@ import { HARBOR_RATES } from '../../content/harbor_v1.ts';
 import { WATER_MARKET_RATE } from '../../content/cities_v1.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE, STAR_MULTIPLIER_V1 } from '../../content/districts_v1.ts';
+import { EARLY_DAYS_V1 } from '../../content/early_days_v1.ts';
 import { MOUNTAIN_DISTRICT_RATES, MOUNTAIN_OPENING_ORDERS } from '../../content/mountain_rules_v1.ts';
 import { OPENING_ORDERS_V1 } from '../../content/opening_v1.ts';
 import { activeBusinessEvent } from '../business-conditions.ts';
@@ -25,6 +26,7 @@ import type { OpeningOrderV1 } from '../../content/table_types.ts';
 import type { BusinessEvent, CampaignState, SimState } from '../types.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_OFFICE } from '../world.ts';
 import { weekendMultiplier } from './city-rules.ts';
+import { earlyOrderTarget, earlyPace, startEarlyDay } from './early-days.ts';
 import { EAST_STATION_RATE } from './east-station.ts';
 import { campusLaunchDay, currentOpeningMultiplier } from './opening.ts';
 import { OPERATING_WEEK_PEAK_BOOST, operatingWeekFocus } from './operating-week.ts';
@@ -150,6 +152,7 @@ function generateOrder(state: SimState, campaign: CampaignState, district: numbe
  * 开局时只有内容表里写定的五张订单，按各自的步出现，不产生随机订单，自动派单关着。
  * 五张都有了结果之后，自动派单打开，同时开始产生随机订单：每个开通的片区按片区编号的顺序，
  * 各抽一个泊松数，来单率由 districtLambda 给出，新开通的片区在开业期里来单打折。只用订单随机数流。
+ * 带 campaign.earlyDays 的局，前几天老街的随机订单还有下限（见 early-days.ts）。
  */
 export function campaignArrivals(state: SimState): void {
   const campaign = state.campaign;
@@ -166,12 +169,20 @@ export function campaignArrivals(state: SimState): void {
     const order = addOrder(state, { merchant: o.merchant, building: o.building, portion: o.portion, prepSteps: o.prepSteps });
     opening.orders.push(order.id);
   }
+  let resolvedNow = false;
   if (!opening.done) {
     if (!openingResolved(state, campaign)) return;
     opening.done = true;
+    resolvedNow = true;
   }
 
   const tickOfDay = step % DAY_STEPS;
+  // 开局前几天的来单计数（见 early-days.ts）：换天时清零并定下当天下限。第一天从开局订单都有结果这一步起计数
+  const early = campaign.earlyDays;
+  if (early !== undefined) {
+    if (early.day !== day) startEarlyDay(campaign, early, day);
+    if (resolvedNow && day === 0) early.from = earlyPace(day, tickOfDay);
+  }
   const event = activeBusinessEvent(state);
   const weather = event?.kind === 'rain' ? BUSINESS_EXPANSION_V1.rainOrders : 1;
   const launch = campusLaunchDay(state);
@@ -185,6 +196,14 @@ export function campaignArrivals(state: SimState): void {
       : districtLambda(k, tickOfDay, district.star, scale, config.city, day);
     const rng = k === DISTRICT_EAST_STATION ? (state.rng.eastStation ??= createEastStationRng(config.seed)) : state.rng.orders;
     const n = poisson(rng, weather * demand * (k === boostedDistrict ? OPERATING_WEEK_PEAK_BOOST : 1));
+    const count = state.orders.length;
     for (let i = 0; i < n; i++) generateOrder(state, campaign, k, event, rng, localOffice);
+    // 开局前几天只管老街：自然来单之后记数，到核对的步并且少于进度应有的单数时补一单，用同一条订单随机数流
+    if (k === 0 && early !== undefined) {
+      if (tickOfDay % EARLY_DAYS_V1.checkSteps === 0 && early.orders + (state.orders.length - count) < earlyOrderTarget(early, tickOfDay)) {
+        generateOrder(state, campaign, k, event, rng, localOffice);
+      }
+      early.orders += state.orders.length - count;
+    }
   });
 }

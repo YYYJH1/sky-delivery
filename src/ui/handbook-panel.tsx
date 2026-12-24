@@ -4,7 +4,7 @@
 // 收起之后焦点回到菜单里的「成就」。
 // 部件只读 state.ts 里的界面状态和算好的内容（handbook.ts），点击交给 actions。文字全部取自词表。
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import type { HandbookView } from './handbook.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions } from './state.ts';

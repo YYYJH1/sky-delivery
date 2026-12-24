@@ -27,6 +27,7 @@ import type { RiverProbe } from './river.ts';
 import { createRand, int, mixSeed, pick, range, weighted } from './rng.ts';
 import type { Rand } from './rng.ts';
 import { subdivide } from './streets.ts';
+import { hasHan, textEm } from './text-width.ts';
 
 export const RIVER_HALF_WIDTH = 58;
 /** 街区离河的距离：河岸留出这么宽的纸白。 */
@@ -48,8 +49,8 @@ export interface CitySpec {
   readonly roofs: readonly { readonly x: number; readonly y: number; readonly district: number; readonly size: RoofSizeName }[];
   /** 写字楼里有一栋楼顶画停机坪标记：取离这一点最近的大写字楼。不给就不画。 */
   readonly helipadNear?: Vec;
-  /** 各片区名的字数，下标是片区序号。不给时第一个片区按两个字、其余按四个字留位置。 */
-  readonly labelChars?: readonly number[];
+  /** 各片区名，下标是片区序号。英文名按实际宽度留位置，汉字名和不给名称时按定好的字数留。 */
+  readonly labelNames?: readonly string[];
   /** 片区里没有能放片区名的横街时，在片区里找一块不压住店名的空处放。不给就不放。 */
   readonly labelAnywhere?: boolean;
 }
@@ -77,6 +78,8 @@ export const RAIL_LENGTH = 64;
 export const AWNING_MAX = 68;
 const LABEL_FONT = 30;
 const LABEL_SPACING = 12;
+/** 英文片区名字与字之间另加的间距，字母比汉字密得多。 */
+const LATIN_LABEL_SPACING = 2;
 
 // ---- 保留的屋顶 ----
 interface Reserved {
@@ -911,7 +914,8 @@ export function generateCity(spec: CitySpec): City {
   const bridges = makeBridges(streets, river);
   // 片区名躲开店的门面和店名、候选屋顶
   const nameBoxes = named.map((f) => ({ x: f.name.x - 2, y: f.name.y - 14, w: 13 * 6 + 4, h: 18 }));
-  const labels = makeLabels(spec, streets, river, [...frontZones, ...nameBoxes, ...stationRoofs.map((r) => r.rect)]);
+  const stationRects = stationRoofs.map((r) => r.rect);
+  const labels = makeLabels(spec, streets, river, [...frontZones, ...nameBoxes, ...stationRects], [...nameBoxes, ...stationRects]);
   addHelipad(buildings, spec.helipadNear);
   return { seed: spec.seed, region: spec.region, streets, blocks, buildings, trees, yards: allYards, bridges, labels, river, shops: named, stations: stationRoofs };
 }
@@ -1046,12 +1050,18 @@ function makeBridges(streets: readonly Street[], river: City['river']): Bridge[]
 }
 
 // ---- 片区名 ----
-function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['river'], obstacles: readonly Rect[]): Label[] {
+function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['river'], obstacles: readonly Rect[], keepClear: readonly Rect[]): Label[] {
   const out: Label[] = [];
   spec.districts.forEach((d, index) => {
     if (!overlaps(d, spec.region)) return;
-    const chars = spec.labelChars?.[index] ?? (index === 0 ? 2 : 4);
-    const width = chars * LABEL_FONT + (chars - 1) * LABEL_SPACING + 12;
+    const name = spec.labelNames?.[index];
+    const latin = name !== undefined && !hasHan(name);
+    // 汉字名按定好的字数留位置：第一个片区两个字，其余四个字，山城和滨海的名称都是四个字。
+    // 原城和水乡有的名称字数和这个不同，改按名称本身的字数会让这两座城定下来的片区名挪地方。
+    const chars = index === 0 && spec.labelAnywhere !== true ? 2 : 4;
+    const width = (latin ? labelWidth(name) : chars * LABEL_FONT + (chars - 1) * LABEL_SPACING) + 12;
+    // 英文名长，名称的框压住店名或站点屋顶的位置不要
+    const covers = (x: number, y: number): boolean => latin && keepClear.some((rect) => overlaps(districtNameBox({ district: index, x, y }, name), rect));
     const target = { x: d.x + d.w * 0.28, y: d.y + d.h * 0.2 };
     let best: Label | null = null;
     let bestScore = Infinity;
@@ -1064,6 +1074,7 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
       for (let x = lo; x <= hi; x += 16) {
         if (isWet(river, x - width / 2, s.c, 6) || isWet(river, x + width / 2, s.c, 6) || isWet(river, x, s.c, 6)) continue;
         const box: Rect = { x: x - width / 2, y: s.c - 18, w: width, h: 36 };
+        if (covers(x, s.c)) continue;
         let blocked = 0;
         for (const o of obstacles) blocked += overlapArea(box, o);
         const score = Math.abs(s.c - target.y) + 0.3 * Math.abs(x - target.x) + (s.main ? 0 : 25) + 4 * blocked;
@@ -1073,12 +1084,14 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
         }
       }
     }
-    if (best === null && spec.labelAnywhere === true) {
+    // 英文名长，街上放不下时也用这个办法找位置
+    if (best === null && (spec.labelAnywhere === true || latin)) {
       // 没有合适的横街：整个片区里每隔 16 个单位试一个位置，同样不能有河，尽量不压住店名和门面
       for (let y = d.y + 30; y <= d.y + d.h - 30; y += 16) {
         for (let x = d.x + width / 2 + 14; x <= d.x + d.w - width / 2 - 14; x += 16) {
           if (isWet(river, x - width / 2, y, 6) || isWet(river, x + width / 2, y, 6) || isWet(river, x, y, 6)) continue;
           const box: Rect = { x: x - width / 2, y: y - 18, w: width, h: 36 };
+          if (covers(x, y)) continue;
           let blocked = 0;
           for (const o of obstacles) blocked += overlapArea(box, o);
           const score = 0.6 * Math.abs(y - target.y) + 0.3 * Math.abs(x - target.x) + 4 * blocked;
@@ -1097,9 +1110,18 @@ function makeLabels(spec: CitySpec, streets: readonly Street[], river: City['riv
 /** 字的宽度估计，店名摆放和片区名都用。 */
 export const LABEL_METRICS = { font: LABEL_FONT, spacing: LABEL_SPACING } as const;
 
+/** 片区名字与字之间另加的间距：汉字拉开，英文收紧。画字和留位置用同一个数。 */
+export function labelSpacing(text: string): number {
+  return hasHan(text) ? LABEL_SPACING : LATIN_LABEL_SPACING;
+}
+
+/** 片区名画出来的宽，不含描边。 */
+function labelWidth(text: string): number {
+  return textEm(text, 'SkySerif') * LABEL_FONT + ([...text].length - 1) * labelSpacing(text);
+}
+
 /** 烘焙的片区名连同描边，屋顶标价和随镜头缩放的店名共用。 */
 export function districtNameBox(label: Label, text: string): Rect {
-  const chars = [...text].length;
-  const w = chars * LABEL_FONT + (chars - 1) * LABEL_SPACING + 8;
+  const w = labelWidth(text) + 8;
   return { x: label.x - w / 2, y: label.y - 16, w, h: 36 };
 }

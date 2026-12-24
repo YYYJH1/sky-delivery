@@ -2,7 +2,7 @@
 // 价格和能不能买都由核心的 quoteCommand 给出，这里只排版：每一行写什么，不能买时写什么原因。
 // 纯函数，不改状态，不碰 DOM。界面每秒最多算十次，所以保持便宜。
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../content/strings.ts';
 import { clockText } from './schedule.ts';
 import { DAY_STEPS, dayOf, peakRecord, groundDuty, groundStationAt, groundStationCount, quoteCommand, vehiclesOf } from '../core/index.ts';
 import type { Command, GroundDispatchMode, GroundVehicle, SimState } from '../core/index.ts';

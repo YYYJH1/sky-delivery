@@ -2,7 +2,7 @@
 // 这里测纯函数：门面占着的地方，片区的街区范围，候选的位置，挑位置的结果。
 import { describe, expect, it } from 'vitest';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { SHOPS } from '../src/content/strings.zh.ts';
+import { SHOPS } from '../src/content/strings.ts';
 import { markerUnits } from '../src/render/camera.ts';
 import { RAIL_LENGTH, generateCity } from '../src/render/city.ts';
 import type { City, ShopFront } from '../src/render/city-types.ts';

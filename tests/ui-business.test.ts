@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeForecast } from '../src/app/index.ts';
-import { SHOPS, STR, fmt } from '../src/content/strings.zh.ts';
+import { SHOPS, STR, fmt } from '../src/content/strings.ts';
 import { businessDayStart } from '../src/core/campaign/business.ts';
 import { AFTERNOON_TEA_LINE, BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_V1, DAY_STEPS, GROUP_MEAL_LINE, LARGE_ORDER_LINE, LATE_NIGHT_LINE, addOrder, businessShopSeconds, refreshShops, settleDay } from '../src/core/index.ts';
 import { waitingTickets } from '../src/render/scene.ts';

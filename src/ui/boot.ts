@@ -2,18 +2,20 @@
 // 读到备份和存档全坏了都要告诉玩家。坏档不删，存档模块已经把它隔离成带时间的副本。
 // 存档是更新的版本写的、这个版本读不了时，也要告诉玩家，开一局不存档的新游戏：往这一档写入会顶掉更新版本写的存档，所以这一局不自动保存（CityBoot.save 为 null）。
 // 读到存档之后结算离开期间的进账：离开的秒数是现在的墙上时间减存档的保存时间，
-// 系统时间被调回过去时算成 0，不发放。
+// 系统时间被调回过去时算成 0，不发放。试玩版里已经结束的一局（demo-end.ts）也不发放。
 // 读到存档之后还要把状态里的效果跟踪全部删掉：日结的效果行里「不购买时」的数来自会话层持有的副本，副本不进存档，读档之后不在，
 // 留着跟踪，读档之后的日结就有的写效果行、有的不写。页面载入时从存档读入，导入存档之后页面重新载入，都经过这里。
 // 打开页面要显示的提示（读到备份、离线收益、删掉的效果跟踪）由 bootNotes 排成一个列表。
 // 不碰 DOM 和系统时钟，时间和存储都由调用方传入。
 import { awaySecondsSince } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
-import { FLEET_UPGRADES_V1, createState, dropEffectWatches, enableDailyRewards, settleAway } from '../core/index.ts';
+import { DEMO } from '../content/edition.ts';
+import { STR, fmt } from '../content/strings.ts';
+import { FLEET_UPGRADES_V1, createState, dropEffectWatches, enableDailyRewards, isOriginalCity, openEarlyDays, settleAway } from '../core/index.ts';
 import type { AwayRecord, SimState } from '../core/index.ts';
 import { CAREER_SLOTS, DEFAULT_NAMESPACE, careerSlotOptions, citySlotOptions, decodeSaveCode, lastCareerSlot, loadGame, readCareerEvidence } from '../save/index.ts';
 import type { CareerSlot, KeyValueStore, LoadStatus, SlotOptions } from '../save/index.ts';
+import { demoFinished } from './demo-end.ts';
 
 export type BootNotice =
   /** 主存档读不出来，换成了备份。savedAt 是备份的保存时间（墙上时间，毫秒）。 */
@@ -33,7 +35,7 @@ export interface BootResult {
   readonly status: LoadStatus;
   /** 读到的存档的内容版本与现在的不同。内容表按现在的版本生效，读档照常，界面不需要提示。新开局为 false。 */
   readonly contentChanged: boolean;
-  /** 离开期间的进账，已经加进了 state 的余额。没有进账，或者是新开局时为 null。读档的状态变了，调用方要让会话记一次改变。 */
+  /** 离开期间的进账，已经加进了 state 的余额。没有进账、是新开局，或者试玩版里这一局已经结束时为 null。读档的状态变了，调用方要让会话记一次改变。 */
   readonly away: AwayRecord | null;
   /** 读档时从 state 里删掉的效果跟踪有几条（核心的 dropEffectWatches）。存档里没有跟踪，或者是新开局时为 0。读档的状态变了，调用方要让会话记一次改变。 */
   readonly effectsDropped: number;
@@ -49,11 +51,15 @@ export interface BootOptions {
   readonly save?: SlotOptions;
 }
 
-/** 新的一局经营模式。新开的经营档每天日结出两张奖励卡（日结二选一）。读入版本 8 及以前的旧档时，存档迁移也给经营档开通它（save/migrate.ts）。 */
+/**
+ * 新的一局经营模式。新开的经营档每天日结出两张奖励卡（日结二选一）。读入版本 8 及以前的旧档时，存档迁移也给经营档开通它（save/migrate.ts）。
+ * 原城新开的档按开局前几天的规则走（core/campaign/early-days.ts），读进来的旧档不补。
+ */
 export function newCampaign(seed: number, city?: CityId): SimState {
   const state = createState({ mode: 'campaign', seed, city });
   state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
   enableDailyRewards(state);
+  if (isOriginalCity(city)) openEarlyDays(state);
   return state;
 }
 
@@ -70,7 +76,8 @@ export async function boot(store: KeyValueStore, wallMs: number, options: BootOp
     const savedAt = loaded.save?.savedAt ?? wallMs;
     const notice: BootNotice | null = loaded.status === 'restored' ? { kind: 'restored', savedAt } : null;
     // 读到的是备份时，离开的时间从备份的保存时间算起，比实际离开的时间长一点，上限照样管用
-    const away = options.fromCheckpoint ? null : settleAway(state, awaySecondsSince(savedAt, wallMs));
+    // 试玩版里已经结束的一局停在最后一次日结，离开期间不进账，不然每打开一次钱就多一些
+    const away = options.fromCheckpoint || (DEMO && demoFinished(state)) ? null : settleAway(state, awaySecondsSince(savedAt, wallMs));
     const effectsDropped = dropEffectWatches(state);
     return { state, savedStep: state.step, savedAt: loaded.save?.writtenAt ?? savedAt, notice, status: loaded.status, contentChanged: loaded.save?.contentChanged ?? false, away, effectsDropped };
   }

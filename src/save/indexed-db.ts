@@ -7,6 +7,7 @@
 //
 // 一个数据库，一个对象仓库，键是存档的键，值是存档的文本。键值存储的接口要求 set 是原子的：
 // 每次 set 是一个单独的读写事务，等事务完成才返回，所以读到的要么是旧值，要么是完整的新值。
+import { STORAGE_NAME } from '../content/edition.ts';
 import { isQuotaError } from './local-storage.ts';
 import { StoreError } from './store.ts';
 import type { KeyValueStore } from './store.ts';
@@ -57,7 +58,7 @@ export interface IdbFactoryLike {
 }
 
 /** 数据库和对象仓库的默认名字。 */
-export const DEFAULT_DB_NAME = 'sky-delivery';
+export const DEFAULT_DB_NAME = STORAGE_NAME;
 export const DEFAULT_STORE_NAME = 'saves';
 
 export interface IndexedDbOptions {

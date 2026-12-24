@@ -9,7 +9,7 @@ import {
   createEastTrainsChallenge, createFirstShiftChallenge, createPlazaGroundChallenge, createTwinFerriesChallenge, createValleyNightChallenge,
 } from '../src/app/index.ts';
 import type { EastTrainsChallenge } from '../src/app/index.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET } from '../src/core/index.ts';
 import { DEFAULT_NAMESPACE, MemoryStore } from '../src/save/index.ts';
 import {
@@ -497,7 +497,7 @@ describe('进阶说明和接着打的流程', () => {
 describe('东站两班车的文字', () => {
   const text = STR.challenge;
 
-  it('题面、目标、选项和另列的一行照作者给的写法', () => {
+  it('题面、目标、选项和另列的一行逐字核对', () => {
     expect(text.stages['east-trains']).toEqual({
       title: '东站两班车',
       area: '原城 · 东站街区、南岸街市',

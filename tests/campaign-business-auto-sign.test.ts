@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BREAKFAST_LINE, BUSINESS_LINES, BUSINESS_V1, CROSS_DISTRICT_LINE, DAY_STEPS, LATE_NIGHT_LINE, businessReservedSlots, businessSchedule, deliverOrder, orderPromiseSteps, refreshShops, settleDay } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { businessArrivals, businessDayStart, businessTrials } from '../src/core/campaign/business.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { parseSave, serializeSave } from '../src/save/index.ts';
 import { businessView } from '../src/ui/business.ts';
 import { tipText } from '../src/ui/tips.ts';

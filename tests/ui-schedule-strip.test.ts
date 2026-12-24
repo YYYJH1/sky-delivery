@@ -3,7 +3,7 @@
 // 这里核对的是元素的属性和样式表，不量页面上的框。
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import {
   BREAKFAST_LINE, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSY_SEGMENTS, CROSS_DISTRICT_LINE, DAY_STEPS, EXPRESS_LINE, LARGE_ORDER_LINE, SOUTH_MARKET_FAIR, createState,
 } from '../src/core/index.ts';

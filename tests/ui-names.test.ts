@@ -1,8 +1,8 @@
 // 楼名：老街的住宅「{n} 号院」，写字楼区「{字母}座」，大学城「{n} 号宿舍楼」，编号在各片区内从 1 或 A 开始。
 import { describe, expect, it } from 'vitest';
 import { EAST_STATION_MAP } from '../src/content/map_v1.ts';
-import { DISTRICTS, STR, fmt } from '../src/content/strings.zh.ts';
-import { buildCampaignWorld, mapForCity } from '../src/core/index.ts';
+import { DISTRICTS, STR, fmt } from '../src/content/strings.ts';
+import { CROSS_DISTRICT_LINE, EXPRESS_LINE, STEPS_PER_SECOND, buildCampaignWorld, mapForCity, orderPromiseSteps } from '../src/core/index.ts';
 import { MAP_BUILDING_NAMES, MAP_BUILDING_PLACES, buildingName, buildingNames, letterOf, orderHoverText, placeName } from '../src/ui/names.ts';
 import type { BuildingSpec } from '../src/ui/names.ts';
 
@@ -132,7 +132,7 @@ describe('一批楼的楼名', () => {
     expect(MAP_BUILDING_PLACES[20]).toBe('写字楼区 A 座');
     expect(MAP_BUILDING_PLACES[30]).toBe('大学城 1 号宿舍楼');
     expect(orderHoverText({ merchant: 28, building: 42, tOrder: 0 }, 20)).toBe(
-      fmt(STR.hud.orderHover, { building: '南岸街市 1 号院', dish: '葱花煎饼', seconds: 2 }));
+      fmt(STR.hud.orderHover, { building: '南岸街市 1 号院', dish: '葱花煎饼', seconds: 2, limit: 30 }));
     expect(orderHoverText({ merchant: 32, building: 50, tOrder: 0 }, 20)).toContain('东站街区');
   });
 
@@ -142,13 +142,29 @@ describe('一批楼的楼名', () => {
 });
 
 describe('订单悬停的文字', () => {
-  /** 订单悬停的文字，取自词表：楼名、菜名、已等待的秒数。 */
-  const hover = (building: string, dish: string, seconds: number): string => fmt(STR.hud.orderHover, { building, dish, seconds });
+  /** 订单悬停的文字，取自词表：楼名、菜名、已等待的秒数、几秒内送达算准时。 */
+  const hover = (building: string, dish: string, seconds: number, limit = 30): string =>
+    fmt(STR.hud.orderHover, { building, dish, seconds, limit });
 
   it('楼名带片区，菜名取自店，等的秒数向下取整：老街 11 号院，牛肉面，已等待 12 秒', () => {
     // 店 0 是老陈面馆（牛肉面），楼 10 是老街的第 11 栋
     expect(orderHoverText({ merchant: 0, building: 10, tOrder: 100 }, 100 + 125)).toBe(hover('老街 11 号院', '牛肉面', 12));
     expect(orderHoverText({ merchant: 0, building: 10, tOrder: 100 }, 100 + 129.9)).toBe(hover('老街 11 号院', '牛肉面', 12));
+  });
+
+  it('几秒内送达算准时，和核心判准时用同一个数：普通单 30 秒，急送和跨片区专线各按各的', () => {
+    const order = { merchant: 0, building: 10, tOrder: 0 };
+    expect(orderHoverText(order, 0)).toBe('老街 11 号院　牛肉面　已等待 0 秒，下单后 30 秒内送达算准时');
+    for (const line of [EXPRESS_LINE, CROSS_DISTRICT_LINE]) {
+      const limit = orderPromiseSteps({ line }) / STEPS_PER_SECOND;
+      expect(limit).not.toBe(30);
+      expect(orderHoverText({ ...order, line }, 0)).toBe(
+        fmt(STR.business.orderHover, { line: STR.business.lines[line]!, order: hover('老街 11 号院', '牛肉面', 0, limit) }));
+    }
+  });
+
+  it('带着价格的订单在菜名后面写这一单多少钱，零头不写', () => {
+    expect(orderHoverText({ merchant: 0, building: 10, tOrder: 0, amount: 12.7 }, 50)).toBe(hover('老街 11 号院', '牛肉面 ¥12', 5));
   });
 
   it('刚下的单已等待 0 秒，时间倒流也不会出负数', () => {

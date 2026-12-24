@@ -11,7 +11,8 @@ import type {
 import { DEFAULT_SETTINGS } from '../audio/index.ts';
 import type { AudioSettings } from '../audio/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import type { RuleId } from '../content/strings.zh.ts';
+import type { Language } from '../content/language.ts';
+import type { RuleId } from '../content/strings.ts';
 import type { CareerSlot } from '../save/index.ts';
 import type { BoardCard } from './board.ts';
 import type { GroundModeOption } from './ground.ts';
@@ -19,13 +20,15 @@ import type { ChallengeOrdersView, ChallengeRecords, OrderSetRecords, ShiftId } 
 import type { PlazaGroundReasons } from './challenge-plaza-ground.ts';
 import type { SavePanelCommand, SavePanelView } from './save-panel-model.ts';
 import type { BusinessCommand } from './business.ts';
+import type { DemoEndView } from './demo-end.ts';
 import type { ProcurementCommand } from './procurement.ts';
 import type { ForecastPlan, ForecastSheetState } from './forecast.ts';
 import { CARD_HEIGHT } from './map-layout.ts';
-import type { PlacedRoofLabel } from './map-layout.ts';
+import type { CardHold, PlacedRoofLabel, Rect } from './map-layout.ts';
 import type { BuildKind } from './roofs.ts';
 import type { RouteReplayView } from './route-replay.ts';
 import type { PeakKey } from './schedule.ts';
+import { isStrip, stripScale } from './strip.ts';
 import type { TutorialView } from './tutorial.ts';
 import type { ServiceCommand } from './service.ts';
 import type { DispatchUiCommand } from './dispatcher.ts';
@@ -45,18 +48,27 @@ export const MIN_WIDTH = 1280;
 export const MIN_HEIGHT = 720;
 
 export interface WindowView {
-  /** 窗口的 CSS 大小，不小于最小的 1280×720。 */
+  /** 窗口的 CSS 大小，不小于最小的 1280×720。窄条里就是窗口真正的大小。 */
   readonly width: number;
   readonly height: number;
   /** 界面物件的缩放。 */
   readonly scale: number;
+  /** 窗口又宽又矮，整套界面换成一条（strip.ts）。 */
+  readonly strip: boolean;
 }
 
-/** 窗口大小对应的界面缩放：宽高两个方向各算一个比例，取小的，不小于 1280×720 对应的比例。 */
-export function windowViewFor(innerWidth: number, innerHeight: number): WindowView {
+/**
+ * 窗口大小对应的界面缩放：宽高两个方向各算一个比例，取小的，不小于 1280×720 对应的比例。
+ * 窄条只按高度算，见 strip.ts。用不用窄条默认看窗口的形状。桌面版贴在屏幕底边的窗口传 true，一定用。挑战传 false，一定不用。
+ */
+export function windowViewFor(innerWidth: number, innerHeight: number, strip: boolean = isStrip(innerWidth, innerHeight)): WindowView {
+  if (strip) {
+    const height = Math.max(1, innerHeight);
+    return { width: Math.max(1, innerWidth), height, scale: stripScale(height), strip: true };
+  }
   const width = Math.max(MIN_WIDTH, innerWidth);
   const height = Math.max(MIN_HEIGHT, innerHeight);
-  return { width, height, scale: Math.min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT) };
+  return { width, height, scale: Math.min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT), strip: false };
 }
 
 export interface ToastInfo {
@@ -95,6 +107,10 @@ export const uiData = signal<UiData | null>(null);
  * 摆放时按它算才不会离站点太远，也不会超出窗口。小卡量过大小之后写进来，还没量过时是 CARD_HEIGHT。
  */
 export const cardHeight = signal(CARD_HEIGHT);
+/** 最近一张小卡摆放用的高度和让开的纸条（note-panels.tsx 的 useCardHold 写），小卡关掉以后留着，再开时接着用。 */
+export const cardHold = signal<CardHold | null>(null);
+/** 片区纸条的框，相对 #hud，收起时为 null。小卡打开时才量（note-panels.tsx 的 useNoteBox），小卡和地图上躲开小卡的字都按它摆。 */
+export const noteBox = signal<Rect | null>(null);
 export const run = signal<{ readonly paused: boolean; readonly speed: Speed }>({ paused: false, speed: 1 });
 export const selected = signal<number | null>(null);
 export const anchor = signal<StationAnchor | null>(null);
@@ -213,6 +229,10 @@ export const creditsOpen = signal(false);
 export const handbookOpen = signal(false);
 /** 桌面版：外壳在页面里放了 window.skyDesktop。标题画面据此显示「退出」，存档页据此换提示。网页版为 false。 */
 export const desktopShell = signal(false);
+/** 这个窗口是桌面版贴在屏幕底边的窄条。网页和桌面版的普通窗口为 false。 */
+export const docked = signal(false);
+/** 菜单里有「贴到屏幕底边」：桌面外壳能换窗口，并且正在经营一局。 */
+export const dockAvailable = signal(false);
 /** 声音设置现在的值，设置页按它画滑杆和勾选框。改设置由 game.ts 经过 actions.setSound 做，这里只放一份给界面读。 */
 export const soundSettings = signal<AudioSettings>({ ...DEFAULT_SETTINGS });
 /** 浏览器允许全屏。不允许时设置页不显示全屏一项。 */
@@ -245,6 +265,11 @@ export const routeStrip = signal<RouteReplayView | null>(null);
 export const routeClock = signal('');
 /** 日结小票开着。游戏照常运行，点「继续」收起小票。 */
 export const dayEndOpen = signal(false);
+/**
+ * 试玩版结束页小票的内容。不为空表示这一局已经在最后一次日结停住，游戏不再走，日结小票收起后界面换成结束页。
+ * 完整版里一直是 null。
+ */
+export const demoEnd = signal<DemoEndView | null>(null);
 /** 结局的提示开着，点一下收起，游戏照常运行。 */
 export const endingOpen = signal(false);
 /** 本局已有可回看的推演结果。 */
@@ -275,6 +300,8 @@ export interface Actions {
   clickAddDrone(): void;
   /** 购买货运无人机，买在选中的站上。 */
   clickAddCargo(): void;
+  /** 一次给这座站加一个停机位和一架无人机，两样合起来能买才买。 */
+  clickExpandFleet(station: number): void;
   /** 选址时点环路上的一个路口：在这里建车库。 */
   clickGroundNode(node: number): void;
   /** 在一座车库买一辆配送车。 */
@@ -309,6 +336,10 @@ export interface Actions {
   bookSouthFair(command: SouthFairCommand): void;
   runNeighborhood(command: NeighborhoodCommand): void;
   openMiniWindow(): void;
+  /** 桌面版：换成贴在屏幕底边的窄条，或者换回窗口。先存进度，外壳换一个新窗口接着玩。 */
+  setDocked(next: boolean): void;
+  /** 右键和 Esc 做的事，写成按钮给窄条用：把最上面开着的一层收起来。 */
+  stepBack(): void;
   claimService(command: ServiceCommand): void;
   runProcurement(command: ProcurementCommand): void;
   runBusiness(command: BusinessCommand): void;
@@ -364,6 +395,10 @@ export interface Actions {
   titleQuit(): void;
   /** 游戏菜单里的「返回标题画面」：先保存，再显示标题画面，游戏停着。 */
   backToTitle(): void;
+  /** 试玩版结束页的「新开一局」：打开新开一局面板。 */
+  demoNewGame(): void;
+  /** 试玩版结束页的「导出存档码」：打开存档面板，导出这一局。 */
+  demoExport(): void;
   /** 打开制作人员页。标题画面和结局纸条的按钮都调它。 */
   openCredits(): void;
   closeCredits(): void;
@@ -379,6 +414,8 @@ export interface Actions {
   previewSound(): void;
   /** 进入或退出全屏。 */
   toggleFullscreen(): void;
+  /** 换界面语言：存盘、记下选择、重新载入页面。选的是现在的语言时什么也不做。 */
+  setLanguage(language: Language): void;
   switchCity(city: CityId, slot?: CareerSlot): void;
   quit(): void;
   /** 点调度台的标题：收起和展开。 */
@@ -390,6 +427,8 @@ export interface Actions {
   clickBoardTab(peak: PeakKey): void;
   /** 点片区纸条上的片区名：换看下一个已开通的片区。 */
   clickNoteName(): void;
+  /** 窄条左栏列着各片区，点哪个看哪个。 */
+  pickNoteDistrict(district: number): void;
   focusMapDistrict(district: number | null): void;
   clickCampusStation(): void;
   clickCampusPurchase(station: number, type: 'buyDrone' | 'buyBay'): void;
@@ -439,6 +478,7 @@ export const actions: Actions = {
   clickAddBay: none,
   clickAddDrone: none,
   clickAddCargo: none,
+  clickExpandFleet: none,
   clickGroundNode: none,
   clickGroundVehicle: none,
   clickGroundRefund: none,
@@ -465,6 +505,8 @@ export const actions: Actions = {
   bookSouthFair: none,
   runNeighborhood: none,
   openMiniWindow: none,
+  setDocked: none,
+  stepBack: none,
   claimService: none,
   runProcurement: none,
   runBusiness: none,
@@ -508,6 +550,8 @@ export const actions: Actions = {
   titleMaps: none,
   titleQuit: none,
   backToTitle: none,
+  demoNewGame: none,
+  demoExport: none,
   openCredits: none,
   closeCredits: none,
   openSettings: none,
@@ -517,6 +561,7 @@ export const actions: Actions = {
   setSound: none,
   previewSound: none,
   toggleFullscreen: none,
+  setLanguage: none,
   switchCity: none,
   quit: none,
   clickBoard: none,
@@ -524,6 +569,7 @@ export const actions: Actions = {
   clickPickDistrict: none,
   clickBoardTab: none,
   clickNoteName: none,
+  pickNoteDistrict: none,
   focusMapDistrict: none,
   clickCampusStation: none,
   clickCampusPurchase: none,

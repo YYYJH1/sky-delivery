@@ -19,8 +19,9 @@ import type { Board, Rect, Vec } from './geometry.ts';
 import { riverEdge } from './river.ts';
 import { withAlpha } from './look.ts';
 import type { Theme } from './look.ts';
-import { RIVER_HALF_WIDTH } from './city.ts';
+import { RIVER_HALF_WIDTH, labelSpacing } from './city.ts';
 import { createRand, mixSeed } from './rng.ts';
+import { hasHan } from './text-width.ts';
 
 /** 套印偏移，画板像素。 */
 const REGISTRATION = { x: 1.5, y: 1 };
@@ -556,17 +557,21 @@ export function bakeStaticLayer(opts: BakeOptions): Baked {
   // ---- 片区名：字距拉开，随地图转，四周纸白描边，不加底板 ----
   for (const label of city.labels) {
     const text = opts.districtName(label.district);
+    const spacing = labelSpacing(text);
     ctx.save();
     ctx.font = `700 30px ${opts.labelFont}`;
-    ctx.letterSpacing = '12px';
+    ctx.letterSpacing = `${spacing}px`;
+    // 英文名的宽是按前进宽度表算的，不做字距调整
+    if (!hasHan(text)) ctx.fontKerning = 'none';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 6;
     ctx.strokeStyle = pal.paper;
-    ctx.strokeText(text, label.x + 6, label.y + 11);
+    // 字距也加在最后一个字后面，起点右移半个字距
+    ctx.strokeText(text, label.x + spacing / 2, label.y + 11);
     ctx.fillStyle = withAlpha(pal.ink, 0.85);
-    ctx.fillText(text, label.x + 6, label.y + 11);
+    ctx.fillText(text, label.x + spacing / 2, label.y + 11);
     ctx.restore();
   }
 

@@ -1,13 +1,15 @@
 // 片区纸条、便签、结局的提示、地图上的开通价签。
 // 部件只读 state.ts 里的界面数据，点击交给 actions。文字全部取自词表。
 import { Fragment } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { LANGUAGE } from '../content/language.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { starsText } from './note.ts';
+import { CARD_SPARE, cardHoldKey, holdCardHeight, holdNote } from './map-layout.ts';
 import type { Rect } from './map-layout.ts';
 import { MarkUnderline, PanelClose, Sheet, Stars, TagText } from './sheets.tsx';
 import { usePaper } from './paper-use.ts';
-import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cityTravel, creditsOpen, dayEndOpen, districtAnchors, endingOpen, guideOpen, mapFocus, menuOpen, officeRoofPreview, summaryPhase, tutorialView, windowView } from './state.ts';
+import { actions, activityDistrict, buildDistrict, buildKind, buildMode, cardHeight, cardHold, cityTravel, creditsOpen, dayEndOpen, districtAnchors, endingOpen, guideOpen, mapFocus, menuOpen, noteBox, officeRoofPreview, summaryPhase, tutorialView, windowView } from './state.ts';
 import { OFFICE_STARTER_FLEET } from './tags.ts';
 import type { OpenDistrictTag } from './tags.ts';
 import type { WindowView } from './state.ts';
@@ -16,6 +18,15 @@ import { placeTip, tipSpot, tipTarget, tipTilt, tipWidth } from './tip-anchor.ts
 import type { TipSpot } from './tip-anchor.ts';
 import { endingLines } from './tips.ts';
 import type { UiData } from './view-model.ts';
+
+/** 纸条正文的几段之间空一个全角空格。 */
+const SPLIT = String.fromCodePoint(0x3000);
+
+/** 英文一段一个元素，一行放不下时从两段之间折行（style.css 的 .note-part）。中文照旧是一整段文字。 */
+function NoteParts({ text }: { text: string }) {
+  if (LANGUAGE === 'zh') return <>{text}</>;
+  return <>{text.split(SPLIT).map((part, i) => <Fragment key={i}>{i === 0 ? null : SPLIT}<span class="note-part">{part}</span></Fragment>)}</>;
+}
 
 function CampusSetup({ d }: { d: UiData }) {
   const fleet = d.note.campusFleet;
@@ -28,33 +39,52 @@ function CampusSetup({ d }: { d: UiData }) {
   const padButton = bundle ? STR.hud.districtNote.bayPadChoose : STR.hud.districtNote.padRoofs;
   const next = action?.kind === 'station' ? action.next : null;
   const gap = action?.kind === 'roof' ? action.shortfall : next?.shortfall ?? 0;
+  const budget = action?.kind === 'roof' ? fmt(action.build === 'buildLandingPad' ? padText : text.stationStart, { price: action.total }) : null;
+  const short = <GapSlot part="note-campus-gap" sample={fmt(text.gap, { amount: 9999 })} line={gap === 0 || choosing ? null : fmt(text.gap, { amount: gap })} />;
   return (
     <div class="note-extra note-local-setup">
       <span data-part="note-campus-fleet">{fleet.text}</span>
-      {action?.kind !== 'roof' || choosing ? null : (
-        <span data-part="note-campus-budget">{fmt(action.build === 'buildLandingPad' ? padText : text.stationStart, { price: action.total })}</span>
-      )}
-      {gap === 0 || choosing ? null : <span data-part="note-campus-gap">{fmt(text.gap, { amount: gap })}</span>}
+      {/* 选屋顶时不写预算，位置还留着，后面的按钮不挪 */}
+      {budget === null ? null : choosing ? <span class="note-held" aria-hidden="true">{budget}</span>
+        : <span data-part="note-campus-budget">{budget}</span>}
       {action?.kind === 'roof' ? (
-        <button type="button" class="note-pad-roofs" data-part={action.build === 'buildLandingPad' ? 'note-campus-pad-roofs' : 'note-campus-roofs'}
-          aria-pressed={buildMode.value && buildKind.value === action.build && buildDistrict.value === d.note.district}
-          onClick={() => actions.clickBuild(action.build, d.note.district)}>
-          {choosing ? STR.hud.cancelBuild : action.build === 'buildLandingPad' ? padButton : text.chooseStation}
-        </button>
+        <span class="note-buy">
+          <button type="button" class="note-pad-roofs" data-part={action.build === 'buildLandingPad' ? 'note-campus-pad-roofs' : 'note-campus-roofs'}
+            aria-pressed={buildMode.value && buildKind.value === action.build && buildDistrict.value === d.note.district}
+            onClick={() => actions.clickBuild(action.build, d.note.district)}>
+            {choosing ? STR.hud.cancelBuild : action.build === 'buildLandingPad' ? padButton : text.chooseStation}
+          </button>
+          {short}
+        </span>
       ) : action?.kind === 'station' ? (
         <>
-          {next === null ? null : (
-            <button type="button" class="business-action" data-part="note-campus-buy" disabled={gap > 0}
-              onClick={() => actions.clickCampusPurchase(action.station, next.type)}>
-              {fmt(next.type === 'buyDrone' ? STR.hud.price.addDrone : STR.hud.price.addBay, { price: next.price })}
-            </button>
-          )}
           <button type="button" class="note-pad-roofs" data-part="note-campus-station" onClick={actions.clickCampusStation}>
             {cityTravel.value.current === 'harbor' ? STR.hud.districtNote.islandStation : STR.hud.districtNote.campusStation}
           </button>
+          {next === null ? null : (
+            <span class="note-buy">
+              <button type="button" class="business-action" data-part="note-campus-buy" disabled={gap > 0}
+                onClick={() => actions.clickCampusPurchase(action.station, next.type)}>
+                {fmt(next.type === 'buyDrone' ? STR.hud.price.addDrone : STR.hud.price.addBay, { price: next.price })}
+              </button>
+              {short}
+            </span>
+          )}
         </>
       ) : <span>{text.noSite}</span>}
     </div>
+  );
+}
+
+/**
+ * 按钮右边写还差多少的位置。line 为 null 时也占着同样的宽，这行字出现和消失都不推动按钮。
+ * sample 是一个够大的数目写出来的样子，样式按它留宽（style.css 的 .note-gap）。
+ */
+function GapSlot({ part, sample, line }: { part: string; sample: string; line: string | null }) {
+  return (
+    <span class="note-gap" data-size={sample}>
+      {line === null ? null : <span data-part={part}>{line}</span>}
+    </span>
   );
 }
 
@@ -68,16 +98,19 @@ function OfficeSetup({ d }: { d: UiData }) {
       <span data-part="note-office-setup-budget">{setup.kind === 'roof'
         ? fmt(text.buildFrom, { price: setup.total })
         : fmt(text.fleet, { count: setup.count, target: OFFICE_STARTER_FLEET, price: setup.total })}</span>
-      {setup.shortfall === 0 ? null : <span data-part="note-office-setup-gap">{fmt(text.shortfall, { amount: setup.shortfall })}</span>}
-      {setup.kind === 'roof' ? (
-        <button type="button" class="note-pad-roofs" data-part="note-office-build" aria-pressed={placing}
-          onClick={() => actions.clickBuild('buildStation', 1)}>{text.chooseRoof}</button>
-      ) : setup.buy.ok || setup.buy.reason === 'notEnoughMoney' ? (
-        <button type="button" class="business-action" data-part="note-office-buy" disabled={!setup.buy.ok}
-          onClick={actions.clickOfficeDrone}>{fmt(text.buyDrone, { price: setup.buy.price })}</button>
-      ) : (
-        <button type="button" class="note-pad-roofs" data-part="note-office-station" onClick={actions.clickOfficeStation}>{text.viewStation}</button>
-      )}
+      <span class="note-buy">
+        {setup.kind === 'roof' ? (
+          <button type="button" class="note-pad-roofs" data-part="note-office-build" aria-pressed={placing}
+            onClick={() => actions.clickBuild('buildStation', 1)}>{text.chooseRoof}</button>
+        ) : setup.buy.ok || setup.buy.reason === 'notEnoughMoney' ? (
+          <button type="button" class="business-action" data-part="note-office-buy" disabled={!setup.buy.ok}
+            onClick={actions.clickOfficeDrone}>{fmt(text.buyDrone, { price: setup.buy.price })}</button>
+        ) : (
+          <button type="button" class="note-pad-roofs" data-part="note-office-station" onClick={actions.clickOfficeStation}>{text.viewStation}</button>
+        )}
+        <GapSlot part="note-office-setup-gap" sample={fmt(text.shortfall, { amount: 9999 })}
+          line={setup.shortfall === 0 ? null : fmt(text.shortfall, { amount: setup.shortfall })} />
+      </span>
     </div>
   );
 }
@@ -104,7 +137,8 @@ export function DistrictNote({ d }: { d: UiData }) {
             <span class="stars" data-part="stars">
               <Stars filled={n.star} label={starsText(n.star)} />
             </span>
-            <span data-part="note-text">{n.rest}</span>
+            {STR.common.wordGap}
+            <span data-part="note-text"><NoteParts text={n.rest} /></span>
           </div>
         ) : null}
         <button type="button" class="panel-close inline" data-part={expanded ? 'district-note-close' : 'district-note-open'}
@@ -118,6 +152,53 @@ export function DistrictNote({ d }: { d: UiData }) {
   );
 }
 
+/**
+ * 小卡打开时量片区纸条在哪里：纸条写几行、排在哪里跟着片区和价签变，小卡按量到的框停在它上方。
+ * 三种小卡都在自己的部件里调用，返回上一次量到的框。纸条收起时只剩一个小标签，不用让，为 null。open 为假时小卡没有打开，不量。
+ */
+export function useNoteBox(open = true): Rect | null {
+  useLayoutEffect(() => {
+    if (!open) return;
+    const note = document.querySelector('[data-part="district-note"]');
+    const r = note?.getBoundingClientRect();
+    // 量到的是窗口坐标，减去 #hud 的原点才和小卡摆放用的坐标一致，页面滚动过也对得上
+    const origin = note?.closest('#hud')?.getBoundingClientRect();
+    const next = r === undefined || r.width <= 0 ? null : { x: r.x - (origin?.x ?? 0), y: r.y - (origin?.y ?? 0), w: r.width, h: r.height };
+    const prev = noteBox.peek();
+    if (next?.x !== prev?.x || next?.y !== prev?.y || next?.w !== prev?.w || next?.h !== prev?.h) noteBox.value = next;
+  });
+  return noteBox.value;
+}
+
+/**
+ * 小卡摆放用的高度、要让开的片区纸条和量大小的回调。card 说是哪一张小卡，没有打开时为 null。note 是片区纸条现在的框。
+ * 高度和纸条占的地方都只增不减（map-layout.ts 的 holdCardHeight 和 holdNote），关掉再开还是同一张卡时接着用，
+ * 按钮留在原处，照着刚才的位置点不会点到旁边一行。换卡和窗口大小变化时重新算，关着的时候到了日结也作废（game.ts 的 checkNotices）。
+ * 三种小卡都在自己的部件里调用，并用卡的编号给纸做 key，换卡时重新量。
+ */
+export function useCardHold(card: string | null, note: Rect | null): { readonly height: number; readonly note: Rect | null; readonly onSize: (size: { readonly h: number }) => void } {
+  const view = windowView.value;
+  const key = card === null ? null : cardHoldKey(card, view);
+  useLayoutEffect(() => {
+    const now = cardHold.peek();
+    if (now === null || now.key !== key) return;
+    const next = holdNote(now, note);
+    if (next !== now) cardHold.value = next;
+  });
+  const held = cardHold.value !== null && cardHold.value.key === key ? cardHold.value : null;
+  return {
+    height: held === null ? cardHeight.value + CARD_SPARE : held.height,
+    note: held === null ? note : holdNote(held, note).note,
+    onSize: (size) => {
+      // cardHeight 是小卡实际的高度，地图上躲开小卡的字按它算
+      if (cardHeight.peek() !== size.h) cardHeight.value = size.h;
+      if (key === null) return;
+      const next = holdCardHeight(cardHold.peek(), key, size.h);
+      if (next !== cardHold.peek()) cardHold.value = next;
+    },
+  };
+}
+
 function DistrictNoteDetails({ d }: { d: UiData }) {
   const n = d.note;
   const showingPadRoofs = buildMode.value && buildKind.value === 'buildLandingPad';
@@ -125,7 +206,7 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
     <>
       {n.extra === null && !n.padRoofs ? null : (
         <div class="note-extra">
-          {n.extra === null ? null : <span data-part="note-extra">{n.extra}</span>}
+          {/* 按钮在前：后面的余量和缺口文字变长变短时按钮不挪 */}
           {n.padRoofs ? (
             <button type="button" class="note-pad-roofs" data-part="note-pad-roofs"
               aria-pressed={showingPadRoofs && buildDistrict.value === null}
@@ -133,6 +214,7 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
               {STR.hud.districtNote.padRoofs}
             </button>
           ) : null}
+          {n.extra === null ? null : <span data-part="note-extra"><NoteParts text={n.extra} /></span>}
         </div>
       )}
       {n.opening === null ? null : <div class="note-extra" data-part="note-opening">{n.opening}</div>}
@@ -160,8 +242,6 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
         <div class="note-map-actions">
           <button type="button" class="note-pad-roofs" data-part="district-focus" aria-pressed={mapFocus.value === n.district}
             onClick={() => actions.focusMapDistrict(n.district)}>{STR.southMarket.focus}</button>
-          {mapFocus.value === null ? null : <button type="button" class="note-pad-roofs" data-part="district-overview"
-            onClick={() => actions.focusMapDistrict(null)}>{STR.southMarket.overview}</button>}
           {!d.districtActivities?.tabs.some((tab) => tab.district === n.district) ? null : (
             <button type="button" class="note-pad-roofs" data-part={n.district === d.southFair?.district ? 'south-fair-open' : 'district-activities-open'}
               aria-expanded={activityDistrict.value === n.district} onClick={() => {
@@ -172,6 +252,9 @@ function DistrictNoteDetails({ d }: { d: UiData }) {
                 : d.southFair.entry}
             </button>
           )}
+          {/* 看全城排在最后：点了看本区它才出现，前面的按钮不挪 */}
+          {mapFocus.value === null ? null : <button type="button" class="note-pad-roofs" data-part="district-overview"
+            onClick={() => actions.focusMapDistrict(null)}>{STR.southMarket.overview}</button>}
         </div>
       )}
       <CampusSetup d={d} />
@@ -223,6 +306,16 @@ export function hudRects(hud: HTMLElement, origin: DOMRect, skip: readonly Eleme
   return out;
 }
 
+/** 目标是纸条上的一个按钮时，同一张纸条上的其余按钮：hudRects 不算目标所在的纸条，便签压到纸条的空白处没有关系，按钮要留着能点。 */
+function siblingButtons(part: Element, origin: DOMRect): Rect[] {
+  const sheet = part.parentElement?.closest('.block') ?? null;
+  if (sheet === null) return [];
+  return [...sheet.querySelectorAll('button')].filter((button) => button !== part && !button.contains(part) && !part.contains(button)).map((button) => {
+    const r = button.getBoundingClientRect();
+    return { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height };
+  });
+}
+
 /** 便签现在该在哪里：贴在目标旁边，目标不在页面上时贴在日程纸条右端的下面。 */
 function placeTipNote(el: HTMLElement, id: string, spot: TipSpot | null, view: WindowView): TipPlace | null {
   const hud = el.parentElement;
@@ -250,7 +343,7 @@ function placeTipNote(el: HTMLElement, id: string, spot: TipSpot | null, view: W
     if (part !== null && r !== null && r.width > 0 && r.height > 0) {
       const anchor: Rect = { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height };
       const bounds: Rect = { x: 12, y: 12, w: view.width - 24, h: view.height - 24 };
-      return near(anchor, hudRects(hud, origin, [el, part]), [], bounds);
+      return near(anchor, [...hudRects(hud, origin, [el, part]), ...siblingButtons(part, origin)], [], bounds);
     }
   }
   const schedule = hud.querySelector('[data-part="schedule"]');
@@ -272,6 +365,14 @@ function TipSticky({ id, text, coach = false }: { id: string; text: string; coac
   void districtAnchors.value;
   const paper = usePaper<HTMLDivElement>('sticky', 31);
   const [place, setPlace] = useState<TipPlace | null>(null);
+  // 小结小票从右边滑进来的半秒里，便签量到的是它半路上的位置。滑完再量一次，游戏暂停着也会挪到该在的地方
+  const [, remeasure] = useReducer((count: number, _event: Event) => count + 1, 0);
+  useLayoutEffect(() => {
+    const hud = paper.ref.current?.parentElement;
+    if (hud == null) return undefined;
+    hud.addEventListener('animationend', remeasure);
+    return () => hud.removeEventListener('animationend', remeasure);
+  }, []);
   // 每次渲染之后重新量：调度台展开收起，价签变宽，窗口变了大小，字体载入完了，便签都跟着挪
   useLayoutEffect(() => {
     const el = paper.ref.current;

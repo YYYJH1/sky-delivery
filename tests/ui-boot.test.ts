@@ -1,14 +1,14 @@
 // 打开页面：读档（没有存档、读到备份、全坏了、存档里有效果跟踪）、打开页面时的提示、同一个浏览器两个页面的运行权、调试参数。
 import { describe, expect, it } from 'vitest';
 import { createPlay } from '../src/app/index.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DAY_STEPS, DroneState, advance, hashState } from '../src/core/index.ts';
 import type { EffectLine, SimState } from '../src/core/index.ts';
 import { LocalStorageStore, MemoryStore, SLOTS, encodeSaveCode, loadGame, quarantinePrefix, saveGame, slotKey } from '../src/save/index.ts';
 import { boot, bootNotes, formatSavedAt, newCampaign, randomSeed, readImport } from '../src/ui/boot.ts';
 import type { BootResult } from '../src/ui/boot.ts';
 import { DEBUG_NAMESPACE, applyDebug, fastForward, forceHolding, parseGameParams } from '../src/ui/debug-params.ts';
-import { RUN_LOCK_NAME, acquireRunLock } from '../src/ui/lock.ts';
+import { RUN_LOCK_NAME, RUN_LOCK_WAIT_MS, acquireRunLock } from '../src/ui/lock.ts';
 import type { LockManagerLike } from '../src/ui/lock.ts';
 import { campaignOf, runningState, unlockAll } from './campaign-helpers.ts';
 import { WALL, readJson } from './save-helpers.ts';
@@ -393,6 +393,35 @@ describe('同一个浏览器开两个页面：运行权', () => {
     expect(locks.held.has(RUN_LOCK_NAME)).toBe(true);
     await new Promise((r) => setTimeout(r, 5));
     expect(await acquireRunLock(locks)).toBe('taken');
+  });
+
+  it('桌面版换窗口：旧页面的锁过一会儿才放出来，新页面等到它，不停在提示上', async () => {
+    const locks = fakeLocks();
+    expect(await acquireRunLock(locks)).toBe('granted');
+    let waited = 0;
+    const lock = await acquireRunLock(locks, async (ms) => {
+      waited += ms;
+      if (waited >= 1500) locks.held.delete(RUN_LOCK_NAME);
+    });
+    expect(lock).toBe('granted');
+    // 放出来以后马上拿到，不多等，也一直持有
+    expect(waited).toBe(1500);
+    expect(locks.held.has(RUN_LOCK_NAME)).toBe(true);
+  });
+
+  it('锁没有被拿着时不等', async () => {
+    let waited = 0;
+    expect(await acquireRunLock(fakeLocks(), async (ms) => void (waited += ms))).toBe('granted');
+    expect(await acquireRunLock(undefined, async (ms) => void (waited += ms))).toBe('unsupported');
+    expect(waited).toBe(0);
+  });
+
+  it('等满了时间还是拿不到：按另有页面在运行处理，不一直等下去', async () => {
+    const locks = fakeLocks();
+    expect(await acquireRunLock(locks)).toBe('granted');
+    let waited = 0;
+    expect(await acquireRunLock(locks, async (ms) => void (waited += ms))).toBe('taken');
+    expect(waited).toBe(RUN_LOCK_WAIT_MS);
   });
 
   it('浏览器没有 Web Locks：没有办法限制，按不支持处理，页面照常运行', async () => {

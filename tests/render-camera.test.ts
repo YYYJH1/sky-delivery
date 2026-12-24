@@ -389,7 +389,7 @@ describe('会动的东西和字的放大倍数', () => {
     const u = markerUnits(z);
     for (const v of Object.values(u)) expect(v).toBeGreaterThan(1);
     expect(z * u.ticket).toBeCloseTo(0.9, 9);
-    expect(z * u.drone).toBeCloseTo(0.72, 9);
+    expect(z * u.drone).toBeCloseTo(0.9, 9);
     expect(z * u.text).toBeCloseTo(0.9, 9);
   });
 
@@ -400,7 +400,7 @@ describe('会动的东西和字的放大倍数', () => {
       expect(u.ticket).toBeGreaterThanOrEqual(last);
       last = u.ticket;
       expect(u.ticket).toBeLessThanOrEqual(2.2);
-      expect(u.drone).toBeLessThanOrEqual(2);
+      expect(u.drone).toBeLessThanOrEqual(2.2);
       expect(u.line).toBeLessThanOrEqual(1.8);
     }
     expect(markerUnits(0.001).ticket).toBe(2.2);

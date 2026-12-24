@@ -63,7 +63,7 @@ import { createPlay } from '../src/app/play.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import type { CityId } from '../src/content/cities_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
-import { DroneState, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, OrderStatus, LANDING_PADS_V1, applyCommand, cargoAvailable, endingStar, isOriginalCity, businessMaxTier, businessShopSeconds, createState, enableDailyRewards, EVENING_WINDOW, fleetBayUnits, fleetOf, fleetUpgradeLevel, groundStationAt, hashState, isLandingPad, isUnlocked, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, liveGroundStations, maxStationsOf, mechanicAvailable, milestoneOptions, NOON_WINDOW, orderById, procurementAvailable, quoteCommand, regularStationCount, ruleOpen, stationBayCap, stationCount, step, transferStationAt, transferStationCount, vehiclesOf, DAY_STEPS, mapForCity } from '../src/core/index.ts';
+import { DroneState, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, OrderStatus, LANDING_PADS_V1, applyCommand, cargoAvailable, endingStar, isOriginalCity, businessMaxTier, businessShopSeconds, createState, enableDailyRewards, EVENING_WINDOW, fleetBayUnits, fleetOf, fleetUpgradeLevel, groundStationAt, hashState, isLandingPad, isUnlocked, landingPadCount, landingPadFleetPrice, landingPadLimit, landingPadPrice, liveGroundStations, maxStationsOf, openEarlyDays, mechanicAvailable, milestoneOptions, NOON_WINDOW, orderById, procurementAvailable, quoteCommand, regularStationCount, ruleOpen, stationBayCap, stationCount, step, transferStationAt, transferStationCount, vehiclesOf, DAY_STEPS, mapForCity } from '../src/core/index.ts';
 import type { BusinessDayRecord, CampaignState, Command, CommandResult, Order, PeakRecord, RuleColumn, RuleSet, SimState, Station } from '../src/core/index.ts';
 
 // ---- 常量 ----
@@ -206,6 +206,10 @@ export interface DayOut {
   stations: number; // 日结时没退回的站数
   drones: number; // 日结时的飞机数
   bays: number; // 日结时的停机位总数
+  ordered: number; // 这一天下单的订单数，取自日结记录
+  onTime: number; // 这一天有结果的订单里准时送达的
+  resolved: number; // 这一天有结果的订单数：准时、超时和退单合计
+  noonParked: number | null; // 这一天午高峰小结里机队时间停放的百分数，没有小结或没有无人机时为 null
 }
 
 export interface CrossRiver {
@@ -253,6 +257,8 @@ export interface RunRecord {
   expansion?: { milestones: number; claimed: number; pending: number; firstUnlock: Record<string, number> };
   /** 山城才有：几样办法的使用量，整局合计。送达的订单里，配送车送的、货运无人机送的，以及飞机到充电站充电的次数 */
   mountain?: MountainUse;
+  /** 按试玩版运行（SKY_DEMO=1）才有：试玩在哪一次日结结束，记那次日结的步，没有走到为 null */
+  demoEnd?: number | null;
   hash: string;
 }
 
@@ -289,9 +295,9 @@ export interface PlayOptions {
   startMoney?: number;
   /** 核对工具需要完整订单历史时可以开启。节奏表在每天结束时累计，不依赖历史保留。 */
   keepHistory?: boolean;
-  /** 均衡和全程不换卡的玩法可以招募机务员、购买全机队改装。缺省沿用 E3 的购买规则。 */
+  /** 均衡和全程不换卡的玩法怎样招募机务员、购买全机队改装。缺省不买，打开 expanded 时缺省为 staged：大学城开通之前只买到一级。 */
   maintenance?: MaintenancePolicy;
-  /** 让均衡和全程不换卡的玩法使用 E5 至 E8 的新增决策。 */
+  /** 让均衡和全程不换卡的玩法也建起降点、招采购员、给业务改档、领阶段奖励。 */
   expanded?: boolean;
   /** 原城是否在开通前攒够起降点和机队的钱。两条路线开通后都先补本地机队。 */
   campusSetup?: boolean;
@@ -305,6 +311,8 @@ export interface PlayOptions {
   business?: boolean;
   /** 开通日结二选一：每天日结出两张奖励卡，自动玩家不挑，午高峰开始时按第一张算。缺省不开通，与没有这项内容时逐步相同。 */
   dailyRewards?: boolean;
+  /** 按原城新开档的开局前几天玩：开局站点多一个停机位，价签提前开放，前几天老街来单有下限。只对原城起作用。缺省不开，与没有这项内容时逐步相同。 */
+  earlyDays?: boolean;
   /** 山城里不用的办法，核对各样办法的作用时用。缺省全用 */
   skipMethods?: readonly MountainMethod[];
   /** 命令和推进经过 createPlay，每场高峰同时按开局的卡算出对照，写进记录的 shadow 字段。对照只加记录，不改变游戏，也不改变自动玩家的决定。缺省不算 */
@@ -917,7 +925,7 @@ function businessCommand(state: SimState, policy: PolicyId, line = GROUP_MEAL_LI
 function claimRewards(state: SimState, run: (command: Command) => CommandResult): void {
   const progress = campaignOf(state).progress;
   for (const milestone of progress.milestones) {
-    const options = milestoneOptions(progress, milestone.id);
+    const options = milestoneOptions(progress, milestone.id, regularStationCount(state));
     const reward = options.includes('businessSlot') ? 'businessSlot' : options.includes('halfPrice') ? 'halfPrice' : options[0];
     if (reward !== undefined) run({ type: 'claimMilestoneReward', milestone: milestone.id, reward });
   }
@@ -1032,6 +1040,7 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
   const state = createState({ mode: 'campaign', seed, city: options.city, keepHistory: options.keepHistory ?? false });
   if (options.newCareer === true) state.equipment.starterSpeedFactor = FLEET_UPGRADES_V1.starterSpeedFactor;
   if (options.dailyRewards === true) enableDailyRewards(state);
+  if (options.earlyDays === true && isOriginalCity(options.city)) openEarlyDays(state);
   const campaign = campaignOf(state);
   campaign.money += options.startMoney ?? 0;
   if (options.business === false) campaign.business.lines = [];
@@ -1211,6 +1220,10 @@ export function playGame(policyId: PolicyId, seed: number, options: PlayOptions 
       stations: snapshot.stations,
       drones: snapshot.drones,
       bays: snapshot.bays,
+      ordered: record?.ordered ?? 0,
+      onTime: record?.onTime ?? 0,
+      resolved: record?.resolved ?? 0,
+      noonParked: campaign.peaks.find((p) => p.day === d && p.peak === 'noon')?.fleet?.parked ?? null,
     };
   });
 

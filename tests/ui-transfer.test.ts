@@ -3,16 +3,17 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MOUNTAIN_TRANSFER, MOUNTAIN_TRANSFER_SPOTS } from '../src/content/mountain_v1.ts';
-import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../src/content/strings.ts';
 import { DAY_STEPS, DroneState, addOrder, createState, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { makeBoard } from '../src/render/geometry.ts';
 import { transferRect, transferSites } from '../src/render/transfer.ts';
 import { failureText } from '../src/ui/reasons.ts';
 import { TRANSFER_PAD, hitTest, pickTransfer } from '../src/ui/map-hit.ts';
-import { actions, buildMode, cardHeight, selectedTransfer, transferAnchor, transferSpotTags, upgradesOpen, windowViewFor } from '../src/ui/state.ts';
+import { CARD_SPARE, cardPlacement } from '../src/ui/map-layout.ts';
+import { actions, buildMode, cardHeight, cardHold, noteBox, selectedTransfer, transferAnchor, transferSpotTags, upgradesOpen, windowView, windowViewFor } from '../src/ui/state.ts';
 import { tipTarget, tipWidth } from '../src/ui/tip-anchor.ts';
 import { completeTutorialTopic, createTutorialView } from '../src/ui/tutorial.ts';
 import { transferView } from '../src/ui/transfer.ts';
@@ -27,6 +28,12 @@ function valley(money = 5000): SimState {
   campaignOf(state).districts[VALLEY]!.open = true;
   return state;
 }
+
+/** 小卡的部件在这里直接当函数调用，不经过 Preact 渲染：量纸条位置、记小卡高度用的 useLayoutEffect 换成什么也不做。 */
+vi.mock('preact/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('preact/hooks')>()),
+  useLayoutEffect: () => undefined,
+}));
 
 /** 部件返回的 Preact 元素树里，每个 data-part 和每段文字。Sheet 不渲染，只看它的子元素。 */
 function read(node: unknown): { parts: string[]; texts: string[] } {
@@ -385,6 +392,37 @@ describe('部件：选址提示、候选位置价签、充电站小卡', () => {
     expect(calls).toEqual(['refund:0', 'close', 'spot:2']);
     Object.assign(actions, saved);
     transferSpotTags.value = [];
+    selectedTransfer.value = null;
+    transferAnchor.value = null;
+  });
+
+  it('小卡开着时少掉几行顶边不动，内容多过可用高度时在卡里滚动，标题和关闭不滚走', () => {
+    const state = valley();
+    must(state, { type: 'buildTransferStation', spot: 0 });
+    selectedTransfer.value = 0;
+    const at = { x: 300, y: 600, w: 60, h: 36 };
+    transferAnchor.value = at;
+    const view = windowViewFor(1280, 720);
+    windowView.value = view;
+    upgradesOpen.value = false;
+    noteBox.value = null;
+    cardHold.value = null;
+    cardHeight.value = 540;
+    type Element = { key: unknown; props: { style: Record<string, string>; onSize: (size: { w: number; h: number }) => void; children: { props: Record<string, unknown> }[] } };
+    const draw = () => TransferCardView({ d: uiOf(state) }) as Element;
+    const size = (h: number) => draw().props.onSize({ w: 270, h });
+    const top = (height: number) => `${cardPlacement(at, view.width, view.height, view.scale, height).top}px`;
+    size(360);
+    size(300);
+    expect(draw().props.style.top).toBe(top(360 + CARD_SPARE));
+    expect(draw().key).toBe(0);
+    const floor = cardPlacement(at, view.width, view.height, view.scale, 300).floor;
+    expect(draw().props.style.maxHeight).toBe(`${(floor - 16) / view.scale}px`);
+    const [title, scroll] = draw().props.children;
+    expect([title!.props.class, scroll!.props.class]).toEqual(['panel-heading card-title', 'card-scroll']);
+    expect(read(title).parts).toContain('transfer-card-close');
+    expect(read(scroll).parts).toEqual(expect.arrayContaining(['transfer-card-slots', 'transfer-card-visits', 'transfer-refund']));
+    cardHold.value = null;
     selectedTransfer.value = null;
     transferAnchor.value = null;
   });

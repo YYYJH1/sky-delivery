@@ -3,7 +3,7 @@
 // 三种存储各做一遍：内存存储，假的 localStorage，假的 IndexedDB。
 // 另外：离开期间的进账在打开页面时结算，读档时删掉效果跟踪，导入存档。
 import { describe, expect, it } from 'vitest';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { awaySecondsSince, createSession } from '../src/app/index.ts';
 import type { Session } from '../src/app/index.ts';
 import { AWAY_CAP_SECONDS, DAY_STEPS, advance, applyCommand, hashState, step } from '../src/core/index.ts';

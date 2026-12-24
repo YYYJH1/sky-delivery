@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
-import { DAY_STEPS, DroneState, LANDING_PADS_V1, advance, applyCommand, bayPrice, createState, dronePrice, gatePrice, hashState, pushTip, stationPrice } from '../src/core/index.ts';
+import { STARS_V1 } from '../src/content/stars_v1.ts';
+import { STR, fmt } from '../src/content/strings.ts';
+import { DAY_STEPS, DroneState, LANDING_PADS_V1, advance, applyCommand, bayPrice, createState, dronePrice, gatePrice, hashState, openEarlyDays, pushTip, stationPrice } from '../src/core/index.ts';
 import type { PeakRecord } from '../src/core/index.ts';
 import { fastForward } from '../src/ui/debug-params.ts';
 import { DEFAULT_VIEW, computeUiData, refundLine, refundOption, upgradeRows, wholeMoney } from '../src/ui/view-model.ts';
@@ -310,6 +311,39 @@ describe('新建站点和改装', () => {
     expect(b.candidates.map((c) => c.roof)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('旧规则的局选第二座站的屋顶时写第三座站的最低价，别的时候不写', () => {
+    const state = withMoney(quietState(), 100_000);
+    const roofs = data(state).build.candidates.map((c) => c.roof);
+    const third = Math.min(...roofs.map((roof) => stationPrice(2, roof)));
+    expect(data(state).buildPrompt).toBe(fmt(STR.hud.secondStationPrompt, { price: third }));
+    expect(third).toBeGreaterThan(3 * Math.max(...roofs.map((roof) => stationPrice(1, roof))));
+    must(state, { type: 'buildStation', roof: 1 });
+    expect(data(state).buildPrompt).toBe(STR.hud.newStationPrompt);
+    expect(data(state).build.tag.price).toBeGreaterThanOrEqual(third);
+  });
+
+  it('新开的局，写字楼区露面以后写明那里的第一座和其余的各从多少钱起，那里有了站就不写', () => {
+    const state = withMoney(quietState({}, false), 100_000);
+    openEarlyDays(state);
+    const campaign = campaignOf(state);
+    campaign.unlocks.priceTags = 0;
+    const lowest = (district: number, count: number): number =>
+      Math.min(...MAP_V1.roofs.flatMap((roof, i) => (roof.district === district && campaign.roofStation[i] === -1 ? [stationPrice(count, i)] : [])));
+    // 写字楼区还没露面，不提它
+    expect(data(state).buildPrompt).toBe(STR.hud.newStationPrompt);
+    expect(data(state).build.tag.price).toBe(lowest(0, 2));
+    // 露面以后，开通前后写法一样
+    campaign.unlocks.showOffice = 0;
+    campaign.districts[0]!.star = 3;
+    const both = fmt(STR.hud.officeStationPrompt, { first: lowest(1, 1), other: lowest(0, 2) });
+    expect(data(state).buildPrompt).toBe(both);
+    must(state, { type: 'openDistrict', district: 1 });
+    expect(data(state).buildPrompt).toBe(both);
+    expect(data(state).build.tag.price).toBe(lowest(1, 1));
+    must(state, { type: 'buildStation', roof: MAP_V1.roofs.findIndex((roof) => roof.district === 1) });
+    expect(data(state).buildPrompt).toBe(STR.hud.newStationPrompt);
+  });
+
   it('站数到上限之后不能进入选屋顶的状态', () => {
     const state = withMoney(quietState(), 100_000);
     for (const roof of [1, 2, 3]) must(state, { type: 'buildStation', roof });
@@ -430,9 +464,10 @@ describe('日程纸条上的运力占用带', () => {
 });
 
 describe('片区纸条、调度台、小结、日结、便签、结局的字段', () => {
-  it('开局：纸条是老街的，暂无完成订单，没有调度台、小结、日结、便签、结局', () => {
+  it('开局：纸条是老街的，一星写升二星要做到什么和已完成 0 单，没有调度台、小结、日结、便签、结局', () => {
     const d = data(campaignState());
-    expect(d.note).toMatchObject({ district: 0, name: '老街', star: 1, kind: 'noData', text: fmt(STR.hud.districtNote.noData, { district: '老街' }) });
+    const needOnTime = STARS_V1.rules.find((r) => r.star === 2)!.onTimeMin;
+    expect(d.note).toMatchObject({ district: 0, name: '老街', star: 1, kind: 'noData', text: fmt(STR.hud.districtNote.secondStarToday, { district: '老街', min: STARS_V1.minSample, needOnTime, done: 0 }) });
     expect(d.noteChoices).toEqual([0]);
     expect(d).toMatchObject({ board: null, summary: null, dayEnd: null, tip: null, ending: null });
   });

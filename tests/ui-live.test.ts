@@ -25,18 +25,19 @@ it('区分开场目标、昨日同场估计和停止接单后的在途数量', (
 });
 
 describe('这一场的目标写成文字', () => {
-  it('有目标线：本场目标 准时率 72%', () => {
-    expect(goalText(goal())).toBe('本场目标 准时率 72%');
+  it('有目标线：写这一场准时率达到多少就够升星或保星', () => {
+    expect(goalText(goal())).toBe('本场准时率 72% 就够升星');
+    expect(goalText(goal({ basis: 'keep' }))).toBe('本场准时率 72% 就够保星');
   });
 
-  it('全部准时也到不了星级线：目标改用星级线本身，写明预计仅靠本场无法升星，或者无法保星', () => {
-    expect(goalText(goal({ kind: 'capped', line: 85 }))).toBe('本场目标 准时率 85%，预计仅靠本场无法升星');
-    expect(goalText(goal({ kind: 'capped', line: 85, basis: 'keep' }))).toBe('本场目标 准时率 85%，预计仅靠本场无法保星');
+  it('全部准时也到不了星级线：写这一场全部准时也升不了星或保不住星，先做到星级线', () => {
+    expect(goalText(goal({ kind: 'capped', line: 85 }))).toBe('只靠本场不够升星，先做到 85%');
+    expect(goalText(goal({ kind: 'capped', line: 85, basis: 'keep' }))).toBe('只靠本场不够保星，先做到 85%');
   });
 
-  it('这一场一单也不准时，准时率也够了：不写目标线，写准时率已高于升星线或保星线，本场不设目标', () => {
-    expect(goalText(goal({ kind: 'enough', line: null }))).toBe('准时率已高于升星线，本场不设目标');
-    expect(goalText(goal({ kind: 'enough', line: null, basis: 'keep' }))).toBe('准时率已高于保星线，本场不设目标');
+  it('这一场一单也不准时，准时率也够了：不写目标线，写近两日准时率已够升星或保星', () => {
+    expect(goalText(goal({ kind: 'enough', line: null }))).toBe('近两日准时率已够升星');
+    expect(goalText(goal({ kind: 'enough', line: null, basis: 'keep' }))).toBe('近两日准时率已够保星');
   });
 
   it('没有设线：没有文字', () => {
@@ -90,7 +91,7 @@ describe('高峰进行中的几行', () => {
     outcomeOrder(state, { district: 0, tOrder: 710, delivered: 1100 });
     outcomeOrder(state, { district: 0, tOrder: 720, cancelled: 1000 });
     const view = liveView(state);
-    expect(view?.rows).toEqual([{ district: 0, name: '老街', counts: '老街　准时 1　超时 1　取消 1', goal: '本场目标 准时率 72%', hint: '还需连续准时送达 5 单', farthest: true }]); // 3 张里准时 1 张，低于线
+    expect(view?.rows).toEqual([{ district: 0, name: '老街', counts: '老街　准时 1　超时 1　取消 1', goal: '本场准时率 72% 就够升星', hint: '还需连续准时送达 5 单', farthest: true }]); // 3 张里准时 1 张，低于线
   });
 
   it('离目标线最远的一行带 farthest', () => {

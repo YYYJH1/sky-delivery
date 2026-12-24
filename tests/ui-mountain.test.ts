@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WATER_TOWN_MAP } from '../src/content/cities_v1.ts';
 import { MOUNTAIN_MAP, MOUNTAIN_TRANSFER, MOUNTAIN_TRANSFER_SPOTS, MOUNTAIN_VALLEY_ROADS } from '../src/content/mountain_v1.ts';
 import { MOUNTAIN_SHOP_DISH_KINDS } from '../src/content/mountain_rules_v1.ts';
-import { DISTRICTS, MOUNTAIN_DISTRICTS, MOUNTAIN_SHOPS, SHOPS, STR, districtName, fmt, shopsOf } from '../src/content/strings.zh.ts';
+import { DISTRICTS, MOUNTAIN_DISTRICTS, MOUNTAIN_SHOPS, SHOPS, STR, districtName, fmt, shopsOf } from '../src/content/strings.ts';
 import { createState, districtShown, hashState, isCityId, mapForCity, refreshShops, unlock } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { groundDropMarks, groundRoads } from '../src/render/ground.ts';

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ruleName } from '../src/content/strings.zh.ts';
+import { ruleName } from '../src/content/strings.ts';
 import {
   DISTRICT_EAST_STATION,
   DroneState,

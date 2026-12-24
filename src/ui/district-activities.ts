@@ -1,5 +1,5 @@
-import { SHOPS, STR, districtName, fmt, stationNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { SHOPS, STR, districtName, fmt, stationNumeral } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { DAY_STEPS, DISTRICT_ACTIVITIES, GRADUATION, graduationOffer, graduationSplit, isGraduation, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, dayOf, districtActivityDonors, districtActivityOffer, districtActivityRecords, districtActivityWaves, isOriginalCity, mapForCity } from '../core/index.ts';
 import type { Command, DistrictActivityDistrict, DistrictActivityMode, DistrictActivityRecord, SimState } from '../core/index.ts';
 import { eastTrainAdvice, trainOrdinaryLine } from './train-advice.ts';

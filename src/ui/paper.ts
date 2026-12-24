@@ -26,7 +26,8 @@ function newCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Ctx 
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil((w + BLEED) * SCALE);
   canvas.height = Math.ceil((h + BLEED) * SCALE);
-  const ctx = canvas.getContext('2d');
+  // 画完只读一次，不上屏幕。不加 willReadFrequently 时，大的画布画在显卡上，没有显卡加速的电脑读回一张小票要好几秒，界面停住不动
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (ctx === null) throw new Error('canvas 2d context is not available');
   ctx.scale(SCALE, SCALE);
   return { canvas, ctx };

@@ -247,9 +247,18 @@ describe('game.ts：打开、重播、关闭', () => {
     expect(open).toContain('routeStrip.value = routeReplayView(data)');
   });
 
-  it('打开回放不暂停游戏，也不改经营状态：函数里没有暂停、执行命令、推进和存档的调用', () => {
+  it('回放开着时游戏停着，收起才接着走：先停住再收小结。暂停键和倍速等于收起回放', () => {
+    const open = body('actions.openRoutes = ', 'actions.replayRoutes = ');
+    expect(open.indexOf("hold('routes')")).toBeGreaterThan(open.indexOf('data === null'));
+    expect(open.indexOf("hold('routes')")).toBeLessThan(open.indexOf('actions.clickSummaryContinue()'));
+    expect(body('actions.closeRoutes = ', 'actions.openDayEnd = ')).toContain("release('routes')");
+    expect(body('actions.togglePause = ', 'actions.setSpeed = ')).toMatch(/if \(onlyRoutes\(\)\) \{\s*actions\.closeRoutes\(\);\s*return;/);
+    expect(body('actions.setSpeed = ', 'actions.openMenu = ')).toContain('if (onlyRoutes()) actions.closeRoutes();');
+  });
+
+  it('不改经营状态：函数里没有执行命令、推进和存档的调用', () => {
     const open = body('actions.openRoutes = ', 'actions.openDayEnd = ');
-    for (const forbidden of ['hold(', 'setPaused', 'execute(', 'play.command', 'play.step', 'advanceSteps', 'session.', 'applyCommand', 'loop.']) {
+    for (const forbidden of ['setPaused', 'execute(', 'play.command', 'play.step', 'advanceSteps', 'session.', 'applyCommand', 'loop.']) {
       expect(open, forbidden).not.toContain(forbidden);
     }
   });
@@ -267,7 +276,7 @@ describe('game.ts：打开、重播、关闭', () => {
     expect(again).toContain('prefersReducedMotion()');
   });
 
-  it('每一帧按墙上的时间算回放画到哪里交给地图画，游戏暂停时也在走', () => {
+  it('每一帧按墙上的时间算回放画到哪里交给地图画，游戏停着时也在画', () => {
     expect(game).toContain('function renderFrame(nowMs: number = performance.now()): void');
     expect(game).toContain('renderFrame(nowMs);');
     const frame = body('function renderFrame(', 'function onFrame(');
@@ -285,10 +294,12 @@ describe('game.ts：打开、重播、关闭', () => {
   });
 
   it('减少动态效果读 prefers-reduced-motion，读不了按没有设置', () => {
-    expect(game).toContain("window.matchMedia('(prefers-reduced-motion: reduce)').matches");
     const helper = body('function prefersReducedMotion()', 'function pickIndexedDb()');
-    expect(helper).toContain('catch');
-    expect(helper).toContain('return false');
+    expect(helper).toContain("window.matchMedia('(prefers-reduced-motion: reduce)')");
+    expect(helper).toMatch(/catch \{\s*motionQuery = null;/);
+    // 查询只建一次，每次问都读它现在的 matches，玩到一半改系统设置也跟着变
+    expect(helper).toContain('if (motionQuery === undefined)');
+    expect(helper).toContain('return motionQuery?.matches === true;');
   });
 
   it('回放条贴在日程纸条下面：和日程纸条放在上方正中的同一列里，按纸条实际的高度往下排，样式里没有写死纸条高度的上边距', () => {
@@ -299,9 +310,9 @@ describe('game.ts：打开、重播、关闭', () => {
     expect(column).toMatch(/align-items:\s*center;/);
     expect(css).not.toContain('route-corner');
     expect(css).not.toMatch(/padding-top:\s*108px/);
-    // 日程纸条的 children 是回放条，只在经营模式里放；回放条没有自己的定位外层，Hud 里只有这一处
+    // 日程纸条的 children 是回放条和开高峰那一行，只在经营模式里放；回放条没有自己的定位外层，Hud 里只有这一处
     const components = code('components.tsx');
-    expect(components).toContain('<Schedule d={d}>{career ? <RouteReplayStrip /> : null}</Schedule>');
+    expect(components).toContain('<Schedule d={d}>{career ? <><RouteReplayStrip /><PeakStart peak={d.peak} /></> : null}</Schedule>');
     expect(components.match(/<RouteReplayStrip \/>/g)).toHaveLength(1);
     expect(components).toContain('export function Schedule({ d, children }: { d: UiData; children?: ComponentChildren })');
     expect(components.indexOf('</Sheet>\n      {children}\n    </div>')).toBeGreaterThan(components.indexOf('export function Schedule('));

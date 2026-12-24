@@ -4,7 +4,7 @@
 // 输入挑战码的表单用 useState 记输入框的字和提示，这里换成固定的值，再直接调表单的 onSubmit。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeChallengeCode } from '../src/app/index.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { createState } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { isMountainOpen } from '../src/ui/cities.ts';

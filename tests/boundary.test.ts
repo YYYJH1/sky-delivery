@@ -22,6 +22,11 @@ function codeOf(file: string): string {
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
+/** 再去掉单引号和双引号里的文字。英文词表里有 window 这样的普通单词，它们不是代码。反引号里可以嵌代码，照样检查。 */
+function withoutTexts(code: string): string {
+  return code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+}
+
 const FILES = listFiles(CORE);
 const CONTENT_FILES = listFiles(CONTENT);
 
@@ -38,6 +43,9 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b|\bqueueMicrotask\b/, 'timers'],
   [/\bMath\.(hypot|pow|exp|log|sin|cos|tan|atan2?|sinh|cosh|tanh|cbrt|expm1|log1p|log2|log10)\b/, 'platform-dependent math'],
 ];
+
+/** 内容表里只有定界面语言的 language.ts 要看浏览器给的信息，别的禁用写法它同样不能用。 */
+const BROWSER_READERS: Readonly<Record<string, readonly string[]>> = { 'language.ts': ['document', 'navigator'] };
 
 describe('核心的边界', () => {
   it('找到了核心的全部源文件', () => {
@@ -103,12 +111,15 @@ describe('内容表的边界', () => {
   it('不使用随机数、系统时钟、DOM、定时器、Node 的运行环境和末位随平台变化的数学函数', () => {
     const hits: string[] = [];
     for (const file of CONTENT_FILES) {
-      const code = codeOf(file);
+      const code = withoutTexts(codeOf(file));
+      const allowed = BROWSER_READERS[relative(CONTENT, file)] ?? [];
       for (const [pattern, name] of FORBIDDEN) {
-        if (pattern.test(code)) hits.push(`${relative(CONTENT, file)}: ${name}`);
+        if (!allowed.includes(name) && pattern.test(code)) hits.push(`${relative(CONTENT, file)}: ${name}`);
       }
     }
     expect(hits).toEqual([]);
+    // 去掉文字之后，写在代码里的照样查得出来
+    expect(withoutTexts("const a = 'the window', b = \"it's a window\", c = window.d;")).toBe("const a = '', b = '', c = window.d;");
   });
 
   it('只引用内容表自己的文件，引用核心只允许 import type，不引用核心的逻辑，也不引用别的目录和第三方库', () => {

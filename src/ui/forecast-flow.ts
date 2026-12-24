@@ -4,7 +4,7 @@
 // 流程不碰 DOM，也不直接读写游戏状态：状态、请求、扣次数、提示和推演单的显示都由 game.ts 传进来，测试里换成假的。
 import { ForecastCancelled } from '../app/index.ts';
 import type { ForecastAction, ForecastHandle } from '../app/index.ts';
-import { STR, fmt, reasonText } from '../content/strings.zh.ts';
+import { STR, fmt, reasonText } from '../content/strings.ts';
 import { FORECAST_V1 } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { doneView, failedView, forecastAction, forecastCommand, forecastOptionName, runningView } from './forecast.ts';

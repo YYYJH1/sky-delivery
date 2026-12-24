@@ -1,7 +1,7 @@
 // 调试参数打开「合单策略」一栏：经营模式的调度台里没有「单独配送」，
 // 所以这一栏打开的同时从「单独配送」换成「顺路合并」，和买下双层货箱一样，调度台才有选中的卡可写。
 import { describe, expect, it } from 'vitest';
-import { ruleName } from '../src/content/strings.zh.ts';
+import { ruleName } from '../src/content/strings.ts';
 import { computeBoard } from '../src/ui/board.ts';
 import { applyDebug, parseGameParams } from '../src/ui/debug-params.ts';
 import { campaignState } from './campaign-helpers.ts';

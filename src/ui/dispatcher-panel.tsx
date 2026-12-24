@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { DispatcherView } from './dispatcher.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions } from './state.ts';

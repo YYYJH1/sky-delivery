@@ -14,9 +14,10 @@ import { WALL } from './save-helpers.ts';
 
 const OLD_SMALL = roofWhere((r) => r.district === 0 && r.size === 'small');
 
-/** 经营模式，各项开放全开，钱很多，订单取随机订单。 */
+/** 经营模式，各项开放全开，钱很多，订单取随机订单。订单都留着，跑完再按订单重算每趟几单。 */
 function makeRunning(seed: number): SimState {
   const state = unlockAll(runningState(seed));
+  state.config.keepHistory = true;
   campaignOf(state).money = 50_000;
   return state;
 }
@@ -48,7 +49,7 @@ function expectTwinsMatch(watch: EffectWatch, independent: SimState): number {
   for (const t of watch.twins) {
     const own = peakRecord(independent, t.day, t.peak) as PeakRecord;
     expect(own, `${watch.kind} ${t.day} ${t.peak}`).not.toBeNull();
-    expect(t.value, `${watch.kind} ${t.day} ${t.peak}`).toBe(effectValue(watch.kind, watch.station, own));
+    expect(t.value, `${watch.kind} ${t.day} ${t.peak}`).toBe(effectValue(independent, watch.kind, watch.station, own));
   }
   return watch.twins.length;
 }
@@ -58,7 +59,7 @@ function expectLinesMatch(lines: readonly EffectLine[], independent: SimState): 
   for (const line of lines) {
     const own = peakRecord(independent, line.afterDay, line.peak) as PeakRecord;
     expect(own, `${line.kind} ${line.afterDay} ${line.peak}`).not.toBeNull();
-    expect(line.twin, `${line.kind} 第 ${line.afterDay} 天 ${line.peak}`).toBe(effectValue(line.kind, line.station, own));
+    expect(line.twin, `${line.kind} 第 ${line.afterDay} 天 ${line.peak}`).toBe(effectValue(independent, line.kind, line.station, own));
   }
   return lines.length;
 }

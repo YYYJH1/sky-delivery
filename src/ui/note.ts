@@ -3,10 +3,12 @@
 // 界面每秒最多算十次，每次只算当前显示的那一个片区，districtNote 不是每帧调用的。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
+import { EARLY_DAYS_V1 } from '../content/early_days_v1.ts';
+import { LANGUAGE } from '../content/language.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
-import { STR, districtName, fmt, starNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
-import { districtNote, isOriginalCity, isUnlocked, openingPhase } from '../core/index.ts';
+import { STR, districtName, fmt, starNumeral } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
+import { dayOf, districtNote, districtOpenDay, isOriginalCity, isUnlocked, openingPhase } from '../core/index.ts';
 import type { DistrictNote, NoteKind, SimState } from '../core/index.ts';
 
 /** 星的个数，片区纸条上画五颗。 */
@@ -59,16 +61,29 @@ function shown(pct: number | null): number {
   return pct ?? 0;
 }
 
-/** 一个片区纸条的整句。二星的准时率线、订单的下限都取自内容表，不写在这里。 */
-export function noteText(note: DistrictNote, city?: CityId): string {
+/** 一星片区还没到订单下限时写的整句：日结升二星要满多少单、准时率多少，现在完成了几单。 */
+function secondStarText(note: DistrictNote, district: string, onlyToday: boolean): string {
+  return fmt(onlyToday ? STR.hud.districtNote.secondStarToday : STR.hud.districtNote.secondStarRecent, {
+    district,
+    min: STARS_V1.minSample,
+    needOnTime: need(note.next, 'the two-star rule').onTimeMin,
+    done: note.n,
+  });
+}
+
+/**
+ * 一个片区纸条的整句。二星的准时率线、订单的下限都取自内容表，不写在这里。
+ * onlyToday 表示统计范围里只有今天的订单，也就是游戏的第一天或者片区今天刚开通，只有一星的下限那两种写法用到。
+ */
+export function noteText(note: DistrictNote, city?: CityId, onlyToday: boolean = note.firstDay): string {
   const district = districtName(note.district as DistrictIndex, city);
   const onTime = shown(note.onTimePct);
   const cancelRate = shown(note.cancelPct);
   switch (note.kind) {
     case 'noData':
-      return fmt(STR.hud.districtNote.noData, { district });
+      return note.star === 1 ? secondStarText(note, district, onlyToday) : fmt(STR.hud.districtNote.noData, { district });
     case 'tooFew':
-      return fmt(STR.hud.districtNote.tooFew, { district, min: STARS_V1.minSample });
+      return note.star === 1 ? secondStarText(note, district, onlyToday) : fmt(STR.hud.districtNote.tooFew, { district, min: STARS_V1.minSample });
     case 'firstDay':
       return fmt(STR.hud.districtNote.firstDay, { district, onTime, needOnTime: need(note.next, 'the two-star rule').onTimeMin });
     case 'toTwoStars':
@@ -115,14 +130,23 @@ export function noteExtra(note: DistrictNote): string | null {
   return margin ?? shortfall;
 }
 
+/** 纸条上片区名单独摆出来，正文开头的片区名去掉。英文里名字后面跟着空格或标点，一并去掉。 */
+function afterName(text: string, name: string): string {
+  if (!text.startsWith(name)) return text;
+  const rest = text.slice(name.length);
+  return LANGUAGE === 'zh' ? rest : rest.replace(/^[\s,.:;·-]+/u, '');
+}
+
 /** 某个片区现在的片区纸条。 */
 export function noteView(state: SimState, district: number, canPlotPad = false, campusFleet: CampusFleetView | null = null): NoteView {
   const note = districtNote(state, district);
-  const text = noteText(note, state.config.city);
+  const text = noteText(note, state.config.city, note.firstDay || districtOpenDay(state, district) === dayOf(state.step));
   const name = districtName(district as DistrictIndex, state.config.city);
-  // 开业期的提示：原城只写大学城，山城和滨海每个后开通的片区都写
+  // 开业期的提示：原城写大学城，新开的局还写写字楼区，那里头一周来单逐天增加。山城和滨海每个后开通的片区都写
   const city = state.config.city;
-  const phase = (district === 2 && isOriginalCity(city)) || ((city === 'mountain' || city === 'harbor') && district >= 1) ? openingPhase(state, district) : null;
+  const office = district === 1 && state.campaign?.earlyDays !== undefined;
+  const phase = office || (district === 2 && isOriginalCity(city)) || ((city === 'mountain' || city === 'harbor') && district >= 1) ? openingPhase(state, district) : null;
+  const percent = (multiplier: number): number => Math.round(100 * multiplier);
   return {
     district,
     name,
@@ -130,12 +154,11 @@ export function noteView(state: SimState, district: number, canPlotPad = false, 
     kind: note.kind,
     atRisk: note.atRisk,
     text,
-    rest: text.startsWith(name) ? text.slice(name.length) : text,
+    rest: afterName(text, name),
     extra: noteExtra(note),
-    opening: phase === null ? null : fmt(
-      isOriginalCity(city) && phase.day > 2 ? STR.hud.districtNote.campusRamp : STR.hud.districtNote.campusOpening,
-      { day: phase.day, percent: Math.round(100 * phase.multiplier) },
-    ),
+    opening: phase === null ? null
+      : office ? fmt(STR.hud.districtNote.officeOpening, { day: phase.day, percent: percent(phase.multiplier), next: percent(EARLY_DAYS_V1.officeOpening[phase.day] ?? 1) })
+        : fmt(isOriginalCity(city) && phase.day > 2 ? STR.hud.districtNote.campusRamp : STR.hud.districtNote.campusOpening, { day: phase.day, percent: percent(phase.multiplier) }),
     padRoofs: canPlotPad && district === 1 && isOriginalCity(city) && note.star === 3 && !isUnlocked(state, 'showCampus'),
     campusFleet,
   };

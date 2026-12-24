@@ -1,4 +1,5 @@
 // 声音的设置：总开关，总音量，音效、环境声和音乐各一路分组音量，失去焦点时是否静音。存在 localStorage 里，读写都不会抛错，读不到或读到坏数据时用默认值。
+import { STORAGE_NAME } from '../content/edition.ts';
 
 export interface AudioSettings {
   /** 总开关。关掉之后什么声音也不出。 */
@@ -18,7 +19,7 @@ export interface AudioSettings {
 export const DEFAULT_SETTINGS: Readonly<AudioSettings> = { enabled: true, volume: 0.7, effectsVolume: 1, ambientVolume: 1, musicVolume: 0.6, muteOnBlur: false };
 
 /** 存设置的键。不放在存档的键前缀下，清空存档不会连设置一起清掉。 */
-export const SETTINGS_KEY = 'sky-delivery-audio';
+export const SETTINGS_KEY = `${STORAGE_NAME}-audio`;
 
 /** localStorage 用到的两个方法，浏览器的 Storage 满足这个形状。 */
 export interface StorageLike {

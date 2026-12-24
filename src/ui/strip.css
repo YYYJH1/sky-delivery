@@ -1,0 +1,249 @@
+/* 窄条界面：左右两栏贴着窗口的两端，中间是地图。尺寸按 270 高的窄条写，--s 是缩放，由 game.ts 设置（strip.ts 的 stripScale）。
+   最矮的窄条缩到 0.82，小字写 14.7，缩完还有 12 像素。
+   两栏的宽和 strip.ts 的 STRIP_LEFT、STRIP_RIGHT 是同一组数，减去两边各 6 的空。html 上的 strip 类由 game.ts 加。
+   docked 类只有桌面版贴在屏幕底边的窗口有：那个窗口没有边框，上沿画一条线，和后面的窗口分开。 */
+html.strip body {
+  overflow: hidden;
+}
+
+html.strip #app {
+  min-width: 0;
+  min-height: 0;
+}
+
+html.docked body::after {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--ink);
+  content: '';
+  pointer-events: none;
+}
+
+.strip-col {
+  position: absolute;
+  top: 6px;
+  height: calc((100vh - 12px) / var(--s));
+  box-sizing: border-box;
+  padding: 9px 14px 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  transform: scale(var(--s));
+}
+
+.strip-status {
+  left: 6px;
+  width: 250px;
+  transform-origin: 0 0;
+}
+
+.strip-panel {
+  right: 6px;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transform-origin: 100% 0;
+}
+
+.strip-money {
+  font: 24px/28px var(--pixel);
+}
+
+.strip-small {
+  font-size: 14.7px;
+  line-height: 1.35;
+}
+
+.strip-when {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.strip-pair {
+  display: flex;
+  gap: 14px;
+}
+
+.strip-districts {
+  margin-top: 4px;
+}
+
+.strip-district {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.strip-district.on span:first-child {
+  font-weight: 700;
+}
+
+.strip-district .stars-art {
+  height: 16px;
+  width: 80px;
+}
+
+.strip-goal {
+  margin-top: 4px;
+  font-size: 14.7px;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.strip-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 13px;
+  white-space: nowrap;
+}
+
+.strip-bar .word {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.strip-bar .strip-action {
+  margin-left: auto;
+}
+
+.strip-action {
+  padding: 1px 8px;
+  font-size: 14.7px;
+}
+
+.strip-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.strip-body > div {
+  width: 100%;
+}
+
+.strip-title {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+
+/* 小结的名称后面跟着时段，英文两样都长，时段不加粗才排得进一行 */
+.strip-title.strip-pair {
+  gap: 10px;
+}
+
+.strip-title.strip-pair span + span {
+  font-weight: 400;
+}
+
+.strip-title .link {
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.strip-buy .card-block {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.strip-buy .card-block-title {
+  display: none;
+}
+
+.strip-buy .card-buy {
+  padding: 0;
+}
+
+.strip-buy .card-buy-reason {
+  font-size: 14.7px;
+  line-height: 1.25;
+}
+
+.strip-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+
+.strip-figures > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* 名称长时名称折行，数不折 */
+.strip-figures b {
+  flex: none;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+.strip-live + .strip-live {
+  margin-top: 4px;
+}
+
+.strip-live.far > div:first-child {
+  font-weight: 700;
+}
+
+.strip-live-counts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1em;
+}
+
+.strip-live-counts span {
+  white-space: nowrap;
+}
+
+.strip-reward {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 10px 5px;
+  color: var(--ink);
+  font-size: 14.7px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.strip-reward b {
+  position: relative;
+  margin-right: 10px;
+}
+
+.strip-reward:disabled {
+  cursor: default;
+}
+
+html.strip .bc {
+  padding-bottom: 14px;
+}

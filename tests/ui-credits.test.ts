@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { CREDIT_DESKTOP_RUNTIME, CREDIT_FONTS, CREDIT_LIBRARIES, cellLines, creditLibraries, inlineParts, parseDocument, replaceFirstParagraph } from '../src/ui/credits.ts';
 import type { DocBlock } from '../src/ui/credits.ts';
 import { FONT_SOURCES_TEXT, THIRD_PARTY_TEXT } from '../src/ui/credits-text.ts';
@@ -27,6 +27,8 @@ const NOTICES_PATH = join(ROOT, 'licenses', 'third-party_zh.md');
 const SOURCES_PATH = join(ROOT, 'public', 'fonts', 'SOURCES_zh.md');
 const notices = readFileSync(NOTICES_PATH, 'utf8');
 const sources = readFileSync(SOURCES_PATH, 'utf8');
+const noticesEn = readFileSync(join(ROOT, 'licenses', 'third-party.md'), 'utf8');
+const sourcesEn = readFileSync(join(ROOT, 'public', 'fonts', 'SOURCES.md'), 'utf8');
 
 /** 去掉注释，只看代码。 */
 function codeOf(text: string): string {
@@ -72,6 +74,23 @@ describe('字体和程序库的清单与随游戏附带的说明一致', () => {
     CREDIT_FONTS.forEach((font, i) => expect(fonts?.rows[i]?.[1], font.name).toContain(font.name));
   });
 
+  it('英文版的两份说明和清单同样一致：游戏页面的包、来源表和字体表', () => {
+    const [packages, fonts] = tablesOf(noticesEn);
+    expect(packages?.header).toEqual(['Package', 'Version', 'License', 'Copyright', 'In the build output']);
+    const shipped = (packages?.rows ?? []).filter((row) => row[4] === 'game page');
+    expect(shipped.map((row) => ({ name: row[0], license: row[2] }))).toEqual(CREDIT_LIBRARIES.map((entry) => ({ ...entry })));
+    const origins = tablesOf(sourcesEn)[1];
+    expect(origins?.header[0]).toBe('Font');
+    expect(origins?.rows).toHaveLength(4);
+    expect(fonts?.rows).toHaveLength(4);
+    CREDIT_FONTS.forEach((font, i) => {
+      expect(origins?.rows[i]?.[0], font.name).toContain(font.name);
+      expect(fonts?.rows[i]?.[1], font.name).toContain(font.name);
+      expect(sourcesEn).toContain(font.license);
+      expect(noticesEn).toContain(font.license);
+    });
+  });
+
   it('清单里的名称没有重复，也没有中文：中文都在词表里', () => {
     for (const list of [CREDIT_FONTS, CREDIT_LIBRARIES, creditLibraries(true)]) {
       expect(new Set(list.map((entry) => entry.name)).size).toBe(list.length);
@@ -81,18 +100,22 @@ describe('字体和程序库的清单与随游戏附带的说明一致', () => {
 });
 
 describe('打进游戏的许可全文就是这两份文件', () => {
-  it('第三方许可说明和字体来源说明：?raw 引入的字符串和文件内容完全一样', () => {
+  it('第三方许可说明和字体来源说明：?raw 引入的字符串和文件内容完全一样，中文界面用中文版', () => {
     expect(THIRD_PARTY_TEXT).toBe(notices);
     expect(FONT_SOURCES_TEXT).toBe(sources);
     expect(THIRD_PARTY_TEXT.length).toBeGreaterThan(20_000);
     expect(FONT_SOURCES_TEXT.length).toBeGreaterThan(2_000);
   });
 
-  it('credits-text.ts 只做这两个 ?raw 引入，路径指向 licenses/ 和 public/fonts/', () => {
+  it('credits-text.ts 只做中英文各两份的 ?raw 引入，另外只取界面语言，路径指向 licenses/ 和 public/fonts/', () => {
     const text = codeOf(read('credits-text.ts'));
     expect(text).toContain("from '../../licenses/third-party_zh.md?raw'");
     expect(text).toContain("from '../../public/fonts/SOURCES_zh.md?raw'");
-    expect([...text.matchAll(/^import /gm)]).toHaveLength(2);
+    expect(text).toContain("from '../../licenses/third-party.md?raw'");
+    expect(text).toContain("from '../../public/fonts/SOURCES.md?raw'");
+    expect([...text.matchAll(/^import .*\?raw';$/gm)]).toHaveLength(4);
+    expect([...text.matchAll(/^import /gm)]).toHaveLength(5);
+    expect(text).toContain("from '../content/language.ts'");
   });
 
   it('网页和桌面版都带着这些说明：vite 的公共目录里有字体来源说明，第三方许可说明在 licenses/ 下', () => {
@@ -178,18 +201,20 @@ describe('许可全文拆成块', () => {
   });
 
   it('第三方许可说明：每个许可证原文都完整进了代码块，和文件里围栏之间的文字一样', () => {
-    const blocks = parseDocument(notices);
-    const code = blocks.filter((block) => block.kind === 'code').map((block) => (block.kind === 'code' ? block.text : ''));
-    const raw = [...notices.matchAll(/^```[^\n]*\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '');
-    expect(raw).toHaveLength(14);
-    expect(code).toEqual(raw);
-    for (const text of ['Permission is hereby granted, free of charge', 'Redistribution and use in source and binary forms', 'ISC License']) {
-      expect(code.some((block) => block.includes(text)), text).toBe(true);
+    for (const file of [notices, noticesEn]) {
+      const blocks = parseDocument(file);
+      const code = blocks.filter((block) => block.kind === 'code').map((block) => (block.kind === 'code' ? block.text : ''));
+      const raw = [...file.matchAll(/^```[^\n]*\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '');
+      expect(raw).toHaveLength(14);
+      expect(code).toEqual(raw);
+      for (const text of ['Permission is hereby granted, free of charge', 'Redistribution and use in source and binary forms', 'ISC License']) {
+        expect(code.some((block) => block.includes(text)), text).toBe(true);
+      }
     }
   });
 
   it('两份说明排出来之后，没有留下 Markdown 的记号和 HTML：围栏、表格分隔行、语言切换行', () => {
-    for (const text of [notices, sources]) {
+    for (const text of [notices, sources, noticesEn, sourcesEn]) {
       const blocks = parseDocument(text);
       expect(blocks.length).toBeGreaterThan(10);
       for (const block of blocks) {
@@ -202,10 +227,13 @@ describe('许可全文拆成块', () => {
     }
     expect(parseDocument(notices)[0]).toEqual({ kind: 'heading', level: 1, text: '第三方许可说明' });
     expect(parseDocument(sources)[0]).toEqual({ kind: 'heading', level: 1, text: '字体来源和许可' });
+    expect(parseDocument(noticesEn)[0]).toEqual({ kind: 'heading', level: 1, text: 'Third-party notices' });
+    expect(parseDocument(noticesEn)[1]?.kind).toBe('paragraph');
+    expect(parseDocument(sourcesEn)[0]).toEqual({ kind: 'heading', level: 1, text: 'Font sources and licenses' });
   });
 
   it('表格：每一行的格数和表头一样，才能按「列名 内容」排成小条', () => {
-    for (const text of [notices, sources]) {
+    for (const text of [notices, sources, noticesEn, sourcesEn]) {
       for (const table of tablesOf(text)) {
         expect(table.rows.length).toBeGreaterThan(0);
         for (const row of table.rows) expect(row).toHaveLength(table.header.length);

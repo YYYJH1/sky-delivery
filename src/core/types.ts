@@ -729,8 +729,8 @@ export interface ForecastState {
 /**
  * 购买后写效果的改装，各自对应一个指标：
  * gate 起降口升级：这座站的起降排队秒数（PeakStationRow.gateWait）；
- * doubleBox、tripleBox 货箱：全场每趟单数，即这一场已送达的订单数（onTime 加 late 减 lateOpen）除以各站 sorties 的合计，合计为 0 时没有这项数据。
- * 一趟从接第一单算起，到回站或在回站路上改接下一趟为止，所以返程接单接下的趟也算一趟；
+ * doubleBox、tripleBox 货箱：全场平均每趟带几单，送过这一场订单的趟按订单归组来数（trips.ts 的 ordersPerTrip），没有送达过时没有这项数据。
+ * 一趟从接第一单算起，到送完手上的订单为止，所以返程接单接下的趟也算一趟；
  * nearest 就近降落：全场回站飞行占机队时间的百分数（PeakRecord.fleetBack），只算送完单回站的飞行，不含去店铺取餐的飞行。
  * flightSpeed 机型提速：已送达订单的平均在途秒数。handling 快速交接：每单作业秒数，不含等待出餐。
  * 就近降落的开关、买无人机、加停机位和建站不记。
@@ -954,6 +954,20 @@ export interface DailyReward {
   lent: number;
 }
 
+// ---- 经营模式：开局前几天 ----
+// 原城新开的经营档才有 campaign.earlyDays（见 campaign/early-days.ts）。没有这一项就按原来的规则走，旧存档、别的城市、调度挑战和沙盒都没有。
+
+export interface EarlyDays {
+  /** 现在是第几个游戏日，从 0 数起。 */
+  day: number;
+  /** 这一天老街到了几张随机订单，自然来的加补的，不含开局的五张固定订单。 */
+  orders: number;
+  /** 这一天老街随机订单的下限，0 表示不补单。 */
+  floor: number;
+  /** 开始计数时这一天应当完成下限的几成。第一天取开局订单都有结果那一刻的值，之后各天是 0。 */
+  from: number;
+}
+
 export interface CampaignState {
   /** 只在原城大学城开通后记到首次完整晚高峰。旧档不推测开通时间。 */
   campusOpenedAt?: number;
@@ -997,6 +1011,8 @@ export interface CampaignState {
   districtActivityLog?: DistrictActivityRecord[];
   /** 日结二选一。没有这一项就是没有开通这项内容。 */
   dailyReward?: DailyReward;
+  /** 开局前几天的来单计数和下限。没有这一项就不按开局前几天的规则走。 */
+  earlyDays?: EarlyDays;
   /**
    * 成就：每项目标第一次达成的日子和至今最好的一次。只在原城的经营档里有，第一场高峰小结生成时才出现，
    * 没有这一项就是成就还是空的（旧档读进来时就是这样）。只记录，不进状态哈希，不影响任何决定。

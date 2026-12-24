@@ -9,7 +9,7 @@ import { CONTENT_VERSION as tableVersionConst } from '../src/content/version.ts'
 
 // 旧存档样本是在内容版本 3 时写的。现在的内容版本可能更高，按数字比较，不按字面量类型
 const tableVersion: number = tableVersionConst;
-import { BUSINESS_V1, DAY_STEPS, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, advance, applyCommand, createBusinessRng, createFleetEquipment, createState, dayOf, fleetBatteryCapacity, fleetCruiseSpeed, hashState, isUnlocked, officePreparationUntilDay, orderById, settleAway, step } from '../src/core/index.ts';
+import { BUSINESS_V1, DAY_STEPS, FLEET_UPGRADES_V1, GROUP_MEAL_LINE, advance, applyCommand, createBusinessRng, createFleetEquipment, createState, dayOf, fleetBatteryCapacity, fleetCruiseSpeed, hashState, isUnlocked, officePreparationUntilDay, orderById, ordersPerTrip, settleAway, step } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import {
   CONTENT_VERSION,
@@ -1115,7 +1115,7 @@ describe('旧格式的存档（版本 3）', () => {
     expect(parseSave(textOf(state)).ok).toBe(true);
   });
 
-  it('迁移之后买的改装：购买前的数值取最近一场小结记录。旧记录里没有各站的行和机队时间构成，所以是 null，只记下那一场是午高峰还是晚高峰，三次日结之后跟踪删掉，没有写过一行', () => {
+  it('迁移之后买的改装：起降口购买前的数值取最近一场小结记录，旧记录里没有各站的行，所以是 null。货箱的数从那一场的订单里数。没有副本，过了五次日结跟踪删掉，没有写过一行', () => {
     const result = parseSave(v3Text());
     if (!result.ok) throw new Error('version 3 save should load');
     const state = result.state;
@@ -1124,13 +1124,15 @@ describe('旧格式的存档（版本 3）', () => {
     campaign.money = 10_000;
     must(state, { type: 'buyDoubleBox' });
     must(state, { type: 'upgradeGate', station: 0 });
+    const perTrip = ordersPerTrip(state, last.day, last.peak);
+    expect(perTrip).toBeGreaterThanOrEqual(1);
     expect(campaign.effectWatches).toEqual([
-      { kind: 'doubleBox', step: V3.step, station: null, level: null, peak: last.peak, beforeDay: last.day, before: null, left: FORECAST_V1.effectDays, twins: [] },
+      { kind: 'doubleBox', step: V3.step, station: null, level: null, peak: last.peak, beforeDay: last.day, before: perTrip, left: FORECAST_V1.effectDays, twins: [] },
       { kind: 'gate', step: V3.step, station: 0, level: 2, peak: last.peak, beforeDay: last.day, before: null, left: FORECAST_V1.effectDays, twins: [] },
     ]);
-    advance(state, FORECAST_V1.effectDays * DAY_STEPS);
+    advance(state, (FORECAST_V1.effectDays + 2) * DAY_STEPS);
     expect(campaign.effectWatches).toEqual([]);
-    expect(campaign.days.slice(V3.days).map((d) => d.effects)).toEqual([[], [], []]);
+    expect(campaign.days.slice(V3.days).map((d) => d.effects)).toEqual([[], [], [], [], []]);
     expect(parseSave(textOf(state)).ok).toBe(true);
   });
 

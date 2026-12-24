@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { GOALS_V1 } from '../src/content/goals_v1.ts';
 import { STARS_V1 } from '../src/content/stars_v1.ts';
 import { DAY_STEPS, advance } from '../src/core/index.ts';
-import type { DayDistrictRecord, DayRecord, ExtraSentence, MainSentence, PeakBaseline, PeakFleet, PeakRecord, PeakStanding, Standing } from '../src/core/index.ts';
+import type { DayDistrictRecord, DayRecord, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakStanding, Standing } from '../src/core/index.ts';
 import { compareBlock, compareThreshold, dayEndTicket, dayLines, extraSentence, fleetBlock, gainTotalLine, latestDayEnd, latestSummary, mainSentence, recordNote, summaryTicket, tenCells } from '../src/ui/tickets.ts';
 import { campaignOf, campaignState, runningState } from './campaign-helpers.ts';
 
@@ -152,6 +152,22 @@ describe('高峰小结：各片区一行', () => {
     expect(summaryTicket(peak({ cleared: true }), 0, true).streak).toBeNull(); // 没有成绩时不写
     // 还没有达标过（现在的和最多的都是 0）：没有什么可写的
     expect(summaryTicket(peak({ cleared: false }), 0, true, standing(0, 0)).streak).toBeNull();
+  });
+
+  it('各片区都达标但有订单取消时，连续一行写明是取消让它重新计数，别的情形照旧', () => {
+    const standing = (now: number, best: number): PeakStanding => ({ onTime: { value: 1, best: null, broken: false }, gain: null, streak: { now, best } });
+    const districts = (met: readonly (boolean | null)[]): PeakDistrictRow[] => met.map((value) => ({ district: 0, n: 10, onTime: 9, pct: 90, delta: null, line: value === null ? null : 80, met: value }));
+    const streak = (patch: Partial<PeakRecord>, best = 5): string | null => summaryTicket(peak(patch), 0, true, standing(0, best)).streak;
+    const cancelled = '有订单取消，连续达标场数归零，此前最多 5 场';
+    expect(streak({ cleared: false, cancelled: 2, districts: districts([true, true]) })).toBe(cancelled);
+    expect(streak({ cleared: false, cancelled: 1, districts: districts([true, null]) })).toBe(cancelled);
+    // 有片区没达标：照旧写连续的场数
+    expect(streak({ cleared: false, cancelled: 2, districts: districts([true, false]) })).toBe('连续全部达标 0 场，最多 5 场');
+    // 全部达标又没有取消是达标场，照旧
+    expect(summaryTicket(peak({ cleared: true, cancelled: 0, districts: districts([true]) }), 0, true, standing(3, 5)).streak).toBe('连续全部达标 3 场，最多 5 场');
+    // 还没有达标过的场次：没有可写的
+    expect(streak({ cleared: false, cancelled: 2, districts: districts([true]) }, 0)).toBeNull();
+    expect(streak({ cleared: null, cancelled: 2, districts: districts([null]) })).toBeNull();
   });
 
   it('十格的条：每满 10% 一格实心', () => {
@@ -582,6 +598,15 @@ describe('日结：各行', () => {
     expect(view.metrics).toEqual([]);
   });
 
+  it('昨天没送完的单今天才完成：完成数可以比今日订单多，后面写明含昨日几单', () => {
+    // 今日订单 52，完成 55，还剩 2：昨天留下 5 单
+    const rows = dayEndTicket(day({ ordered: 52, resolved: 55, pending: 2 }), 1).rows;
+    expect(rows[1]).toMatchObject({ label: '今日完成', value: '55', note: '含昨日 5 单' });
+    expect(rows.filter((r) => r.note !== undefined)).toHaveLength(1);
+    // 昨天没有剩下的，不写
+    expect(dayEndTicket(day(), 0).rows[1]!.note).toBeUndefined();
+  });
+
   it('准时送达、超时送达、退单三项相加等于今天完成的', () => {
     const rows = dayEndTicket(day(), 0).rows;
     const value = (label: string): number => Number(rows.find((r) => r.label === label)!.value);
@@ -677,8 +702,8 @@ describe('日结：大学城解锁前的写字楼区四星进度', () => {
 
 describe('日结：各片区的一行', () => {
   it('升星：升几星，明天订单多两成半', () => {
-    expect(dayLines(dayLine({ kind: 'starUp', fromStar: 1, star: 2 }))).toEqual(['老街升至二星，明日订单量增加 25%。']);
-    expect(dayLines(dayLine({ district: 1, kind: 'starUp', fromStar: 3, star: 4 }))).toEqual(['写字楼区升至四星，明日订单量增加 25%。']);
+    expect(dayLines(dayLine({ kind: 'starUp', fromStar: 1, star: 2 }))).toEqual(['老街升至二星，日均订单量约增加 25%。']);
+    expect(dayLines(dayLine({ district: 1, kind: 'starUp', fromStar: 3, star: 4 }))).toEqual(['写字楼区升至四星，日均订单量约增加 25%。']);
   });
 
   it('升星带新店：每家一行，位置是片区加方位，店名取自词表', () => {
@@ -693,7 +718,7 @@ describe('日结：各片区的一行', () => {
         ],
       }),
     );
-    expect(lines).toEqual(['老街升至三星，明日订单量增加 25%。', '老街北边新店「吴叔排骨面」明日开业。', '老街中间新店「拐角酸辣粉」明日开业。']);
+    expect(lines).toEqual(['老街升至三星，日均订单量约增加 25%。', '老街北边新店「吴叔排骨面」明日开业。', '老街中间新店「拐角酸辣粉」明日开业。']);
     expect(dayLines(dayLine({ district: 2, kind: 'starUp', fromStar: 1, star: 2, newShops: [{ shop: 20, direction: 'east' }] }))[1]).toBe('大学城东边新店「大学路烧烤」明日开业。');
   });
 
@@ -721,7 +746,7 @@ describe('日结：各片区的一行', () => {
   });
 
   it('掉星：掉到几星，明天订单少两成', () => {
-    expect(dayLines(dayLine({ kind: 'starDown', fromStar: 3, star: 2 }))).toEqual(['老街降至二星，明日订单量减少 20%。']);
+    expect(dayLines(dayLine({ kind: 'starDown', fromStar: 3, star: 2 }))).toEqual(['老街降至二星，日均订单量约减少 20%。']);
   });
 
   it('每个开通的片区一行，按片区编号；升星的片区后面跟着新店', () => {
@@ -734,7 +759,7 @@ describe('日结：各片区的一行', () => {
       }),
       0,
     );
-    expect(view.lines).toEqual(['老街升至三星，明日订单量增加 25%。', '老街西边新店「林姐锅贴」明日开业。', '写字楼区保持二星。']);
+    expect(view.lines).toEqual(['老街升至三星，日均订单量约增加 25%。', '老街西边新店「林姐锅贴」明日开业。', '写字楼区保持二星。']);
   });
 
   it('所有写法的整句里没有没填的参数', () => {

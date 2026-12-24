@@ -200,6 +200,7 @@ export interface NotesV1 {
   notNearestShare: number; // 附加句：不是离店最近的站配送的订单不少于这个百分数
   districtLowGap: number; // 附加句：某个片区的准时率比全城低这么多个百分点以上
   gateBusyPct: number; // 便签「起降口忙不过来」：某座站至少有 1 架无人机排队（等待起飞或等待降落）的时间大于这一场的这个百分数。单位是百分点。
+  gateBusyShare: number; // 便签「起降口忙不过来」：这一场小结上起降排队占订单时间的百分数（整数）不小于这个数
   redOrderSeconds: number; // 便签：还没送到的订单下单超过这么多秒，画面上出现红色
   middleRadius: number; // 新店位置：离片区中心不超过半边长的这个比例时写「中间」
 }
@@ -218,4 +219,22 @@ export interface GoalsV1 {
   minLiveOrders: number; // 高峰进行中，一个片区已完成的订单不少于这个数，才会因为离目标线最远而突出
   lowLoadWaitSeconds: number; // 小结对照里，两种策略下订单平均等飞机的时间都低于这么多秒，算订单不多于运力
   compareUnclearK: number; // 小结对照里，准时单数的差不为 0，并且绝对值小于 ⌈这个数 × √这一场的来单数⌉ 时，照写差几单，句末加「差别不明显」。取自多套订单序列的模拟。
+}
+
+/** 原城新开经营档前几天的规则用到的数。规则在核心里（campaign/early-days.ts）。 */
+export interface EarlyDaysV1 {
+  startBays: number; // 开局站点的停机位数。无人机架数仍取价格表里的开局架数
+  tagsAtMoney: number; // 自动派单开始以后资金达到这个数就开放价签，不等小结。0 表示不看资金，只看下一项
+  tagsAfterPeaks: number; // 最晚第几场高峰小结之后开放价签，不看余额。0 表示不按小结开放，仍按解锁条件
+  checkSteps: number; // 每隔多少步核对一次来单进度，一次最多补一单
+  floors: EarlyDayFloorV1[]; // 下标是游戏日。超出这张表的日子不补单
+  officeOpening: number[]; // 写字楼区开业期每一天的来单倍数，代替片区表里的那一组。第一项是开通当天，用完之后是 1
+}
+
+/** 一个游戏日里老街随机订单的下限，和这一天各时刻应当完成下限的几成。 */
+export interface EarlyDayFloorV1 {
+  base: number; // 大于 0 时就是这一天的下限
+  growth: number; // base 为 0 时用：前一天日结里老街升了星，下限取前一天来单数的这个倍数（向上取整），没升星不补单
+  cap: number; // 按倍数算出的下限不超过这个数，但不低于前一天来单数加一
+  pace: [number, number][]; // 控制点：天内的秒数和这时应当完成下限的几成，秒数递增，两点之间线性插值
 }

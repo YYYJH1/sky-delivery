@@ -1,7 +1,7 @@
 // 效果记录：购买改装之后的几次日结里（内容表 FORECAST_V1.effectDays，值为 3），写出这项改装直接对应的指标，现在的数和不购买时的数。
-// 每项改装各有一个指标，都取自高峰小结的记录，不另行模拟，也不影响派单和任何决定：
+// 每项改装各有一个指标，取自高峰小结的记录或者这一场的订单，不另行模拟，也不影响派单和任何决定：
 // - 起降口升级：这座站的起降排队秒数，取小结记录里这座站的一行（PeakStationRow.gateWait）
-// - 双层货箱：全场每趟单数，已送达的订单数除以各站派出的趟数合计（放行起飞的架次，加上返程接单在回站路上接下的趟）
+// - 双层货箱、三层货箱：全场平均每趟带几单，按订单归组来数趟（trips.ts）
 // - 就近降落：全场回站飞行占机队时间的百分数（PeakRecord.fleetBack）。只算送完单飞回站的这一段，不含去店铺取餐的飞行。
 //   就近降落缩短的是回站这一段，空载飞行里去取餐的一段受订单分布影响，把它算进来，对照的方向不稳
 // - 机型提速：已送达订单的平均在途秒数。快速交接：每单作业秒数，不含等待出餐。
@@ -16,23 +16,21 @@ import { FORECAST_V1 } from '../../content/forecast_v1.ts';
 import { STEPS_PER_SECOND } from '../constants.ts';
 import { dayOf } from '../systems/schedule.ts';
 import type { EffectKind, EffectLine, EffectWatch, PeakRecord, SimState } from '../types.ts';
+import { ordersPerTrip } from './trips.ts';
 
 /**
- * 一场小结记录里一项改装对应的指标，记录里没有这项数据时为 null。
+ * 一场高峰里一项改装对应的指标，没有这项数据时为 null。record 是 state 里这一场的小结记录，货箱的数从 state 的订单里数。
  * 存档格式 3 以前的记录没有各站的一行、机队时间构成和回站飞行占比，所以三种指标都为 null。
  * 返回的是原始的数，不取整：起降排队是秒，每趟单数是小数，回站飞行是下取整的百分数。
  */
-export function effectValue(kind: EffectKind, station: number | null, record: PeakRecord, merchantIds: readonly number[] = []): number | null {
+export function effectValue(state: SimState, kind: EffectKind, station: number | null, record: PeakRecord, merchantIds: readonly number[] = []): number | null {
   switch (kind) {
     case 'gate':
       // 这座站在这一场里没有已送达的订单，或者这一场还没有这座站（后来才建的），都没有数
       return record.stations.find((row) => row.station === station)?.gateWait ?? null;
     case 'doubleBox':
-    case 'tripleBox': {
-      let sorties = 0;
-      for (const row of record.stations) sorties += row.sorties;
-      return sorties === 0 ? null : (record.onTime + record.late - record.lateOpen) / sorties;
-    }
+    case 'tripleBox':
+      return ordersPerTrip(state, record.day, record.peak);
     case 'nearest':
       // 没有无人机时为 null，与机队时间构成同时为 null
       return record.fleetBack;
@@ -70,7 +68,7 @@ export function watchPurchase(state: SimState, kind: EffectKind, station: number
     level,
     peak: last === undefined ? null : last.peak,
     beforeDay: last === undefined ? null : last.day,
-    before: last === undefined ? null : effectValue(kind, station, last, merchantIds),
+    before: last === undefined ? null : effectValue(state, kind, station, last, merchantIds),
     left: FORECAST_V1.effectDays,
     twins: [],
   });
@@ -84,15 +82,15 @@ export function canTrackEffect(watch: EffectWatch): boolean {
 }
 
 /**
- * 会话层调用：副本在某一场高峰里生成了小结记录 record，把这项改装在副本里的指标记进跟踪（watch.twins）。
+ * 会话层调用：副本 twin 在某一场高峰里生成了小结记录 record，把这项改装在副本里的指标记进跟踪（watch.twins）。
  * 只记与跟踪同类（午高峰或晚高峰）、并且晚于购买前那一场的高峰，日结里用不到的别的场不记。
  * 副本这一场没有这项数据（指标为 null），或者这一场已经记过，也不记。返回有没有记下。
- * 只写这一条跟踪的 twins，不读也不改状态里别的东西，不影响任何决定。
+ * 只写这一条跟踪的 twins，副本只读，不影响任何决定。
  */
-export function recordTwin(watch: EffectWatch, record: PeakRecord): boolean {
+export function recordTwin(watch: EffectWatch, twin: SimState, record: PeakRecord): boolean {
   if (watch.peak === null || watch.beforeDay === null || record.peak !== watch.peak || record.day <= watch.beforeDay) return false;
   if (watch.twins.some((t) => t.day === record.day && t.peak === record.peak)) return false;
-  const value = effectValue(watch.kind, watch.station, record, watch.merchantIds);
+  const value = effectValue(twin, watch.kind, watch.station, record, watch.merchantIds);
   if (value === null) return false;
   watch.twins.push({ day: record.day, peak: record.peak, value });
   return true;
@@ -105,7 +103,7 @@ export function recordTwin(watch: EffectWatch, record: PeakRecord): boolean {
  * 晚于它的同类记录至少隔了一场另一类的高峰，下单时段在购买之后才开始，所以数里没有购买之前的部分。
  * 不购买时的数取副本在同一场的数。副本作废、被挤掉，或者这一场副本没有这项数据，这一场没有副本的数，不写，也不占行数。
  */
-function lineOf(peaks: readonly PeakRecord[], watch: EffectWatch): EffectLine | null {
+function lineOf(state: SimState, peaks: readonly PeakRecord[], watch: EffectWatch): EffectLine | null {
   if (watch.peak === null || watch.beforeDay === null || !canTrackEffect(watch)) return null;
   let latest: PeakRecord | undefined;
   for (let i = peaks.length - 1; i >= 0; i--) {
@@ -116,7 +114,7 @@ function lineOf(peaks: readonly PeakRecord[], watch: EffectWatch): EffectLine | 
     }
   }
   if (latest === undefined || latest.day <= watch.beforeDay) return null;
-  const after = effectValue(watch.kind, watch.station, latest, watch.merchantIds);
+  const after = effectValue(state, watch.kind, watch.station, latest, watch.merchantIds);
   if (after === null) return null;
   const afterDay = latest.day;
   const twin = watch.twins.find((t) => t.day === afterDay && t.peak === watch.peak);
@@ -150,7 +148,7 @@ export function settleEffects(state: SimState): EffectLine[] {
   if (campaign === null) return [];
   const lines: EffectLine[] = [];
   for (const watch of campaign.effectWatches) {
-    const line = lineOf(campaign.peaks, watch);
+    const line = lineOf(state, campaign.peaks, watch);
     if (line !== null) {
       lines.push(line);
       watch.left -= 1;

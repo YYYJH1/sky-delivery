@@ -11,6 +11,7 @@ export const NOTES_V1: NotesV1 = {
   notNearestShare: 30,
   districtLowGap: 20,
   gateBusyPct: 10, // 便签：某座站至少有 1 架无人机排队（等待起飞或等待降落）的时间占这一场的比例大于 10%。单位是百分点。
+  gateBusyShare: 8, // 便签的另一个条件：这一场小结上起降排队占订单时间的百分数（整数）不小于这个数
   redOrderSeconds: 22,
   middleRadius: 0.4,
 };

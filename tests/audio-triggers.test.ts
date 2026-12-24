@@ -1,5 +1,6 @@
 // 声音的触发：从游戏状态抄快照，比较上一次和这一次得出要播的声音，只读状态。
 // 先用手工造的快照检查各种情形，再用真实的核心推进一段游戏，检查触发的条件和频率。
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SOUND_IDS } from '../src/audio/catalog.ts';
 import type { SoundId } from '../src/audio/catalog.ts';
@@ -20,7 +21,7 @@ import {
   splitRuleSets,
   step,
 } from '../src/core/index.ts';
-import type { SimState } from '../src/core/index.ts';
+import type { Command, SimState } from '../src/core/index.ts';
 import { campaignOf, must, outcomeOrder, quietState, runningState, withMoney } from './campaign-helpers.ts';
 
 /** 手工造的快照，只写要变的项。 */
@@ -424,6 +425,66 @@ describe('用真实的核心检查触发', () => {
     const loaded = runningState(6);
     recordPeakSummary(loaded, 0, 'noon');
     expect(soundsBetween(before, takeSnapshot(loaded))).toEqual([]);
+  });
+});
+
+describe('买停机位、无人机、起降口升级和全局改装：落一张纸卡', () => {
+  it('手工造的快照：任何一项变多出一次，不变和变少没有，缺这几项的旧快照不比较，和建站、换卡同时发生只出一次', () => {
+    for (const key of ['bays', 'drones', 'gates', 'upgrades'] as const) {
+      expect(between({ [key]: 2 }, { [key]: 3 }, 0), key).toEqual(['rule']);
+      expect(between({ [key]: 2 }, { [key]: 2 }), key).toEqual([]);
+      expect(between({ [key]: 3 }, { [key]: 2 }), key).toEqual([]);
+      expect(between({}, { [key]: 3 }), key).toEqual([]);
+      expect(between({ [key]: 3 }, {}), key).toEqual([]);
+      expect(between({ [key]: 2 }, { [key]: 3 }, -1), key).toEqual([]);
+    }
+    expect(between({ stations: 1, bays: 0, drones: 2 }, { stations: 2, bays: 1, drones: 3, ruleChanges: 1 })).toEqual(['rule']);
+  });
+
+  /** 比较改动前后的快照，游戏没有往前走。 */
+  const heard = (state: SimState, change: () => void): SoundId[] => {
+    const before = takeSnapshot(state);
+    change();
+    return soundsBetween(before, takeSnapshot(state));
+  };
+  const run = (state: SimState, command: Command): SoundId[] => heard(state, () => { must(state, command); });
+
+  it('真实的状态：每买一样出一次，退回和开关不出', () => {
+    const state = withMoney(quietState());
+    for (const command of [
+      { type: 'buyBay', station: 0 }, { type: 'buyDrone', station: 0 }, { type: 'upgradeGate', station: 0 }, { type: 'buyDoubleBox' },
+      { type: 'upgradeFlightSpeed', level: 1 },
+    ] as const) expect(run(state, command), command.type).toEqual(['rule']);
+    must(state, { type: 'buildStation', roof: 1 });
+    // 雇机务员不是改装。长续航电池和快交接要先有机务员
+    expect(run(state, { type: 'hireMechanic' })).toEqual([]);
+    expect(run(state, { type: 'upgradeBattery' })).toEqual(['rule']);
+    expect(run(state, { type: 'upgradeHandling', level: 1 })).toEqual(['rule']);
+    expect(run(state, { type: 'buyNearestLanding' })).toEqual(['rule']);
+    expect(run(state, { type: 'setNearestLanding', on: false })).toEqual([]);
+    expect(run(state, { type: 'setNearestLanding', on: true })).toEqual([]);
+    must(state, { type: 'buyBay', station: 0 });
+    const drone = must(state, { type: 'buyDrone', station: 0 });
+    expect(run(state, { type: 'refundDrone', drone })).toEqual([]);
+    expect(run(state, { type: 'refundBay', station: 0 })).toEqual([]);
+    // 返程接单和三层货箱要结局之后才能买，这里直接改设备
+    expect(heard(state, () => { state.equipment.airPickup = true; })).toEqual(['rule']);
+    expect(heard(state, () => { state.equipment.airPickup = false; })).toEqual([]);
+    expect(heard(state, () => { state.capacity += 1; })).toEqual(['rule']);
+  });
+
+  it('没花钱添的不出声：奖励借来的无人机，挑战里借机临时占的停机位', () => {
+    const state = quietState();
+    expect(heard(state, () => {
+      state.drones.push({ ...state.drones[0]!, id: state.drones.length, loan: 'active' });
+      state.stations[0]!.bays += 1;
+    })).toEqual([]);
+  });
+
+  it('开班时关卡自己添的无人机和改装不出声：game.ts 在开班之后让声音重新记基线', () => {
+    const game = readFileSync(new URL('../src/ui/game.ts', import.meta.url), 'utf8');
+    const start = game.slice(game.indexOf('actions.startChallenge = '), game.indexOf('actions.planChallenge = '));
+    expect(start).toMatch(/challenge\.start\(\);[\s\S]*?audio\.reset\(\);/);
   });
 });
 

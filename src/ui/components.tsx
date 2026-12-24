@@ -1,15 +1,15 @@
 // 常驻界面的部件：小票（高峰进行中下面跟着各片区的结果）、日程纸条（时间轴下面有运力占用带）、速度纸条、价签、改装面板、站点小卡、系统提示、菜单。
-// 标题画面开着时只画标题画面和从它打开的面板（TitleLayer）。
+// 标题画面开着时只画标题画面和从它打开的面板（TitleLayer），试玩版的结束页同样只画它自己和从它打开的面板（DemoEndLayer）。
 // 片区纸条、便签、地图上的开通价签、结局在 note-panels.tsx，调度台在 board-panel.tsx，高峰小结和日结在 ticket-panels.tsx，
 // 数据员的「推演」按钮和推演单在 forecast-panel.tsx。
 // 部件只读 state.ts 里的界面数据和界面状态，点击交给 actions，不碰游戏状态。文字全部取自词表。
 // 物件是纸做的：小票是点阵字加锯齿的下沿，纸条是纸白底加蓝黑细边，价签切角打孔，都配一张代码画的背景图（Sheet）。
 import { Fragment } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { BASE_COLORS } from '../content/palette.ts';
 import { ROOF_ART } from '../content/roof-art.ts';
-import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.zh.ts';
+import { STR, fmt, peakName, reasonText, stationNumeral } from '../content/strings.ts';
 import { BoardPanel } from './board-panel.tsx';
 import { BusinessPanel } from './business-panel.tsx';
 import { ChallengePanel } from './challenge-panel.tsx';
@@ -20,22 +20,26 @@ import { twinFerriesTagStation, twinFerriesTags } from './challenge-twin-ferries
 import { challengeIds } from './challenge-mode.ts';
 import { CreditsPanel } from './credits-panel.tsx';
 import { airspaceLabel } from './daily-airspace.ts';
+import { DemoEndScreen } from './demo-end-screen.tsx';
 import { DistrictActivitiesPanel } from './district-activities-panel.tsx';
 import { DispatcherPanel } from './dispatcher-panel.tsx';
+import { clauses } from './card.ts';
 import type { BuyLine, StationRecent } from './card.ts';
 import { chargesText, upgradeForecast } from './forecast.ts';
 import type { ForecastInfo } from './forecast.ts';
 import { ForecastButton, ForecastSheet } from './forecast-panel.tsx';
 import { HandbookPanel } from './handbook-panel.tsx';
-import { CARD_BOTTOM_RESERVE, cardPlacement } from './map-layout.ts';
+import { TOAST_BOTTOM, cardPlacement, toastPlacement } from './map-layout.ts';
+import type { Rect, ToastPlace } from './map-layout.ts';
 import { MapPicker } from './map-picker.tsx';
-import { DistrictNote, EndingNote, OpenTags, TipNote } from './note-panels.tsx';
+import { DistrictNote, EndingNote, OpenTags, TipNote, useCardHold, useNoteBox } from './note-panels.tsx';
 import { OperatingWeekPanel } from './operating-week-panel.tsx';
 import { ProcurementPanel } from './procurement-panel.tsx';
 import { SavePanel } from './save-panel.tsx';
-import { PEAK_BANDS, TICK_MARKS, airspaceNamePlace, centeredNameSpan, clockText, dayFraction, lowerNameLefts } from './schedule.ts';
-import type { LowerName } from './schedule.ts';
+import { PEAK_BANDS, TICK_MARKS, airspaceNamePlace, centeredNameSpan, clockText, dayFraction, lowerNameLefts, peakClockRange } from './schedule.ts';
+import type { LowerName, PeakKey } from './schedule.ts';
 import { SettingsPanel } from './settings-panel.tsx';
+import { StripHud } from './strip-panel.tsx';
 import { shiftRecordRows } from './shift-records.ts';
 import { MarkUnderline, PanelClose, Sheet, TagText } from './sheets.tsx';
 import { TitleScreen } from './title-screen.tsx';
@@ -51,11 +55,13 @@ import {
   padBundle,
   padFleetSize,
   businessOpen,
-  cardHeight,
   challengePanel,
   challengeRecords,
   creditsOpen,
+  dayEndOpen,
+  demoEnd,
   dispatcherOpen,
+  dockAvailable,
   forecastOptionsVisible,
   forecastReviewAvailable,
   guideOpen,
@@ -107,11 +113,14 @@ export function Ticket({ d }: { d: UiData }) {
           </Fragment>
         ))}
       </Sheet>
-      {challenge ? null : <button class="service-button block paper" type="button" data-part="service-score" aria-expanded={serviceOpen.value} onClick={actions.clickService}>
-        <strong>{STR.service.page}</strong>
-        <small>{d.service.score}</small>
-        {d.service.pending > 0 ? <small>{fmt(STR.service.ready, { count: d.service.pending })}</small> : null}
-      </button>}
+      {challenge ? null : <div class="tl-line">
+        <button class="service-button block paper" type="button" data-part="service-score" aria-expanded={serviceOpen.value} onClick={actions.clickService}>
+          <strong>{STR.service.page}</strong>
+          <small>{d.service.score}</small>
+          {d.service.pending > 0 ? <small>{fmt(STR.service.ready, { count: d.service.pending })}</small> : null}
+        </button>
+        {!d.demoLastDay ? null : <Sheet kind="strip" seed={14} class="block paper demo-last-day" part="demo-last-day">{STR.demo.lastDay}</Sheet>}
+      </div>}
       {challenge ? null : serviceOpen.value ? <ServicePanel d={d} /> : <LivePanel d={d} />}
     </div>
   );
@@ -191,6 +200,7 @@ function ServicePanel({ d }: { d: UiData }) {
         </nav>
       )}
       <div class="service-scroll" data-part="service-scroll" ref={scroll}>
+        {view.nearest === null ? null : <p data-part="service-nearest">{view.nearest}</p>}
         <p>{view.next}</p>
         <ShiftComparison d={d} />
         {d.cityWeek && <section id="service-city-week" ref={week} tabIndex={-1} class="service-list" data-part="city-week">
@@ -212,9 +222,12 @@ function ServicePanel({ d }: { d: UiData }) {
               <div class="service-row" key={item.id} data-part={`milestone-${item.id}`}>
                 <div>{item.title} <small>{item.date}</small></div>
                 {item.reward === null ? item.options.map((option) => (
-                  <button key={option.label} type="button" class="business-action" data-part={`reward-${item.id}-${option.command.reward}`} onClick={() => actions.claimService(option.command)}>
-                    {option.label}
-                  </button>
+                  <div class="reward-choice" key={option.label}>
+                    <button type="button" class="business-action" data-part={`reward-${item.id}-${option.command.reward}`} onClick={() => actions.claimService(option.command)}>
+                      {option.label}
+                    </button>
+                    {option.note === null ? null : <small class="service-reward-note" data-part={`reward-note-${item.id}-${option.command.reward}`}>{option.note}</small>}
+                  </div>
                 )) : <span class="service-earned">{item.reward}</span>}
               </div>
             ))}
@@ -515,6 +528,29 @@ export function Schedule({ d, children }: { d: UiData; children?: ComponentChild
   );
 }
 
+/** 高峰开始的一行字在日程纸条下面摆多久，毫秒。 */
+const PEAK_START_MS = 4000;
+
+/** 高峰开始时在日程纸条下面写一行：哪一场，到几点。几秒后收起。读档或者换回画面时高峰已经在进行，不写。 */
+function PeakStart({ peak }: { peak: PeakKey | null }) {
+  const last = useRef(peak);
+  const [shown, setShown] = useState<PeakKey | null>(null);
+  useEffect(() => {
+    const started = last.current === null && peak !== null;
+    last.current = peak;
+    setShown(started ? peak : null);
+    if (!started) return undefined;
+    const timer = setTimeout(() => setShown(null), PEAK_START_MS);
+    return () => clearTimeout(timer);
+  }, [peak]);
+  if (shown === null) return null;
+  return (
+    <Sheet kind="strip" seed={18} class="block paper peak-start" part="peak-start">
+      {fmt(STR.hud.schedule.peakStart, { peak: peakName(shown), end: peakClockRange(shown).end })}
+    </Sheet>
+  );
+}
+
 // ---- 右上：速度纸条 ----
 export function SpeedStrip() {
   const { paused, speed } = run.value;
@@ -568,7 +604,7 @@ function targetCard(d: UiData): StationCard | undefined {
 }
 
 export function PriceTags({ d }: { d: UiData }) {
-  if (!d.tagsShown) return null; // 第一次日结之后余额达到内容表里的数才开放，之前整排价签都不出现
+  if (!d.tagsShown) return null; // 核心里价签还没开放，整排价签都不出现
   const challenge = challengePanel.value;
   if (challenge?.phase === 'complete' || challenge?.id === 'meal-rush' || challenge?.id === 'plaza-ground' || challenge?.id === 'valley-night') return null;
   const buying = challenge === null || challenge.phase === 'setup';
@@ -786,6 +822,10 @@ export function UpgradePanel({ d }: { d: UiData }) {
     <Sheet kind="strip" seed={15} class="block paper upgrades" part="upgrades">
       <div class="panel-heading upgrade-heading">
         <strong>{STR.hud.price.upgrades}</strong>
+        {/* 写在标题这一行里：用完半价以后它消失，面板不变矮，「关闭」和下面的按钮不挪位 */}
+        {d.service.discounts === 0 ? null : (
+          <span class="upgrade-discounts" data-part="upgrade-discounts">{fmt(STR.service.discounts, { count: d.service.discounts })}</span>
+        )}
         <PanelClose part="upgrades-close" onClose={actions.clickUpgrades} inline />
       </div>
       {d.forecast === null || !forecastOptionsVisible.value ? null : (
@@ -793,15 +833,12 @@ export function UpgradePanel({ d }: { d: UiData }) {
           {chargesText(d.forecast)}
         </div>
       )}
-      {d.service.discounts === 0 ? null : (
-        <div class="forecast-head" data-part="upgrade-discounts">{fmt(STR.service.discounts, { count: d.service.discounts })}</div>
-      )}
       <div class={challenge === null ? 'upgrade-list upgrade-columns' : 'upgrade-list'} data-part="upgrade-list">
         {challenge === null ? <section class="upgrade-section" aria-labelledby="upgrade-aircraft-title">
           <h2 class="upgrade-section-title" id="upgrade-aircraft-title" data-part="upgrade-aircraft">{line.aircraft}</h2>
           <div class="upgrade-specs" data-part="upgrade-specs">
-            <span>{fmt(line.cruise, { speed: Number(d.equipment.speed.toFixed(1)) })}</span>
-            <span>{fmt(line.battery, { range: d.equipment.range })}</span>
+            <span>{fmt(line.cruise, { pct: d.equipment.speedPct })}</span>
+            <span>{fmt(line.battery, { pct: d.equipment.rangePct })}</span>
             <span>{fmt(line.capacity, { count: d.equipment.capacity })}</span>
           </div>
           {starterSpeed === undefined ? null : <UpgradeRow item={starterSpeed} info={d.forecast} />}
@@ -839,7 +876,7 @@ export function UpgradePanel({ d }: { d: UiData }) {
 
 // ---- 站点小卡 ----
 // 上面是站号和停机位、无人机、起降口、等待起飞、等待降落几行，下面两块：最近一场高峰里这座站的一行（起降排队、等待降落、
-// 派出架次、机队时间构成），本站可购买的三项。小卡的高度每次不同，量出来之后放进 cardHeight，摆放时按它算。
+// 派出架次、机队时间构成），本站可购买的三项。小卡的高度每次不同，量出来之后放进 cardHeight，摆放按 useCardHold 记下的高度算。
 
 /** 最近一场高峰这一块：没有这座站的记录时只写一句话。机队时间构成不画红圈，红色只用在小结上。 */
 function CardRecent({ recent }: { recent: StationRecent }) {
@@ -868,16 +905,23 @@ function CardRecent({ recent }: { recent: StationRecent }) {
   );
 }
 
+/** 小卡「本站可购买」列哪几项。调度挑战里按关卡少列几项。 */
+function shownBuyLines(card: StationCard): readonly BuyLine[] {
+  const challenge = challengePanel.value;
+  return challenge?.id === 'east-trains' ? eastTrainsBuyLines(card.id, card.buy)
+    : card.buy.filter((line) => challenge?.id === 'water-market' || challenge?.id === 'first-shift' ? line.key !== 'gate'
+      : challenge?.id !== 'rain-shift' || line.key === 'gate');
+}
+
 /**
  * 本站可购买：名称加价格，钱不够时变淡，不是钱的原因不能买时下面写原因。点击与价签和改装单相同。
  * 数据员到岗之后，能买的项右边有「推演」按钮，不是钱的原因买不了的项没有。按钮在这一项的外面，点它不会同时买东西。
  */
 function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null }) {
-  const challenge = challengePanel.value;
-  const lines = challenge?.id === 'east-trains' ? eastTrainsBuyLines(card.id, card.buy)
-    : card.buy.filter((line) => challenge?.id === 'water-market' || challenge?.id === 'first-shift' ? line.key !== 'gate'
-      : challenge?.id !== 'rain-shift' || line.key === 'gate');
-  if (lines.length === 0) return null;
+  const lines = shownBuyLines(card);
+  // 加停机位和无人机一起买。调度挑战里不出现
+  const expansion = challengePanel.value === null ? card.fleetExpansion : undefined;
+  if (lines.length === 0 && expansion === undefined) return null;
   const click = (line: BuyLine): void => {
     if (line.key === 'bay') actions.clickAddBay();
     else if (line.key === 'drone') actions.clickAddDrone();
@@ -899,31 +943,48 @@ function CardBuy({ card, info }: { card: StationCard; info: ForecastInfo | null 
           <ForecastButton info={info} option={line.forecast} host="card" part={`forecast-card-${line.key}`} />
         </div>
       ))}
+      {expansion === undefined ? null : (
+        <div class="card-buy-row" data-part="card-fleet-expansion">
+          <button type="button" class={expansion.shortfall === 0 ? 'card-buy' : 'card-buy dim'} data-part="card-buy-expandFleet"
+            onClick={() => actions.clickExpandFleet(card.id)}>
+            <span class="card-buy-text" data-part="card-fleet-expansion-price">
+              <TagText text={fmt(STR.hud.card.expandFleet, { price: expansion.price })} />
+            </span>
+            {expansion.shortfall === 0 ? null : (
+              <span class="card-buy-reason" data-part="card-fleet-expansion-shortfall">
+                {fmt(STR.reasons.notEnoughMoney, { shortfall: expansion.shortfall })}
+              </span>
+            )}
+          </button>
+          <ForecastButton info={info} option={{ kind: 'expandFleet', station: card.id }} host="card" part="forecast-card-expandFleet" />
+        </div>
+      )}
     </div>
   );
-}
-
-/** 小卡量出了大小：把高度记下来，摆放和地图上躲开小卡的字都按它算。高度没变时什么也不做。 */
-function trackCardHeight(size: { readonly h: number }): void {
-  if (cardHeight.peek() !== size.h) cardHeight.value = size.h;
 }
 
 function CardView({ card, at, buyShown, info }: { card: StationCard; at: StationAnchor; buyShown: boolean; info: ForecastInfo | null }) {
   const challenge = challengePanel.value !== null;
   const view = windowView.value;
-  const place = cardPlacement(at, view.width, view.height, view.scale, cardHeight.value, upgradesOpen.value);
+  const hold = useCardHold(`station:${card.id}`, useNoteBox());
+  // 有几个空闲停机位只写一处：购买列表里有「购买无人机」就写在它下面，没有时写在停机位一行
+  const freeInList = buyShown && shownBuyLines(card).some((line) => line.key === 'drone');
+  const place = cardPlacement(at, view.width, view.height, view.scale, hold.height, upgradesOpen.value, hold.note);
   const style = {
-    left: `${place.left}px`, top: `${place.top}px`, maxHeight: `${(view.height - 16) / view.scale - CARD_BOTTOM_RESERVE}px`,
+    left: `${place.left}px`, top: `${place.top}px`, maxHeight: `${(place.floor - 16) / view.scale}px`,
     transform: `scale(${view.scale})${place.flip ? ' translateX(-100%)' : ''}`,
   };
   return (
-    <Sheet kind="strip" seed={16} class="block paper card" part="card" style={style} onSize={trackCardHeight}>
+    <Sheet key={card.id} kind="strip" seed={16} class="block paper card" part="card" style={style} onSize={hold.onSize}>
       <div class="panel-heading card-title">
         <span>{fmt(card.landingPad ? STR.hud.card.padTitle : STR.hud.card.title, { station: stationNumeral(card.number) })}</span>
         <PanelClose part="card-close" onClose={actions.closeStation} inline />
       </div>
       <div class="card-scroll" data-part="card-scroll" key={card.id}>
-        <div>{fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })}</div>
+        <div class="card-bays">
+          {clauses(card.freeBays === 0 || freeInList ? fmt(STR.hud.card.bays, { count: card.bays, limit: card.bayLimit })
+            : fmt(STR.hud.card.baysFree, { count: card.bays, free: card.freeBays, limit: card.bayLimit })).map((part) => <span key={part}>{part}</span>)}
+        </div>
         <div>{fmt(STR.hud.card.drones, { count: card.drones })}</div>
         {card.cargo > 0 ? <div data-part="card-cargo">{fmt(STR.hud.card.cargo, { count: card.cargo })}</div> : null}
         <div>{fmt(STR.hud.card.gate, { level: card.gateLevel })}</div>
@@ -967,26 +1028,15 @@ function CardView({ card, at, buyShown, info }: { card: StationCard; at: Station
             ))}
           </details>
         )}
+        <CardRecent recent={card.recent} />
+        {card.buySoon === null ? null : <div class="card-block" data-part="card-buy-soon">{card.buySoon}</div>}
+        {buyShown ? <CardBuy card={card} info={info} /> : null}
+        {/* 飞机飞出去就不能退，这一行时有时无。放在最下面，它出现和消失时上面的购买按钮不动 */}
         {challenge || card.refund === null ? null : (
           <div class="refund" data-part="refund" onClick={() => actions.clickRefund()}>
             {refundLine(card.refund)}
           </div>
         )}
-        <CardRecent recent={card.recent} />
-        {buyShown ? <CardBuy card={card} info={info} /> : null}
-        {buyShown && info !== null && card.fleetExpansion !== undefined ? (
-          <div class="card-block card-buy-row" data-part="card-fleet-expansion">
-            <div>
-              <div data-part="card-fleet-expansion-price">{fmt(STR.hud.card.expandFleet, { price: card.fleetExpansion.price })}</div>
-              {card.fleetExpansion.shortfall === 0 ? null : (
-                <div class="card-buy-reason" data-part="card-fleet-expansion-shortfall">
-                  {fmt(STR.reasons.notEnoughMoney, { shortfall: card.fleetExpansion.shortfall })}
-                </div>
-              )}
-            </div>
-            <ForecastButton info={info} option={{ kind: 'expandFleet', station: card.id }} host="card" part="forecast-card-expandFleet" />
-          </div>
-        ) : null}
       </div>
     </Sheet>
   );
@@ -1048,11 +1098,33 @@ export function OrderTooltip() {
 }
 
 // ---- 下方：系统提示 ----
+/** 一个元素在界面里的框，没有这个元素时为 null。页面滚动过时要减去 #hud 的原点，才和摆放用的坐标一致。 */
+function boxIn(hud: Element, el: Element | null): Rect | null {
+  const r = el?.getBoundingClientRect();
+  if (r === undefined || r.width <= 0) return null;
+  const origin = hud.getBoundingClientRect();
+  return { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height };
+}
+
 export function Toast() {
   const t = toast.value;
+  const view = windowView.value;
+  const corner = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<ToastPlace>({ bottom: TOAST_BOTTOM, dx: 0 });
+  // 提示和片区纸条、小卡常常同时变：开通片区时纸条多出几行，买了东西小卡变高。提示显示着的时候跟着界面数据重新量
+  if (t !== null) void uiData.value;
+  useLayoutEffect(() => {
+    const hud = corner.current?.closest('#hud') ?? null;
+    const size = hud === null || view.strip ? null : boxIn(hud, corner.current?.firstElementChild ?? null);
+    if (hud === null || size === null) return;
+    const note = boxIn(hud, hud.querySelector('[data-part="district-note"]'));
+    const card = boxIn(hud, hud.querySelector('[data-part="card"], [data-part="ground-card"], [data-part="transfer-card"]'));
+    const next = toastPlacement(size, note, card, view.width, view.height, view.scale);
+    setPlace((prev) => (prev.bottom === next.bottom && prev.dx === next.dx ? prev : next));
+  });
   if (t === null) return null;
   return (
-    <div class="corner bc">
+    <div class="corner bc" ref={corner} style={view.strip ? undefined : { left: `calc(50% + ${place.dx}px)`, paddingBottom: `${place.bottom}px` }}>
       <Sheet key={t.id} kind="strip" seed={17} class="block paper toast" part="toast">
         {t.text}
       </Sheet>
@@ -1113,12 +1185,14 @@ export function Menu({ d }: { d: UiData }) {
             <strong>{STR.hud.speed.menu}</strong>
             <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
           </div>
-          <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
-          <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-retry" onClick={actions.retryChallenge}>{STR.challenge.retry}</button>
-          <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-return" onClick={actions.returnFromChallenge}>{STR.challenge.return}</button>
-          <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
-            {STR.shell.menu.settings}
-          </button>
+          <div class="menu-list">
+            <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
+            <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-retry" onClick={actions.retryChallenge}>{STR.challenge.retry}</button>
+            <button type="button" class="menu-item city-menu-item" data-part="menu-challenge-return" onClick={actions.returnFromChallenge}>{STR.challenge.return}</button>
+            <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
+              {STR.shell.menu.settings}
+            </button>
+          </div>
         </Sheet>
       </div>
     );
@@ -1135,36 +1209,41 @@ export function Menu({ d }: { d: UiData }) {
           <strong>{STR.hud.speed.menu}</strong>
           <PanelClose part="menu-close" onClose={actions.closeMenu} inline />
         </div>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-title" onClick={actions.backToTitle}>{STR.shell.menu.backToTitle}</button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-new-game" ref={newGameButton} onClick={actions.openNewGame}>
-          {STR.savePanel.newGame.title}
-        </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-maps" ref={mapsButton} onClick={actions.openMapPicker}>
-          {STR.mapPicker.title}
-        </button>
-        {d.board === null ? null : <button type="button" class="menu-item city-menu-item" data-part="menu-dispatch-settings"
-          onClick={() => actions.openDispatchSettings('manual')}>{STR.hud.menu.dispatchSettings}</button>}
-        {!d.handbookShown ? null : (
-          <button type="button" class="menu-item city-menu-item" data-part="menu-handbook" ref={handbookButton} onClick={actions.openHandbook}>
-            {STR.handbook.title}
+        <div class="menu-list">
+          <button type="button" class="menu-item city-menu-item" data-part="menu-title" onClick={actions.backToTitle}>{STR.shell.menu.backToTitle}</button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-resume" onClick={actions.closeMenu}>{STR.hud.menu.resume}</button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-new-game" ref={newGameButton} onClick={actions.openNewGame}>
+            {STR.savePanel.newGame.title}
           </button>
-        )}
-        <button type="button" class="menu-item city-menu-item" data-part="menu-guide" ref={guideButton} onClick={actions.openGuide}>
-          {STR.hud.menu.guide}
-        </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-saves" ref={savesButton} onClick={actions.openSavePanel}>
-          {STR.savePanel.title}
-        </button>
-        <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
-          {STR.shell.menu.settings}
-        </button>
-        {!miniWindowAvailable.value ? null : (
-          <button type="button" class="menu-item city-menu-item" data-part="menu-mini-window" onClick={actions.openMiniWindow}>{STR.cityLife.miniWindow}</button>
-        )}
-        <button type="button" class="menu-item city-menu-item" data-part="menu-quit" onClick={actions.quit}>
-          {STR.hud.menu.quit}
-        </button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-maps" ref={mapsButton} onClick={actions.openMapPicker}>
+            {STR.mapPicker.title}
+          </button>
+          {d.board === null ? null : <button type="button" class="menu-item city-menu-item" data-part="menu-dispatch-settings"
+            onClick={() => actions.openDispatchSettings('manual')}>{STR.hud.menu.dispatchSettings}</button>}
+          {!d.handbookShown ? null : (
+            <button type="button" class="menu-item city-menu-item" data-part="menu-handbook" ref={handbookButton} onClick={actions.openHandbook}>
+              {STR.handbook.title}
+            </button>
+          )}
+          <button type="button" class="menu-item city-menu-item" data-part="menu-guide" ref={guideButton} onClick={actions.openGuide}>
+            {STR.hud.menu.guide}
+          </button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-saves" ref={savesButton} onClick={actions.openSavePanel}>
+            {STR.savePanel.title}
+          </button>
+          <button type="button" class="menu-item city-menu-item" data-part="menu-settings" ref={settingsButton} onClick={actions.openSettings}>
+            {STR.shell.menu.settings}
+          </button>
+          {!miniWindowAvailable.value ? null : (
+            <button type="button" class="menu-item city-menu-item" data-part="menu-mini-window" onClick={actions.openMiniWindow}>{STR.cityLife.miniWindow}</button>
+          )}
+          {!dockAvailable.value ? null : (
+            <button type="button" class="menu-item city-menu-item" data-part="menu-dock" onClick={() => actions.setDocked(true)}>{STR.strip.dock}</button>
+          )}
+          <button type="button" class="menu-item city-menu-item" data-part="menu-quit" onClick={actions.quit}>
+            {STR.hud.menu.quit}
+          </button>
+        </div>
       </Sheet>
     </div>
   );
@@ -1189,6 +1268,19 @@ export function MapFailedNotice() {
         {STR.system.noWebGl}
       </Sheet>
     </div>
+  );
+}
+
+// ---- 试玩版结束页显示着时：结束页，从它打开的存档面板，系统提示 ----
+function DemoEndLayer() {
+  const saves = savePanel.value;
+  return (
+    <>
+      <DemoEndScreen />
+      {saves === null ? null : <SavePanel view={saves} />}
+      <Toast />
+      {mapFailed.value ? <MapFailedNotice /> : null}
+    </>
   );
 }
 
@@ -1226,9 +1318,26 @@ function AirspaceMap() {
   );
 }
 
+/** 窄条界面（strip-panel.tsx）：标题画面和试玩版的结束页也在它的右栏里，不另开一页。 */
+function StripLayer() {
+  const d = uiData.value;
+  if (d === null) return null;
+  return (
+    <>
+      <StripHud d={d} buy={(card) => <CardBuy card={card} info={null} />} />
+      <OrderTooltip />
+      <Toast />
+      {mapFailed.value ? <MapFailedNotice /> : null}
+    </>
+  );
+}
+
 export function Hud() {
   if (blocked.value) return <BlockedNotice />;
+  if (windowView.value.strip) return <StripLayer />;
   if (titleOpen.value) return <TitleLayer />;
+  // 试玩版停在最后一次日结之后，日结小票收起就换成结束页。完整版里 demoEnd 一直是 null
+  if (demoEnd.value !== null && !dayEndOpen.value) return <DemoEndLayer />;
   const d = uiData.value;
   if (d === null) return null;
   const challenge = challengePanel.value;
@@ -1240,7 +1349,7 @@ export function Hud() {
       <ValleyNightNodes />
       {career ? <OpenTags d={d} /> : null}
       <Ticket d={d} />
-      <Schedule d={d}>{career ? <RouteReplayStrip /> : null}</Schedule>
+      <Schedule d={d}>{career ? <><RouteReplayStrip /><PeakStart peak={d.peak} /></> : null}</Schedule>
       <SpeedStrip />
       <div class="corner bl">
         <div class="bl-stack">
@@ -1263,7 +1372,7 @@ export function Hud() {
           {buildMode.value && buildKind.value === 'buildStation' ? (
             <Sheet kind="strip" seed={33} class="block paper pad-forecast" part={d.lastStationSlot ? 'last-station-slot' : 'build-mode'}>
               <div class="panel-heading">
-                <span>{d.lastStationSlot ? STR.hud.price.lastStationSlot : STR.hud.newStationPrompt}</span>
+                <span>{d.lastStationSlot ? STR.hud.price.lastStationSlot : d.buildPrompt}</span>
                 <PanelClose part="cancel-build" label={STR.hud.cancelBuild} onClose={actions.cancelBuild} inline />
               </div>
             </Sheet>

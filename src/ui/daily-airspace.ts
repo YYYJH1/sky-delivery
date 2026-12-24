@@ -1,6 +1,6 @@
 // 每天定时的限飞在界面上的样子：日程纸条上的一段，地图上限飞区的轮廓。山城的夜市限飞就是这样一项，配置里的 dailyRestriction 给出区域和天内的起止步。
 // 纸条上的三种状态同广场接驳：限飞前是虚线，生效时是实线，解禁之后淡下去。纯函数，只由状态决定，不改状态，不碰 DOM。
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { DAY_STEPS } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 

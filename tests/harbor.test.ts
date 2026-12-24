@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HARBOR_DISTRICTS, shopsOf } from '../src/content/strings.zh.ts';
+import { HARBOR_DISTRICTS, shopsOf } from '../src/content/strings.ts';
 import { CITY_IDS, STEPS_PER_SECOND, applyCommand, districtLambda, dronePrice, fleetOf, hashState, landingPadFleetPrice, mapForCity,
   openingMultiplier, quoteCommand, shopDishKind, unlock } from '../src/core/index.ts';
 import { generateMapCity } from '../src/render/map-spec.ts';

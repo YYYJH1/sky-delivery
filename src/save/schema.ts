@@ -573,6 +573,7 @@ const CAMPAIGN: Check = obj({
   districtActivity: DISTRICT_ACTIVITY,
   districtActivityLog: ACTIVITY_LOG,
   dailyReward: DAILY_REWARD,
+  earlyDays: obj(fields({ natural: 'day orders floor', num: 'from' })),
   handbook: HANDBOOK,
   neighborhood: arr(obj({
     ...fields({ natural: 'onTime repeats' }), building: BUILDING_ID, shop: SHOP_ID,

@@ -65,7 +65,7 @@ describe('城市营业纪念', () => {
     expect(latestDayEnd(state)?.anniversary).toContain(`满 ${day} 天`);
     closeDays(state, 1);
     expect(latestDayEnd(state)?.anniversary).toBeNull();
-    expect(serviceView(campaign).anniversary).toContain(`第 ${day} 天`);
+    expect(serviceView(campaign, undefined, 1).anniversary).toContain(`第 ${day} 天`);
     expect(cityProgress(campaign.days.length).next).toBe(day === 100 ? null : day === 60 ? 100 : 60);
     expect(cityProgress(campaignOf(fiveDistrictCity()).days.length).last).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { FLEET_UPGRADES_V1, fleetFlightSpeed } from '../src/core/index.ts';
 import { mechanicStation } from '../src/render/scene.ts';
 import { forecastCommand, forecastOptionName, upgradeForecast } from '../src/ui/forecast.ts';

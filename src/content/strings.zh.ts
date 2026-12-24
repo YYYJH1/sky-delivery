@@ -1,8 +1,9 @@
 // 中文词表：游戏内全部给玩家看的文字都放在这里，别处的代码里不写中文字符串。
+// 这里只放文字这份数据。取用文字的函数和当前语言的词表在 strings.ts，别处从那里引入。
 // 一样东西只有一个名称，以这里的写法为准。文字按出现的位置分组：常驻界面、调度台、改装、高峰小结、日结、
 // 引导便签、系统提示、命令失败的原因、目标与对照（metrics）、店名与订单备注。
 //
-// 占位符写成 {name}，用 fmt() 填入。参数缺失、多余或不是有限数时 fmt() 抛错，类型检查也会指出。
+// 占位符写成 {name}，用 fmt() 填入。
 //
 // 几处写法的约定：
 // - 一行里有几件各自摆放的东西（速度纸条、价签、菜单、日程纸条），拆成一条一个键，不写进同一个字符串。
@@ -13,13 +14,6 @@
 //   改装名称里的价格是 {price} 参数，价格由界面从核心取，不写在这里。
 // - 栏目名、卡名、价签是不带标点的名词或动宾短语，卡面说明动词开头且不加句号，
 //   教程便签和系统提示是句号收尾的完整句，命令失败的原因是不加句号的短语。
-//
-// 用法：
-//   fmt(STR.hud.ticket, { balance: 120, earned: 35 })    文字写成 STR 里的字面量，类型检查核对参数名
-//   reasonText('notEnoughMoney', { shortfall: 30 })      命令失败的提示，按核心返回的原因取
-//   ruleCard('prioOffice')                               规则编号对应的名称、说明、代价，名称里带片区
-//   districtName(1)  peakName('noon')  stationNumeral(2) 片区、高峰、站号的写法
-//   SHOPS[0]  notesFor(kind, building)                   店名与菜名，订单备注
 //
 // 常用的参数名：
 //   amount 金额  balance 资金  earned 今日收入  revenue 收入  price 价格  refund 退还的钱
@@ -33,57 +27,9 @@
 //
 // 这里的文字不用分号和破折号，不出现程序内部的名称。
 
-import { MOUNTAIN_SHOP_DISH_KINDS } from './mountain_rules_v1.ts';
 import { MOUNTAIN_RANGE_FACTOR } from './mountain_v1.ts';
-import { SHOP_DISH_KINDS_V1 } from './shop_kinds_v1.ts';
-import type { DishKind } from './shop_kinds_v1.ts';
-import type { CityId } from './cities_v1.ts';
 
-export type { DishKind } from './shop_kinds_v1.ts';
-
-// ---- 占位符的类型和填入函数 ----
-
-/** 从模板里取出花括号里的参数名：'资金 ¥{balance}' 得到 'balance'。 */
-export type ParamNames<S extends string> = S extends `${string}{${infer P}}${infer Rest}` ? P | ParamNames<Rest> : never;
-
-export type ParamValue = string | number;
-
-/** 模板需要的参数：每个占位符一项，多一项或少一项都是类型错误。 */
-export type FmtParams<S extends string> = { readonly [K in ParamNames<S>]: ParamValue };
-
-/** 没有占位符的模板不带参数，有占位符的模板带一个参数对象。 */
-export type FmtArgs<S extends string> = [ParamNames<S>] extends [never] ? [] : [params: FmtParams<S>];
-
-const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
-
-function formatTemplate(template: string, params: Readonly<Record<string, ParamValue>> | undefined): string {
-  const given = params ?? {};
-  const used = new Set<string>();
-  const text = template.replace(PLACEHOLDER, (_match, name: string) => {
-    const value = Object.hasOwn(given, name) ? given[name] : undefined;
-    if (value === undefined) throw new Error(`strings: missing param "${name}" for template "${template}"`);
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new Error(`strings: param "${name}" is not a finite number for template "${template}"`);
-    }
-    used.add(name);
-    return String(value);
-  });
-  for (const key of Object.keys(given)) {
-    if (!used.has(key)) throw new Error(`strings: unexpected param "${key}" for template "${template}"`);
-  }
-  if (/[{}]/.test(text)) throw new Error(`strings: malformed placeholder in template "${template}"`);
-  return text;
-}
-
-/**
- * 把参数填进模板：fmt(STR.hud.ticket, { balance: 120, earned: 35 })。
- * 参数缺失、多余或不是有限数时抛错。模板用 STR 里的字面量，类型检查会核对参数名。
- */
-export function fmt<S extends string>(template: S, ...args: FmtArgs<S>): string {
-  return formatTemplate(template, args[0] as Readonly<Record<string, ParamValue>> | undefined);
-}
-
-// ---- 名称：片区、高峰、站 ----
+// ---- 名称：片区、高峰、数字、方位 ----
 
 /** 各片区的名称，下标是核心里的片区序号。 */
 export const DISTRICTS = ['老街', '写字楼区', '大学城', '南岸街市', '东站街区'] as const;
@@ -92,49 +38,14 @@ export const HARBOR_DISTRICTS = ['堤岸内港', '西岛渔市', '东岛海湾']
 export const MOUNTAIN_DISTRICTS = ['西坡餐街', '谷地广场', '东坡小区', '山顶景区'] as const;
 export type DistrictIndex = 0 | 1 | 2 | 3 | 4;
 
-export function districtName(index: DistrictIndex, city?: CityId): string {
-  if (index === 1 && city === 'waterTown') return STR.city.waterMarket;
-  if (city === 'mountain' || city === 'harbor') {
-    const local = ((city === 'harbor' ? HARBOR_DISTRICTS : MOUNTAIN_DISTRICTS) as readonly string[])[index];
-    if (local === undefined) throw new RangeError(`strings: no ${city} district ${String(index)}`);
-    return local;
-  }
-  const name = DISTRICTS[index];
-  if (name === undefined) throw new RangeError(`strings: no district ${String(index)}`);
-  return name;
-}
-
 /** 两个订单高峰。 */
 export const PEAKS = { noon: '午高峰', evening: '晚高峰' } as const;
-export type PeakKey = keyof typeof PEAKS;
 
-export function peakName(peak: PeakKey): string {
-  if (!Object.hasOwn(PEAKS, peak)) throw new RangeError(`strings: no peak ${String(peak)}`);
-  return PEAKS[peak];
-}
-
+/** 站号和星级用的汉字数字，下标是数字本身。英文直接写阿拉伯数字。 */
 const NUMERALS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
-
-/** 站号的汉字写法：1 得到「一」，11 以上用数字。用在 {station}号站 里。 */
-export function stationNumeral(n: number): string {
-  if (!Number.isInteger(n) || n < 1) throw new RangeError(`strings: bad station number ${String(n)}`);
-  return NUMERALS[n] ?? String(n);
-}
-
-/** 星级的汉字写法，与站号相同：3 得到「三」。用在「升{star}星」里。 */
-export function starNumeral(n: number): string {
-  return stationNumeral(n);
-}
 
 /** 新店位置里的方位词。核心给出方位的编号，见 placeDirection。 */
 export const PLACE_WORDS = { east: '东边', south: '南边', west: '西边', north: '北边', middle: '中间' } as const;
-export type PlaceWord = keyof typeof PLACE_WORDS;
-
-/** 新店的位置：片区加方位，例如「老街北边」。用在日结的新店一行里。 */
-export function placeName(district: DistrictIndex, direction: PlaceWord, city?: CityId): string {
-  if (!Object.hasOwn(PLACE_WORDS, direction)) throw new RangeError(`strings: no direction ${String(direction)}`);
-  return `${districtName(district, city)}${PLACE_WORDS[direction]}`;
-}
 
 // 要在几处出现的文案只写一次。
 const SETTINGS = '设置';
@@ -179,6 +90,30 @@ export const STR = {
     none: '暂无符合条件的常客',
     record: '楼宇 {building}　准时送达 {onTime} 单　准时复购 {repeats} 单',
     regularTag: '常客复购　{order}',
+  },
+  // 窄条界面：窗口又宽又矮时整套界面换成一条。桌面版可以贴在屏幕底边，网页版把浏览器窗口压矮时也是它。
+  // 带 Web 的几句给网页用，那里没有「回到完整窗口」，把窗口拉高就换回来
+  strip: {
+    // 菜单里的一项，只有桌面版有
+    dock: '窗口贴到屏幕底边',
+    undock: '回到完整窗口',
+    // 开着一页窄条里画不下的东西
+    elsewhere: '刚打开的页面这里放不下，回到完整窗口就能看到。',
+    elsewhereWeb: '刚打开的页面这里放不下，把窗口拉高就能看到。',
+    back: '关闭这一页',
+    // 平时没有事要说时
+    pick: '点地图上的站点，可以看停机位和无人机。',
+    map: '滚动滚轮或拖动鼠标，可以移动地图。',
+    openDistrict: '{district}可以开通了，回到完整窗口选站点的位置。',
+    openDistrictWeb: '{district}可以开通了，把窗口拉高再选站点的位置。',
+    // 试玩版走完，日结小票收起之后
+    ended: '试玩到这里结束，回到完整窗口看结果。',
+    endedWeb: '试玩到这里结束，把窗口拉高看结果。',
+    // 外壳没有换成窗口，页面还在原来的窗口里
+    failed: '窗口切换失败，请再试一次。',
+    // 小结和日结里的两行，窄条排成两列，看不出谁缩进在谁下面，另用能单独读懂的短名称
+    onTime: '准时送达',
+    lateOpen: '超时未送达',
   },
   city: {
     original: '原城',
@@ -1115,7 +1050,7 @@ export const STR = {
     market: '谷地夜市',
     restricted: '限飞期间下单',
     open: '查看{peak}策略',
-    shared: '查看调度台',
+    shared: '查看调度设置',
     previous: '上次 {onTime}/{total} 单',
     original: '先看哪个片区没送准的单最多，再安排支援。',
     waterTown: '调整跨区支援后，记得核对渡口集市以外的准时数。',
@@ -1133,6 +1068,11 @@ export const STR = {
     ready: '{count} 项奖励待选',
     page: SERVICE_PAGE,
     endingReopen: '查看经营结局',
+    // 累计单数上面的一行：近处能拿到的一项奖励，做到什么就给。{star} 是汉字
+    nearest: {
+      district: '下一项奖励　{name}首次达到{star}星',
+      fullDay: '下一项奖励　全天准时率首次达到 95%',
+    },
     next: '累计准时 {count} / {target} 单',
     complete: '已达成全部准时单数目标',
     record: '第 {day} 天',
@@ -1158,6 +1098,12 @@ export const STR = {
       tierNight: '开放夜宵五档',
       halfPrice: '下一次改装半价',
     },
+    // 奖励按钮下面的一行说明。{limit} 是起降点最多有几个停机位，取自内容表 landing_pads_v1
+    rewardNotes: {
+      padSlot: '可以多建一座起降点，建造费用另付。起降点最多 {limit} 个停机位，适合建在店铺旁边',
+      forecastSlot: '没用完的推演可以多存 1 次，每场高峰小结后仍加 1 次',
+      halfPrice: '下一次升级起降口或购买改装，价格自动减半',
+    },
   },
   /** 常驻界面 */
   hud: {
@@ -1165,6 +1111,10 @@ export const STR = {
     openPanel: '展开',
     cancelBuild: '取消选址',
     newStationPrompt: '选择一块空屋顶建站。',
+    // 选第二座站的屋顶时用，price 是第三座站的最低价
+    secondStationPrompt: '选择一块空屋顶建站。第三座 ¥{price} 起。',
+    // 新开的原城经营，写字楼区还没有站时用。那里的第一座站按第二座的价收，先在老街再建一座也不涨价
+    officeStationPrompt: '选择一块空屋顶建站。写字楼区的第一座 ¥{first} 起，其余 ¥{other} 起。',
     // 左上小票
     ticket: '资金　¥{balance}　今日收入 ¥{earned}',
     // 日程纸条。午高峰、晚高峰两个标签用 PEAKS。
@@ -1179,6 +1129,8 @@ export const STR = {
       nightMarket: '夜市限飞',
       // 纸条顶行放不下限飞段名的全名时，夜市限飞和广场限飞都改写成这个短名
       airspaceShort: '限飞',
+      // 高峰开始时写在纸条下面，几秒后收起
+      peakStart: '{peak}开始，{end} 结束',
     },
     // 速度纸条
     speed: { pause: '暂停', x1: '1×', x2: '2×', x3: '3×', menu: '菜单' },
@@ -1226,7 +1178,7 @@ export const STR = {
     },
     pad: {
       roof: '起降点　停机位上限 {limit}　¥{price}',
-      limit: '起降点 {count}/{limit}',
+      limit: '起降点 {count} 座，最多 {limit} 座',
       forecast: '推演候选屋顶',
       scope: '各屋顶按配置 {drones} 架无人机、{sequences} 组订单推演',
       result: '已比较 {count} 块屋顶',
@@ -1244,6 +1196,9 @@ export const STR = {
       noData: '{district}　暂无完成订单',
       // 近两日完成的订单少于内容表的下限（{min}）时，日结不改星级
       tooFew: '{district}　近两日完成订单不足 {min} 单，日结星级不变',
+      // 一星片区还没到订单下限时改写升二星要做到什么。游戏第一天和片区开通当天只看今天，之后看近两日。{done} 是日结用的完成数
+      secondStarToday: '{district}　今日完成满 {min} 单且准时率不低于 {needOnTime}%，日结时升二星　已完成 {done} 单',
+      secondStarRecent: '{district}　近两日完成满 {min} 单且准时率不低于 {needOnTime}%，日结时升二星　已完成 {done} 单',
       toThreeStarsUp: '{district}　升{star}星需准时率不低于 {needOnTime}%，取消率低于 {needCancelRate}%　近两日准时率 {onTime}%，取消率 {cancelRate}%',
       maxStars: '{district}　已达五星　近两日准时率 {onTime}%，取消率 {cancelRate}%',
       // 纸条在白天显示，下一次日结就在当晚，所以写「今日日结」。日结小票上的同一句写「明日日结」
@@ -1252,6 +1207,8 @@ export const STR = {
       padRoofs: '看起降点屋顶',
       campusOpening: '开业第 {day} 天，订单量约为平时的 {percent}%',
       campusRamp: '开业第 {day} 天，普通单约为平时的 {percent}%。配齐 4 架或到第 8 天恢复正常。',
+      // 新开的原城经营，写字楼区开业头一周。next 是明天的百分数，最后一天是 100
+      officeOpening: '开业第 {day} 天，订单量约为平时的 {percent}%，明天 {next}%',
       campusFleet: '本地无人机 {count} 架，建议 {target} 架',
       campusStation: '查看大学城站点',
       islandStation: '查看岛上站点',
@@ -1273,10 +1230,26 @@ export const STR = {
     holding: '{count} 架等待降落',
     // 站点旁，与上一条并列：已接单、等起降口放行的无人机
     takeoffQueue: '{count} 架等待起飞',
+    // 地图上刚装好了什么，写在站点旁边，几秒后消失。{level} 是起降口的等级，{station} 用 stationNumeral
+    installed: {
+      station: '{station}号站建成',
+      pad: '{station}号起降点建成',
+      bay: '停机位 +{count}',
+      drone: '无人机 +{count}',
+      cargo: '货运无人机 +{count}',
+      gate: '起降口升到 {level} 级',
+      fleet: '改装完成',
+    },
+    // 点了待派订单之后，小票旁边写它现在排第几
+    queued: '排到第 {rank} 位',
+    // 送达时楼上写这一单的收入
+    earned: '+¥{amount}',
     // 票杆旁
     overflow: '+{count}',
-    // 订单悬停
-    orderHover: '{building}　{dish}　已等待 {seconds} 秒',
+    // 订单悬停。{limit} 是这一单承诺的秒数，普通订单 30 秒，急送和跨片区专线不同
+    orderHover: '{building}　{dish}　已等待 {seconds} 秒，下单后 {limit} 秒内送达算准时',
+    // 上面一行里的菜名带着这一单的价格。每单价格不同，准时送达按这个数收
+    orderPrice: '{dish} ¥{amount}',
     // 菜单
     menu: { resume: '继续', dispatchSettings: '调度设置', guide: '新手指南', quit: '保存并暂停' },
     // 候选屋顶，选择建站时
@@ -1313,10 +1286,11 @@ export const STR = {
     upgradeLines: {
       aircraft: '无人机改装',
       station: '站点设施',
-      cruise: '巡航速度 {speed}／秒',
-      battery: '满电航程 {range}',
+      // 两个数都是和基础机型比的百分数，与各级说明里的「基础速度的 105%」同一个基准
+      cruise: '巡航速度 {pct}%',
+      battery: '满电航程 {pct}%',
       capacity: '每趟最多 {count} 份',
-      when: '适用条件　{text}',
+      when: '适合　{text}',
       metric: '对应指标　{text}',
     },
     // 选中一座站时旁边的小卡。
@@ -1326,7 +1300,11 @@ export const STR = {
     card: {
       title: '{station}号站',
       padTitle: '{station}号起降点',
-      bays: '停机位 {count}/{limit}',
+      // 停机位：停机位比归属本站的无人机多时有空位，{free} 是空位数。购买列表里有「购买无人机」时空位写在它下面（freeBays），
+      // 停机位一行只写 bays，买完以后不会从两行变成一行，按钮不挪位。没有购买列表时才写 baysFree
+      bays: '停机位 {count} 个，最多 {limit} 个',
+      baysFree: '停机位 {count} 个（空 {free} 个），最多 {limit} 个',
+      freeBays: '有 {count} 个空闲停机位',
       drones: '无人机 {count} 架',
       gate: '起降口 {level} 级',
       recent: '最近一场{peak}',
@@ -1336,6 +1314,8 @@ export const STR = {
       landWait: '等待降落　平均 {count} 架',
       sorties: '派出架次　{count}',
       buyTitle: '本站可购买',
+      // 价签开放之前，站里空着停机位时写在购买列表的位置，只有原城新开的局有
+      buySoon: '资金到 ¥{price} 就能买一架无人机',
       expandFleet: '加停机位和无人机 ¥{price}',
       // 站里有货运无人机时，在无人机一行下面写几架。占停机位、速度、航程、载量写在购买货运无人机一项下面，数取自内容表 cargo_v1
       cargo: '其中货运无人机 {count} 架',
@@ -1347,7 +1327,7 @@ export const STR = {
     // 退回一行的写法与站点小卡和充电站相同：当日{购买或新建}的{对象}可退还 ¥{refund}。
     ground: {
       prompt: '选择环路上的一个路口建车库。',
-      limit: '车库 {count}/{limit}',
+      limit: '车库 {count} 座，最多 {limit} 座',
       nodeTag: '建车库 ¥{price}',
       title: '{station}号车库',
       slots: '本库车位 {count}/{limit}',
@@ -1363,7 +1343,7 @@ export const STR = {
     // 排队一行只在有无人机排队时写。退回一行在当日新建时写，现在退不了时变淡，下面写原因（reasons 里 transferBusy 和 transferNeeded）
     transfer: {
       prompt: '选择谷地四角的一处空地建充电站。',
-      limit: '充电站 {count}/{limit}',
+      limit: '充电站 {count} 座，最多 {limit} 座',
       spotTag: '建充电站 ¥{price}',
       title: '{station}号充电站',
       desc: '为送远途订单的无人机充电',
@@ -1380,11 +1360,13 @@ export const STR = {
       showOptions: '显示推演按钮',
       hideOptions: '隐藏推演按钮',
       reopen: '查看最近推演',
-      charges: '推演次数 {count}/{max}',
+      charges: '推演次数 {count}/{max}，每场高峰小结后加 {gain} 次',
+      // 点开「显示推演按钮」之后的系统提示：按钮在哪里，现在能用几次
+      shown: '站点、改装和调度设置里多了「推演」，现在能用 {count} 次。',
       running: '推演中',
       title: '推演　{option}',
       hint: '用同一批订单对比当前方案和「{option}」',
-      verdict: { better: '准时单数通常更多', worse: '准时单数通常更少', unclear: '准时单数差别不明显' },
+      verdict: { better: '准时单数通常更多', worse: '准时单数通常更少', slightlyBetter: '准时单数略多', slightlyWorse: '准时单数略少', unclear: '准时单数差别不明显' },
       incomeNote: '购置 ¥{price}，未计入上述配送收入。',
       tally: '推演 {runs} 次，准时单数较多的有 {better} 次，较少的有 {worse} 次',
       onTimeMore: '准时订单平均多 {count} 单',
@@ -1460,6 +1442,9 @@ export const STR = {
       fullscreen: '全屏',
       enterFullscreen: '进入全屏',
       exitFullscreen: '退出全屏',
+      /** 语言一行的标题，和这种语言按钮上写的名称。 */
+      language: '语言',
+      languageName: '中文',
       version: '版本',
       close: '关闭',
     },
@@ -1479,6 +1464,35 @@ export const STR = {
       licenseIntro: '《楼顶外卖站》的游戏代码以 MIT 许可发布。下面列出游戏用到的第三方程序库和字体。每一项附有许可证原文或许可说明的位置。',
       /** 程序库清单下面的一句，只在桌面版出现。 */
       desktopRuntimeNote: 'Electron 运行时所含 Chromium 等组件的许可说明见程序目录中的 LICENSES.chromium.html。',
+    },
+  },
+
+  /**
+   * 只在试玩版出现的文字。mark 写在标题画面的游戏名下面，version 是设置页的版本号一行。
+   * end 是最后一次日结之后的结束页：小票上写天数、送达和准时率，再给两个片区各写一行，片区名后面画星。
+   * 其余按钮用别处已有的名称：午餐练习、老街首班、新开一局、返回标题画面。
+   */
+  demo: {
+    mark: '试玩版',
+    version: '{version}　试玩版',
+    // 试玩的最后一天，在日结之前一直摆在左上角「配送数据」的右边，只占一行。存档码怎么用写在结束页上
+    lastDay: '今日日结后试玩结束',
+    end: {
+      title: '试玩结束',
+      days: '经营 {days} 天',
+      orders: '送达 {orders} 单　取消 {cancelled} 单',
+      onTime: '准时率 {rate}%（取消的订单算未准时）',
+      fullGame: '正式版还有大学城、南岸街市和东站街区，以及水乡、山城、滨海三座城市。',
+      keep: '存档码可在正式版中导入，接着经营这一局。',
+      exportCode: '导出存档码',
+      // 按钮列下面的一行，说明选中的按钮做什么
+      hints: {
+        lunch: '练一场午高峰，选一批团餐由专门的无人机送。用独立机队，不影响这一局。',
+        firstShift: '两波订单的调度挑战，用独立机队，不影响这一局。',
+        exportCode: '显示这一局的存档码，复制下来保存。',
+        newGame: '从第 1 天重新开始。存进另一个经营档，这一局就会保留。',
+        title: '回到标题画面，这一局已经保存。',
+      },
     },
   },
 
@@ -1539,6 +1553,11 @@ export const STR = {
   common: {
     money: '¥{amount}',
     percent: '{value}%',
+    /** 代码里把两句话、两个词直接接起来时放在中间的间隔。中文不空格。 */
+    sentenceGap: '',
+    wordGap: '',
+    /** 新店的位置：片区加方位，例如「老街北边」。 */
+    placeName: '{district}{direction}',
   },
 
   /**
@@ -1886,6 +1905,8 @@ export const STR = {
       station: '{station}号起降点今晚派出 {count} 趟',
     },
     title: '{peak}小结',
+    // 小结刚从右边出来时只露出标题和时段，下面写这一句
+    open: '点击展开',
     night: {
       title: '夜市限飞期间的订单',
       market: '夜市内准时 {onTime}/{total} 单',
@@ -1972,7 +1993,10 @@ export const STR = {
       pending: '未完成',
       revenue: '收入',
     },
-    starUp: '{district}升至{star}星，明日订单量增加 25%。',
+    // 写在「今日完成」的数后面，昨天日结时没送完、今天才完成的单数
+    carried: '含昨日 {count} 单',
+    // 星级乘的是来单的快慢，某一天的单数还有起伏，所以写日均
+    starUp: '{district}升至{star}星，日均订单量约增加 25%。',
     newShop: '{place}新店「{shop}」明日开业。',
     starKept: '{district}保持{star}星。',
     officeReview: {
@@ -1985,7 +2009,7 @@ export const STR = {
     tooFewOrders: '{district}近两日完成订单不足 {min} 单，星级不变。',
     dropByOnTime: '{district}近两日准时率 {onTime}%，低于保星线 {needOnTime}%，明日日结仍未达标将降一星。',
     dropByCancel: '{district}近两日取消率 {cancelRate}%，未低于保星要求的 {needCancelRate}%，明日日结仍未达标将降一星。',
-    starDown: '{district}降至{star}星，明日订单量减少 20%。',
+    starDown: '{district}降至{star}星，日均订单量约减少 20%。',
     // 效果记录：购买改装之后的几次日结里，每笔购买写两句。第一句是改装的名称，第二句是这项改装对应的指标，写现在的数值和不购买时同一场高峰的数值。日结小票上这两句分成两行。键与核心的 EffectKind 一致。
     // {station} 用 stationNumeral，{level} 是起降口的等级，{after} 是现在的数，{twin} 是不购买时的数。秒数和单数保留一位小数，百分数取整数
     effect: {
@@ -2010,10 +2034,10 @@ export const STR = {
       lent: '已借用 {count} 架无人机。',
       notLent: '未能借用无人机。各站点均无空闲停机位。',
       cards: {
-        loan: { name: '借用无人机', effect: '午高峰起借用 {count} 架无人机', when: '适用条件　订单多于运力' },
-        price: { name: '午高峰加价', effect: '午高峰订单金额增加 {percent}%', when: '适用条件　运力有余' },
-        speed: { name: '飞行加速', effect: '无人机飞行速度提高 {percent}%', when: `适用条件　${SPEED_WHEN}` },
-        handover: { name: '交接加速', effect: '起飞、降落、取餐和送达用时减少 {percent}%', when: `适用条件　${HANDOVER_WHEN}` },
+        loan: { name: '借用无人机', effect: '午高峰起借用 {count} 架无人机', when: '适合　订单多于运力' },
+        price: { name: '午高峰加价', effect: '午高峰订单金额增加 {percent}%', when: '适合　运力有余' },
+        speed: { name: '飞行加速', effect: '无人机飞行速度提高 {percent}%', when: `适合　${SPEED_WHEN}` },
+        handover: { name: '交接加速', effect: '起飞、降落、取餐和送达用时减少 {percent}%', when: `适合　${HANDOVER_WHEN}` },
       },
     },
     // 借来的无人机在地图上的小牌，写在飞机旁边
@@ -2030,13 +2054,17 @@ export const STR = {
     acknowledge: '知道了',
     open: '查看说明',
     sectionClosed: '开放条件',
+    // 便签 canAddBay 在有站点空着停机位时的写法
+    freeBay: '{station}号站有空停机位。点击站点购买无人机。',
+    // 原城新开的局里，「为本站购买无人机」的开放条件
+    onceAffordable: '资金够买一架无人机时',
     ready: '可以使用',
     done: '已了解',
     locked: '尚未开放',
     topics: {
       firstOrder: { title: '派出第一架无人机', body: '点地图上的订单小票，派一架无人机去取餐。送达后收入记在左上角。', when: '第一张订单出现' },
       autoDispatchOn: { title: '自动派单', body: '开局的订单送完后，空闲无人机会自动接单。', when: '开局的订单全部送达' },
-      firstRedOrder: { title: '给待派单提优先级', body: '标红的小票等得较久。想让哪张待派单先送，就点那张小票。', when: '自动派单后出现等待较久的订单' },
+      firstRedOrder: { title: '让某张订单先送', body: '下单后 30 秒内送达算准时，小票变红就是快超时了。想让哪张待派订单先送，就点它的小票。', when: '自动派单后出现等待较久的订单' },
       boardReady: { title: '调整派单', body: '从菜单打开「调度设置」，可调整派单先后、合单和跨站协同。需要检查一场高峰时，也可从高峰小结打开。', when: '调度设置开放后' },
       canAddBay: { title: '为本站购买无人机', body: '点屋顶上的站点查看空位和报价。有空位时购买无人机，没有空位时先新增停机位。', when: '日结后资金达到购置门槛' },
       dataClerk: { title: '比较两种方案', body: '在「配送数据」点「显示推演按钮」，再选择要比较的改装、业务或派单方案。', when: '数据员到岗后' },
@@ -2051,7 +2079,7 @@ export const STR = {
       operatingWeek: { title: '开始经营周', body: '在经营周纸条上看每日重点片区。选择跨区支援的站点，有团餐时也可安排分批。', when: '原城完成首次经营目标后' },
       business: { title: '查看试单与签约', body: '团餐首批自动试送。到「业务」看结果，没通过可点「再试一次」。通过后可先「换一家」选店，再点「签约」，次日开送。', when: '有可接的试单或合同时' },
       maps: { title: '地图与挑战', body: '点「菜单」里的「地图」切换城市，或选一关试试。练习和挑战用独立机队。点「返回经营」就能接着玩原来那一局。', when: '菜单随时可以打开' },
-      saves: { title: '存档与新开一局', body: '想保留这一刻？点「菜单」里的「存档」，在空位点「另存当前」。每局可留三份手动档。想从头玩，在「新开一局」选空的经营档。每座城有两局，随时能从「存档」切回。换设备前先「导出当前进度」。', when: '菜单随时可以打开' },
+      saves: { title: '存档与新开一局', body: '要保留当前进度，点「菜单」里的「存档」，在空位点「另存当前」。每局可留三份手动档。想从头玩，在「新开一局」选空的经营档。每座城有两局，随时能从「存档」切回。换设备前先「导出当前进度」。', when: '菜单随时可以打开' },
       activities: { title: '预约片区活动', body: '点「片区活动」预约明天，全城每天限一场。', when: '片区开放活动预约后' },
       mountain: {
         title: '处理远途订单',
@@ -2070,14 +2098,16 @@ export const STR = {
     // 第五张订单送达
     autoDispatchOn: '已开启自动派单。',
     // 自动派单后第一次有订单变红
-    firstRedOrder: '点击待派订单，可提高派单优先级。',
+    firstRedOrder: '点哪张排队的小票，就先送哪张。',
     // 第一场午高峰小结之后
     boardReady: '从菜单打开调度设置，可以调整派单顺序。',
-    // 第一次日结之后，资金达到价签开放的数（内容表 UNLOCKS_V1.priceTagsBalance）
+    // 价签开放时。原城新开的局在资金够买第一架无人机时，别的局在第一次日结之后、资金达到内容表 UNLOCKS_V1.priceTagsBalance 时。
+    // 有站点空着停机位时改用 tutorial.freeBay
     canAddBay: '点屋顶上的站点查看空位。有空位时购买无人机，没有空位时先新增停机位。',
     // 与上一条同时：价签开放时数据员到岗，推演不收费
     dataClerk: '在配送数据里开启推演，可以比较两种方案。',
-    // 第一次有站点在一场高峰里有无人机排队（等待起飞或等待降落）的时间大于一成，内容表 NOTES_V1.gateBusyPct
+    // 第一次有站点在一场高峰里有无人机排队（等待起飞或等待降落）的时间大于一成（内容表 NOTES_V1.gateBusyPct），
+    // 并且这一场小结上起降排队占订单时间的百分数不小于 NOTES_V1.gateBusyShare
     gateBusy: '{station}号站出现起降排队。可在改装中查看起降口。',
     // 老街三星
     openOffice: '写字楼区已显示。先看报价和开通日期。',
@@ -2154,10 +2184,10 @@ export const STR = {
     // 「协同策略」和「就近降落」未开放
     needTwoStations: NEED_TWO_STATIONS,
     mechanicRequired: NEED_MECHANIC,
-    mechanicUnavailable: '建成第二个站点后可招聘机务员',
+    mechanicUnavailable: '需要机务员，有两个站后可招聘',
     procurementUnavailable: '建成第三个站点后可招聘采购员',
     procurementRequired: '需要先招聘采购员',
-    procurementTargetInvalid: '目标数量超出停机位限制',
+    procurementTargetInvalid: '目标无人机不能多于目标停机位',
     procurementReserveInvalid: '保留资金须为非负整数',
     milestoneRewardUnavailable: '该奖励当前不可领取',
     dispatcherUnavailable: '全城达到四星后可招聘调度员',
@@ -2202,10 +2232,11 @@ export const STR = {
     bayInUse: '停机位不足以停放现有无人机',
     // 重复购买只能买一次的改装
     alreadyOwned: '已购买',
-    // 价签还没开放时买东西。界面在开放前不显示价签，这条很少出现
+    // 价签还没开放时买东西。界面在开放前不显示价签，这两条很少出现。原城新开的局用第二条
     priceTagsLocked: '第一天日结后、资金达到 ¥{amount} 时解锁',
-    // 双层货箱还没开放。它随价签一起开放，价签没开放时先报价签的原因，所以界面里很少出现这一条
-    doubleBoxLocked: '与价签同时解锁',
+    priceTagsEarly: '资金达到 ¥{amount} 时解锁',
+    // 双层货箱还没开放
+    doubleBoxLocked: '第一天日结后解锁',
     postEndingLocked: '首次结局后开放',
     roofNotNearby: '扩建需要同一片区内的邻近屋顶',
     // 片区还没在地图上出现。显示的条件在内容表 UNLOCKS_V1.show 里：{previous} 是要升星的片区，{star} 是星级的汉字
@@ -2214,7 +2245,7 @@ export const STR = {
     // 换到一张还没开放的卡。数据员还没到岗时点推演也用这一条
     ruleLocked: '尚未解锁',
     // 推演次数用完了。每场高峰结束后加一次
-    noForecastCharge: '推演次数不足',
+    noForecastCharge: '推演次数不足，每场高峰小结后加 1 次',
     businessTierLocked: '这一档还没有开放',
     businessSpecialistLocked: '首次达到城市经营目标后可招聘商务专员',
     largeOrderUnavailable: '这批一次性大单已接下或不再开放',
@@ -2252,18 +2283,20 @@ export const STR = {
     // 高峰进行中，日程纸条下面每个开通的片区一行：准时、超时、取消的订单数，和这一场的目标
     live: {
       row: '{district}　准时 {onTime}　超时 {late}　取消 {cancelled}',
-      // 目标是这一场要达到的准时率
-      goal: '本场目标 准时率 {line}%',
+      // 目标是这一场要达到的准时率，按最近两天完成的订单算。升星和保星分开写。
+      // 这张纸盖在地图上，每句尽量只占一行，和上面计数的一行差不多长
+      goalUp: '本场准时率 {line}% 就够升星',
+      goalKeep: '本场准时率 {line}% 就够保星',
       streak: '还需连续准时送达 {count} 单',
       unlikely: '预计本场难达标，先处理积压订单',
       missed: '本场已无法达标，先处理积压订单',
       finished: '本场已结束，等候小结',
-      // 这一场全部准时，最近两天的准时率也到不了星级线，目标改用星级线本身
-      goalCappedUp: '本场目标 准时率 {line}%，预计仅靠本场无法升星',
-      goalCappedKeep: '本场目标 准时率 {line}%，预计仅靠本场无法保星',
-      // 这一场一单也不准时，最近两天的准时率也不低于星级线，不设目标
-      enoughUp: '准时率已高于升星线，本场不设目标',
-      enoughKeep: '准时率已高于保星线，本场不设目标',
+      // 这一场全部准时，最近两天的准时率也到不了星级线，写星级线本身。晚高峰的订单也进今晚的日结，所以只说「本场」
+      goalCappedUp: '只靠本场不够升星，先做到 {line}%',
+      goalCappedKeep: '只靠本场不够保星，先做到 {line}%',
+      // 这一场一单也不准时，最近两天的准时率也不低于星级线，不设目标。升三星以上还看取消率，所以只写准时率够了
+      enoughUp: '近两日准时率已够升星',
+      enoughKeep: '近两日准时率已够保星',
     },
     // 小结里各片区一行的达标，和整张小结的标记
     summary: {
@@ -2273,6 +2306,8 @@ export const STR = {
       cleared: '本场全部达标且无取消',
       // 连续几场全部达标且无取消，现在的和最多的。没有设目标的场次不算断，没有全部达标或有取消才断
       streak: '连续全部达标 {now} 场，最多 {best} 场',
+      // 各片区都达标，但这一场有订单取消，连续的场数归零
+      streakCancelled: '有订单取消，连续达标场数归零，此前最多 {best} 场',
     },
     // 小结里与开局策略的对照
     compare: {
@@ -2317,98 +2352,42 @@ export const STR = {
 
 } as const;
 
-export type StringTable = typeof STR;
-/** 命令失败的原因，界面按它取提示文字。 */
-export type ReasonKey = keyof StringTable['reasons'];
+// ---- 试玩版换掉的说法 ----
 
-/** 取一条命令失败的提示：reasonText('notEnoughMoney', { shortfall: 30 })。 */
-export function reasonText<K extends ReasonKey>(key: K, ...args: FmtArgs<StringTable['reasons'][K]>): string {
-  if (!Object.hasOwn(STR.reasons, key)) throw new RangeError(`strings: no reason ${String(key)}`);
-  return formatTemplate(STR.reasons[key], args[0] as Readonly<Record<string, ParamValue>> | undefined);
-}
+/** 一份可以省略任意条目的词表。键写错了通不过类型检查。 */
+type Partly<T> = T extends string ? string : { readonly [K in keyof T]?: Partly<T[K]> };
 
-// ---- 策略卡 ----
-
-/** 核心里的规则编号，一张卡一个。 */
-export const RULE_IDS = [
-  'fifo',
-  'deadline',
-  'roundtrip',
-  'prioOld',
-  'prioOffice',
-  'prioCampus',
-  'income',
-  'single',
-  'same',
-  'any',
-  'global',
-  'hybrid',
-  'strict',
-] as const;
-export type RuleId = (typeof RULE_IDS)[number];
-
-export type RuleColumnKey = keyof StringTable['board']['columns'];
-
-/**
- * 每一栏有哪几张卡，按调度台上的顺序。这是核心规则注册表里的全部卡，沙盒模式用。
- * 经营模式的调度台只列内容表 rules_v1 里的卡，其中「合单策略」一栏没有「单独配送」。
- */
-export const COLUMN_RULES: Readonly<Record<RuleColumnKey, readonly RuleId[]>> = {
-  select: ['fifo', 'deadline', 'roundtrip', 'prioOld', 'prioOffice', 'prioCampus', 'income'],
-  pool: ['single', 'same', 'any'],
-  zone: ['global', 'hybrid', 'strict'],
-};
-
-/** 三张「{片区}优先」对应的片区序号。界面上它们合成一张，名称是「{片区}优先」。 */
-const PRIO_DISTRICT = { prioOld: 0, prioOffice: 1, prioCampus: 2 } as const satisfies Record<string, DistrictIndex>;
-type PrioId = keyof typeof PRIO_DISTRICT;
-
-export interface RuleCardText {
-  readonly name: string; // 卡名
-  readonly desc: string; // 卡面的一句规则说明
-  readonly cost: string; // 点开后显示的代价
-}
-
-function isPrio(id: string): id is PrioId {
-  return Object.hasOwn(PRIO_DISTRICT, id);
-}
-
-/** 一张卡的名称、说明和代价。 */
-export function ruleCard(id: RuleId, city?: CityId): RuleCardText {
-  if (isPrio(id)) {
-    const card = STR.board.cards.prioDistrict;
-    return { name: fmt(card.name, { district: districtName(PRIO_DISTRICT[id], city) }), desc: card.desc, cost: card.cost };
-  }
-  if (!Object.hasOwn(STR.board.cards, id)) throw new RangeError(`strings: no rule card ${String(id)}`);
-  return STR.board.cards[id];
-}
-
-export function ruleName(id: RuleId): string {
-  return ruleCard(id).name;
-}
+/** 试玩版里换掉的几条：原来的说法提到了试玩版没有的内容。结构同 STR，只写要换的，strings.ts 在试玩版里把它盖在 STR 上。 */
+const DEMO_TEXT = {
+  service: { shiftRecordsEmpty: '通过老街首班后，成绩记在这里。' },
+  mapPicker: { cities: { original: '沿老街和写字楼区开站，分配午晚高峰的运力。' } },
+  savePanel: {
+    storageHint: '进度保存在这个浏览器中。存档码可在正式版中导入。',
+    storageHintDesktop: '进度保存在这台电脑上。存档码可在正式版中导入。',
+  },
+  challenge: {
+    lunch: {
+      help: '两批团餐只能选一批用专班，开班后自动执行。练习用独立机队，不影响经营。',
+      next: '练习不影响经营。',
+    },
+    orders: { help: '本组订单的成绩单独记录，不计入通关和进阶成绩。' },
+  },
+  tutorial: {
+    topics: {
+      maps: { body: '点「菜单」里的「地图」，「调度挑战」里有老街首班。写字楼区开通、第二座站点建成后，还有一场午餐练习。两项都用独立机队。点「返回经营」就能接着玩原来那一局。' },
+      saves: { body: '要保留当前进度，点「菜单」里的「存档」，在空位点「另存当前」。每局可留三份手动档。想从头玩，在「新开一局」选空的经营档。经营档有两个，随时能从「存档」切回。「导出当前进度」得到的存档码可在正式版中导入。' },
+      dataClerk: { body: '在「配送数据」点「显示推演按钮」，再选择要比较的改装或派单方案。' },
+    },
+  },
+} as const satisfies Partly<typeof STR>;
 
 // ---- 店名、菜名与订单备注 ----
-
-/**
- * 菜品的类别，用来给订单备注挑适用的。括号里是中文的叫法。
- * noodle（面）riceNoodle（粉）riceBowl（盖饭）malatang（麻辣烫）dumpling（饺子）
- * friedRice（炒饭）coffee（咖啡）pancake（煎饼）grill（烧烤）sweetSoup（糖水）
- */
-/** 楼的类别：home（住宅）office（写字楼）dorm（宿舍）。 */
-export type BuildingKind = 'home' | 'office' | 'dorm';
-
-export interface ShopText {
-  readonly name: string; // 店名
-  readonly dish: string; // 菜名
-  readonly kind: DishKind;
-  readonly district: DistrictIndex;
-}
 
 /**
  * 店名下标为地图店铺编号。南岸街市店铺从 28 号开始。
  * 店名用常见的家庭小店式命名，不用现实中的连锁品牌名。
  */
-const SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
+const SHOP_TEXT: readonly { readonly name: string; readonly dish: string; readonly district: DistrictIndex }[] = [
   // 老街，14 家
   { name: '老陈面馆', dish: '牛肉面', district: 0 },
   { name: '阿芬米粉', dish: '肉丝米粉', district: 0 },
@@ -2450,17 +2429,11 @@ const SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '站后饭馆', dish: '蛋炒饭', district: 4 },
 ];
 
-export const SHOPS: readonly ShopText[] = SHOP_TEXT.map((shop, id) => {
-  const kind = SHOP_DISH_KINDS_V1[id];
-  if (kind === undefined) throw new RangeError(`strings: missing dish kind for shop ${id}`);
-  return { ...shop, kind };
-});
-
 /**
  * 山城的店名，下标为山城地图的店铺编号：西坡餐街 0 到 16，谷地广场 17 到 28，东坡小区 29 到 34，山顶景区 35 到 39。
  * 片区内按热度从高到低排。口味取小面、抄手、豆花饭、凉糕、火锅、烧烤这类山城常见的吃食，店名同样用家庭小店式的命名，不用现实中的连锁品牌名。
  */
-const MOUNTAIN_SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
+const MOUNTAIN_SHOP_TEXT: readonly { readonly name: string; readonly dish: string; readonly district: DistrictIndex }[] = [
   // 西坡餐街，17 家
   { name: '坡顶小面', dish: '麻辣小面', district: 0 },
   { name: '梯坎酸辣粉', dish: '酸辣粉', district: 0 },
@@ -2507,12 +2480,6 @@ const MOUNTAIN_SHOP_TEXT: readonly Omit<ShopText, 'kind'>[] = [
   { name: '山顶小锅', dish: '菌汤小火锅', district: 3 },
 ];
 
-export const MOUNTAIN_SHOPS: readonly ShopText[] = MOUNTAIN_SHOP_TEXT.map((shop, id) => {
-  const kind = MOUNTAIN_SHOP_DISH_KINDS[id];
-  if (kind === undefined) throw new RangeError(`strings: missing dish kind for mountain shop ${id}`);
-  return { ...shop, kind };
-});
-
 // 滨海与原城前三个片区沿用相同的菜品类别和店铺编号。
 const HARBOR_MENU = [
   ['港边面馆', '黄鱼面'], ['秀姨米粉', '虾干米粉'], ['码头盖饭', '照烧鱼排饭'], ['海风麻辣烫', '鱼丸麻辣烫'],
@@ -2525,52 +2492,42 @@ const HARBOR_MENU = [
   ['海湾米粉', '海鲜米粉'], ['白帆水饺', '虾仁水饺'], ['椰林糖水', '椰子冻'], ['东岛炒饭', '蟹肉炒饭'],
 ] as const;
 
-export const HARBOR_SHOPS: readonly ShopText[] = HARBOR_MENU.map(([name, dish], id) => ({
-  name, dish, kind: SHOPS[id]!.kind, district: SHOPS[id]!.district,
-}));
+/** 订单备注，顾客写在订单上的短句，每条不超过十五个字。适用条件见 strings.ts 的 NOTE_RULES。 */
+const NOTE_TEXT = {
+  noCilantro: '不要香菜',
+  lessIceSugar: '少冰，三分糖',
+  soupSeparate: '汤和面分开装',
+  extraSpicy: '多放辣，谢谢',
+  noScallion: '不要葱，一点都不要',
+  moreRice: '米饭多一点',
+  wideNoodles: '粉要宽的',
+  chiliSeparate: '辣椒单放',
+  extraEgg: '加个蛋，煎老一点',
+  notSpicy: '别放辣，上次放了',
+  moreVinegar: '多给点醋',
+  twoChopsticks: '筷子要两双',
+  roofCabinet: '放楼顶柜子就行，我自己上去拿',
+  noNotice: '到了不用通知，我看得见',
+  balconyBasket: '阳台有个筐，放筐里',
+  childSleeping: '别从卧室那边飞，孩子在睡',
+  dogChases: '我家狗会追飞机，放高一点',
+  pantryWindow: '开会呢，放 12 楼茶水间窗台',
+  redTowel: '宿舍六楼，窗外挂着红毛巾的那间',
+  classAfternoon: '下午有课，麻烦快一点',
+} as const;
 
-export function shopsOf(city?: CityId): readonly ShopText[] {
-  if (city === 'harbor') return HARBOR_SHOPS;
-  return city === 'mountain' ? MOUNTAIN_SHOPS : SHOPS;
-}
-
-export interface OrderNote {
-  readonly id: string;
-  readonly text: string; // 顾客写在订单上的短句，每条不超过十五个字
-  readonly dishes?: readonly DishKind[]; // 只出现在这些菜品的订单上，不写就是不限菜品
-  readonly building?: BuildingKind; // 只出现在送往这类楼的订单上，不写就是不限
-}
-
-/**
- * 订单备注，显示在订单悬停信息里，出现概率约三成（概率在内容表里）。
- * 每条带适用条件，抽取时先按订单的菜品和送达的楼筛选，再从适用的里面抽。
- */
-export const ORDER_NOTES: readonly OrderNote[] = [
-  { id: 'noCilantro', text: '不要香菜', dishes: ['noodle', 'riceNoodle', 'malatang'] },
-  { id: 'lessIceSugar', text: '少冰，三分糖', dishes: ['coffee', 'sweetSoup'] },
-  { id: 'soupSeparate', text: '汤和面分开装', dishes: ['noodle', 'riceNoodle'] },
-  { id: 'extraSpicy', text: '多放辣，谢谢', dishes: ['noodle', 'riceNoodle', 'riceBowl', 'malatang', 'grill'] },
-  { id: 'noScallion', text: '不要葱，一点都不要', dishes: ['noodle', 'riceNoodle', 'friedRice', 'pancake'] },
-  { id: 'moreRice', text: '米饭多一点', dishes: ['riceBowl'] },
-  { id: 'wideNoodles', text: '粉要宽的', dishes: ['riceNoodle'] },
-  { id: 'chiliSeparate', text: '辣椒单放', dishes: ['noodle', 'riceNoodle', 'dumpling', 'pancake'] },
-  { id: 'extraEgg', text: '加个蛋，煎老一点', dishes: ['friedRice', 'riceBowl', 'noodle'] },
-  { id: 'notSpicy', text: '别放辣，上次放了', dishes: ['noodle', 'riceNoodle', 'riceBowl', 'malatang'] },
-  { id: 'moreVinegar', text: '多给点醋', dishes: ['dumpling', 'noodle'] },
-  { id: 'twoChopsticks', text: '筷子要两双' },
-  { id: 'roofCabinet', text: '放楼顶柜子就行，我自己上去拿' },
-  { id: 'noNotice', text: '到了不用通知，我看得见' },
-  { id: 'balconyBasket', text: '阳台有个筐，放筐里', building: 'home' },
-  { id: 'childSleeping', text: '别从卧室那边飞，孩子在睡', building: 'home' },
-  { id: 'dogChases', text: '我家狗会追飞机，放高一点', building: 'home' },
-  { id: 'pantryWindow', text: '开会呢，放 12 楼茶水间窗台', building: 'office' },
-  { id: 'redTowel', text: '宿舍六楼，窗外挂着红毛巾的那间', building: 'dorm' },
-  { id: 'classAfternoon', text: '下午有课，麻烦快一点', building: 'dorm' },
-];
-
-/** 适用于这份菜品、送往这类楼的备注。 */
-export function notesFor(kind: DishKind, building: BuildingKind): readonly OrderNote[] {
-  return ORDER_NOTES.filter(
-    (note) => (note.dishes === undefined || note.dishes.includes(kind)) && (note.building === undefined || note.building === building),
-  );
-}
+/** 这份词表的全部文字。strings.en.ts 按同样的结构写英文。 */
+export const ZH = {
+  STR,
+  DEMO_TEXT,
+  DISTRICTS,
+  HARBOR_DISTRICTS,
+  MOUNTAIN_DISTRICTS,
+  PEAKS,
+  PLACE_WORDS,
+  NUMERALS,
+  SHOPS: SHOP_TEXT,
+  MOUNTAIN_SHOPS: MOUNTAIN_SHOP_TEXT,
+  HARBOR_SHOPS: HARBOR_MENU,
+  ORDER_NOTES: NOTE_TEXT,
+} as const;

@@ -3,7 +3,8 @@
 // 不能买的项写什么原因。价格和原因取自 tags.ts 已经算好的价签和改装，原因的文字照命令失败时的提示取，不另外写。
 // 纯函数，不碰 DOM 和状态。
 import { CARGO_V1 } from '../content/cargo_v1.ts';
-import { STR, fmt, peakName, reasonText } from '../content/strings.zh.ts';
+import { STR, fmt, peakName, reasonText } from '../content/strings.ts';
+import { fleetBayUnits } from '../core/index.ts';
 import type { Command, PeakStationRow, SimState } from '../core/index.ts';
 import { upgradeForecast } from './forecast.ts';
 import type { ForecastOption } from './forecast.ts';
@@ -28,6 +29,11 @@ export type StationRecent =
       /** 这座站没有无人机时为 null，不写这一行。 */
       readonly fleet: FleetBlock | null;
     };
+
+/** 一行字在逗号后面断开，分成几段，逗号留在前一段。一段里不换行，免得「空 2 个」被拆到两行。 */
+export function clauses(text: string): readonly string[] {
+  return text.split(/(?<=\uff0c|, )/);
+}
 
 /** 起降排队一行：没有从这座站起飞、已经送达的订单时没有数，写无数据。 */
 function gateWaitText(row: PeakStationRow): string {
@@ -70,8 +76,16 @@ export interface BuyLine {
    * 没有按钮，为 null。只是钱不够的项照常有，推演不受资金限制。
    */
   readonly forecast: ForecastOption | null;
-  /** 名称下面一行的说明。只有购买货运无人机有：占几个停机位、速度、航程、载量。 */
+  /**
+   * 名称下面一行的说明。购买货运无人机写占几个停机位、速度、航程、载量。能买无人机时写有几个空闲停机位，
+   * 买满以后同一行换成原因，下面几项都不挪位。
+   */
   readonly spec?: string;
+}
+
+/** 这座站空着几个停机位：归属本站的无人机占的都算在用，货运无人机占两个。没有空位时为 0。 */
+export function freeBaysOf(state: SimState, station: number): number {
+  return Math.max(0, (state.stations[station]?.bays ?? 0) - fleetBayUnits(state, station));
 }
 
 /** 价签的状态里，不是钱的原因：钱不够只变淡，不写原因。 */
@@ -86,6 +100,7 @@ function tagReason(state: SimState, command: Command, tag: TagState): string | n
  * 「推演」按钮只给能买的项：不是钱的原因买不了的，有原因写在名称下面，没有按钮。
  */
 export function buyLines(state: SimState, station: number, tags: StationTags, gate: UpgradeItem): BuyLine[] {
+  const freeBays = freeBaysOf(state, station);
   const bayReason = tagReason(state, { type: 'buyBay', station }, tags.addBay);
   const droneReason = tagReason(state, { type: 'buyDrone', station }, tags.addDrone);
   return [
@@ -102,6 +117,7 @@ export function buyLines(state: SimState, station: number, tags: StationTags, ga
       dim: tags.addDrone.dim,
       reason: droneReason,
       forecast: droneReason === null ? { kind: 'addDrone', station } : null,
+      ...(droneReason === null && freeBays > 0 ? { spec: fmt(STR.hud.card.freeBays, { count: freeBays }) } : {}),
     },
     ...(tags.addCargo === undefined ? [] : [{
       key: 'cargo' as const,

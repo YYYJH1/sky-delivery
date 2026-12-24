@@ -7,7 +7,7 @@ import { airPickupOn } from '../src/core/equipment.ts';
 import { dropFromRoute, isAirFree } from '../src/core/systems/drones.ts';
 import { backDistance } from '../src/core/systems/stations.ts';
 import { parseSave, serializeSave } from '../src/save/index.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { forecastCommand, forecastOptionName, upgradeForecast } from '../src/ui/forecast.ts';
 import { airPickupItem } from '../src/ui/tags.ts';
 import { computeUiData, upgradeRows } from '../src/ui/view-model.ts';

@@ -1,10 +1,11 @@
 // 地图人物的状态一行：林晓（专班和经营周支援）、何晴（出餐和分批成绩）、孟川（东站两班车和反馈句），
 // 点人物打开哪一张纸条，总览和本区的显示规则，点选的优先次序。
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../src/content/strings.ts';
 import {
   DAY_STEPS, DISTRICT_ACTIVITIES, DISTRICT_CAMPUS, GROUP_MEAL_LINE, NOON_WINDOW, OPERATING_WEEK_MEAL_SECOND_TICK, PROMISE_STEPS, SOUTH_MARKET_FAIR,
-  activeDistrictActivity, districtActivityWaves, hashState, procurementCommand, procurementPlan, operatingWeekFocus, operatingWeekSupportEditDay, peakWindow, southMarketFairOffer,
+  activeDistrictActivity, createState, districtActivityWaves, hashState, procurementCommand, procurementPlan, operatingWeekFocus, operatingWeekSupportEditDay, peakWindow, southMarketFairOffer,
 } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { businessArrivals, businessTrials } from '../src/core/campaign/business.ts';
@@ -545,6 +546,23 @@ describe('周岚和许宁', () => {
 });
 
 describe('点人物打开哪一张纸条', () => {
+  it('数据员：开配送数据，推演在那里开启。没到岗时没有可开的', () => {
+    const state = createState({ mode: 'campaign', seed: 42 });
+    expect(staffPaper('clerk', state)).toBeNull();
+    campaignOf(state).unlocks.dataClerk = 0;
+    const paper = staffPaper('clerk', state);
+    expect(paper).toEqual({ kind: 'stats' });
+    const open = { activityDistrict: null, operatingWeek: false, business: false, station: null };
+    expect(staffPaperOpen(paper!, open)).toBe(false);
+    expect(staffPaperOpen(paper!, { ...open, stats: true })).toBe(true);
+    // 和左上角「配送数据」按钮是同一个动作。真的点一次由截图场景 e2-09-clerk 查
+    const game = readFileSync(new URL('../src/ui/game.ts', import.meta.url), 'utf8');
+    expect(game).toMatch(/case 'stats':\s+if \(!serviceOpen\.peek\(\)\) actions\.clickService\(\);/);
+    expect(readFileSync(new URL('../src/ui/components.tsx', import.meta.url), 'utf8')).toMatch(/data-part="service-score"[^>]*onClick=\{actions\.clickService\}/);
+    // 渲染器记下他的位置，地图上才点得中
+    expect(readFileSync(new URL('../src/render/map-renderer.ts', import.meta.url), 'utf8')).toContain("role === 'procurement' || role === 'clerk' ? role : null;");
+  });
+
   it('孟川：列车接驳的活动纸条', () => {
     const state = fiveDistrictCity();
     eastStationWithFleet(state);

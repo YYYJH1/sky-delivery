@@ -145,7 +145,7 @@ export interface MarkerUnits {
 }
 
 const MARKER_TARGETS: Readonly<Record<keyof MarkerUnits, readonly [target: number, max: number]>> = {
-  drone: [0.72, 2],
+  drone: [0.9, 2.2],
   ticket: [0.9, 2.2],
   text: [0.9, 2.2],
   mark: [0.8, 2],

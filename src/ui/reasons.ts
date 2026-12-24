@@ -3,10 +3,12 @@
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
 import { CARGO_V1 } from '../content/cargo_v1.ts';
+import { DEMO } from '../content/edition.ts';
+import { EARLY_DAYS_V1 } from '../content/early_days_v1.ts';
 import { UNLOCKS_V1 } from '../content/unlocks_v1.ts';
-import { DISTRICTS, districtName, reasonText, starNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex, ReasonKey } from '../content/strings.zh.ts';
-import { isOriginalCity, landingPadLimit, maxStationsOf, quoteCommand, showRules, stationBayCap, mapForCity } from '../core/index.ts';
+import { DISTRICTS, districtName, reasonText, starNumeral } from '../content/strings.ts';
+import type { DistrictIndex, ReasonKey } from '../content/strings.ts';
+import { earlyTagsPending, isOriginalCity, landingPadLimit, maxStationsOf, quoteCommand, showRules, stationBayCap, mapForCity } from '../core/index.ts';
 import type { Command, CommandFailure, SimState } from '../core/index.ts';
 
 /** 词表里正常操作碰不到的原因共用的一条。 */
@@ -14,7 +16,7 @@ export const GENERIC_REASON = 'generic';
 
 /**
  * 核心的每个原因代码对应词表的哪一条。键的类型是 CommandFailure，核心加了新的代码，这里不补就会类型报错。
- * noFreeBay 和 fleetFull 对应两条文字，按屋顶是否已经放满选，见 failureText。
+ * noFreeBay 和 fleetFull 对应两条文字，按屋顶是否已经放满选。priceTagsLocked 也有两条，按这一局的价签在哪一刻开放选。见 failureText。
  * 最后一组是正常操作碰不到的代码：界面只会发出核心认得的命令，它们出现说明界面有错，统一显示 generic。
  */
 export const REASON_KEYS: Readonly<Record<CommandFailure, ReasonKey>> = {
@@ -107,6 +109,8 @@ export interface FailureContext {
   readonly city?: CityId;
   /** 一笔钱的数，价签还没开放时写要攒到多少，取自内容表。 */
   readonly amount?: number;
+  /** 原城新开的局：资金达到 amount 就开放价签，不等第一次日结。 */
+  readonly early?: boolean;
   /** 买货运无人机要空着几个停机位。给了它，没有空停机位的原因写成「货运无人机需要 N 个空闲停机位」。 */
   readonly cargoBays?: number;
 }
@@ -185,7 +189,7 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'stationNotEmpty':
       return reasonText('stationDronesAway');
     case 'priceTagsLocked':
-      return reasonText('priceTagsLocked', { amount: need(context.amount, 'amount') });
+      return reasonText(context.early === true ? 'priceTagsEarly' : 'priceTagsLocked', { amount: need(context.amount, 'amount') });
     case 'doubleBoxLocked':
     case 'postEndingLocked':
     case 'needDoubleBox':
@@ -194,7 +198,9 @@ export function failureText(code: CommandFailure, context: FailureContext = {}):
     case 'districtHidden': {
       const district = need(context.district, 'district');
       const show = showRules(context.city).find((s) => s.district === district);
-      if (show === undefined) throw new RangeError(`ui: district ${String(district)} has no show condition`);
+      if (show === undefined && !DEMO) throw new RangeError(`ui: district ${String(district)} has no show condition`);
+      // 试玩版没有大学城的显示条件，不说它怎样出现
+      if (show === undefined) return reasonText('generic');
       return reasonText('districtHidden', { previous: districtName(show.after as DistrictIndex, context.city), star: starNumeral(show.star) });
     }
     case 'ruleLocked':
@@ -282,7 +288,7 @@ export function failureContext(state: SimState, command: Command, code: CommandF
     case 'districtHidden':
       return command.type === 'openDistrict' ? { district: command.district, ...(isOriginalCity(state.config.city) ? {} : { city: state.config.city }) } : {};
     case 'priceTagsLocked':
-      return { amount: UNLOCKS_V1.priceTagsBalance };
+      return earlyTagsPending(state) ? { early: true, amount: EARLY_DAYS_V1.tagsAtMoney } : { amount: UNLOCKS_V1.priceTagsBalance };
     default:
       return {};
   }

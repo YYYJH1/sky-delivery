@@ -72,8 +72,8 @@ describe('便签：八个时机，每条最多出现一次', () => {
     const observer: StepObserver = {
       after(phase, s) {
         if (phase !== 'tips' || brute >= 0 || !campaignOf(s).opening.done) return;
-        // 还没送到：没有送达也没有退单。下单超过 22 秒：步数差大于 220
-        if (s.orders.some((o) => o.tDeliver < 0 && o.tCancel < 0 && s.step - o.tOrder > 22 * STEPS_PER_SECOND)) brute = s.step;
+        // 还没送到：没有送达也没有退单。下单超过 22 秒：步数差大于 220。点订单提优先级要有两张以上在待派才有先后可变
+        if (s.pending.length >= 2 && s.orders.some((o) => o.tDeliver < 0 && o.tCancel < 0 && s.step - o.tOrder > 22 * STEPS_PER_SECOND)) brute = s.step;
       },
     };
     for (let i = 0; i < 2 * DAY_STEPS; i++) {
@@ -90,10 +90,22 @@ describe('便签：八个时机，每条最多出现一次', () => {
     const state = quietState({}, false);
     for (const d of state.drones) d.removed = true; // 没有飞机，订单一直等着
     outcomeOrder(state, { district: 0, tOrder: 0 });
+    outcomeOrder(state, { district: 0, tOrder: 100 });
     advance(state, 221); // 执行了第 0 到 220 步，订单已经等了 220 步，不是超过
     expect(campaignOf(state).tips.some((t) => t.id === 'firstRedOrder')).toBe(false);
     step(state);
     expect(campaignOf(state).tips.filter((t) => t.id === 'firstRedOrder').map((t) => t.step)).toEqual([221]);
+  });
+
+  it('待派队列里只有一张订单时不放点订单提优先级的便签，有了第二张的那一步才放', () => {
+    const state = quietState({}, false);
+    for (const d of state.drones) d.removed = true;
+    outcomeOrder(state, { district: 0, tOrder: 0 });
+    advance(state, 300);
+    expect(campaignOf(state).tips.some((t) => t.id === 'firstRedOrder')).toBe(false);
+    outcomeOrder(state, { district: 0, tOrder: 300 });
+    step(state);
+    expect(campaignOf(state).tips.filter((t) => t.id === 'firstRedOrder').map((t) => t.step)).toEqual([300]);
   });
 
   it('调度台、价签、数据员、写字楼区的四条便签随各自的开放一起放出：同一次日结里先调度台，再价签，再数据员，最后写字楼区', () => {
@@ -107,15 +119,15 @@ describe('便签：八个时机，每条最多出现一次', () => {
   it('第一次有站点在一场高峰里有无人机排队的时间大于一成：生成这样的小结时放出，参数是比例最大的站的编号，只放一次', () => {
     const state = withMoney(quietState());
     const second = must(state, { type: 'buildStation', roof: OLD_SMALL });
-    // 午高峰 900 步里，0 号站有 99 步（11%）有无人机排队，第二座站有 180 步（20%）
+    // 午高峰 900 步里，0 号站有 99 步（11%）有无人机排队，第二座站有 180 步（20%）。订单里起降排队占 10%
     Object.assign(campaignOf(state).tally.peak, { steps: 900, queue: [99, 180] });
-    outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900 });
+    outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900, gateWait: 20 });
     state.step = 1800;
     recordPeakSummary(state, 0, 'noon');
     expect(campaignOf(state).tips).toEqual([{ id: 'gateBusy', step: 1800, station: second, read: false }]);
     // 晚高峰也满足：不再放第二条
     Object.assign(campaignOf(state).tally.peak, { steps: 950, queue: [0, 500] });
-    outcomeOrder(state, { district: 0, tOrder: 2300, delivered: 2500 });
+    outcomeOrder(state, { district: 0, tOrder: 2300, delivered: 2500, gateWait: 20 });
     state.step = 3400;
     recordPeakSummary(state, 0, 'evening');
     expect(campaignOf(state).tips.filter((t) => t.id === 'gateBusy').length).toBe(1);
@@ -139,7 +151,7 @@ describe('便签：八个时机，每条最多出现一次', () => {
     for (const [steps, queue, expected] of cases) {
       const state = withMoney(quietState());
       Object.assign(campaignOf(state).tally.peak, { steps, queue: [queue] });
-      outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900 });
+      outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900, gateWait: 20 });
       state.step = 1800;
       const record = recordPeakSummary(state, 0, 'noon');
       expect(campaignOf(state).tips.some((t) => t.id === 'gateBusy'), `一场 ${steps} 步，排队 ${queue} 步`).toBe(expected);
@@ -148,12 +160,30 @@ describe('便签：八个时机，每条最多出现一次', () => {
     }
   });
 
+  it('小结上起降排队占订单时间不到 8% 时不放，够 8% 才放，一张没送达时没有这个百分数也不放', () => {
+    // 订单都是 200 步送达，起降排队 14 步占 7%，16 步占 8%。三种情形里站点排队的步数都超过一场的一成
+    const cases: readonly (readonly [number | null, number | null, boolean])[] = [
+      [14, 7, false],
+      [16, 8, true],
+      [null, null, false],
+    ];
+    for (const [gateWait, share, expected] of cases) {
+      const state = withMoney(quietState());
+      Object.assign(campaignOf(state).tally.peak, { steps: 900, queue: [180] });
+      if (gateWait !== null) outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900, gateWait });
+      state.step = 1800;
+      const record = recordPeakSummary(state, 0, 'noon');
+      expect(record.segments?.waitGate ?? null).toBe(share);
+      expect(campaignOf(state).tips.some((t) => t.id === 'gateBusy'), `起降排队 ${share}%`).toBe(expected);
+    }
+  });
+
   it('记录里下取整的百分数相同的两座站：参数取真实占比大的站，不取编号小的', () => {
     const state = withMoney(quietState());
     const second = must(state, { type: 'buildStation', roof: OLD_SMALL });
     // 900 步里，0 号站排队 91 步（10.1%），第二座站排队 98 步（10.9%），记录里的下取整都是 10
     Object.assign(campaignOf(state).tally.peak, { steps: 900, queue: [91, 98] });
-    outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900 });
+    outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900, gateWait: 20 });
     state.step = 1800;
     const record = recordPeakSummary(state, 0, 'noon');
     expect(record.stations.map((row) => row.queuePct)).toEqual([10, 10]);
@@ -164,6 +194,7 @@ describe('便签：八个时机，每条最多出现一次', () => {
     const state = withMoney(quietState());
     must(state, { type: 'buildStation', roof: OLD_SMALL });
     Object.assign(campaignOf(state).tally.peak, { steps: 900, queue: [180, 180] });
+    outcomeOrder(state, { district: 0, tOrder: 700, delivered: 900, gateWait: 20 });
     state.step = 1800;
     recordPeakSummary(state, 0, 'noon');
     expect(campaignOf(state).tips).toEqual([{ id: 'gateBusy', step: 1800, station: 0, read: false }]);
@@ -171,6 +202,7 @@ describe('便签：八个时机，每条最多出现一次', () => {
     const quiet = withMoney(quietState());
     const row = quiet.stats.landWait[0] as number[];
     for (let sec = 60; sec < 150; sec++) row[sec] = 14;
+    outcomeOrder(quiet, { district: 0, tOrder: 700, delivered: 900, gateWait: 20 });
     quiet.step = 1800;
     const record = recordPeakSummary(quiet, 0, 'noon');
     expect(record.extra).toMatchObject({ id: 'landQueue', station: 0 });
@@ -193,6 +225,10 @@ describe('便签：八个时机，每条最多出现一次', () => {
         // 第二天午高峰（第 4200 到 5100 步）里，0 号站有无人机排队的步数加上 400，占这一场的四成以上
         const queue = campaign.tally.peak.queue;
         queue[0] = (queue[0] ?? 0) + 400;
+      }
+      // 小结上起降排队占订单时间要够 8% 才放便签：小结前一步给这一场送达的订单记上起降排队时间
+      if (now === 5399) {
+        for (const order of state.orders) if (order.status === OrderStatus.Delivered) order.gateWait += 100;
       }
       if (now === 10000) campaign.districts[0]!.star = 3; // 第三天的日结时老街是三星
       step(state);

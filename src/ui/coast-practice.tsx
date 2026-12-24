@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { COAST, COAST_ORDERS, COAST_ROUTES, STEPS_PER_SECOND, coastExplanation, coastMissed, coastPassed, coastTie, prepareCoast } from './coast.ts';
 import type { CoastFrame, CoastPlan, CoastRoof, CoastScore, CoastShop } from './coast.ts';
 import { CoastMap } from './coast-map.tsx';
@@ -180,7 +180,7 @@ function CoastSession({ leave }: { leave(): void }) {
               {ALL_SITES.map(id => <button type="button" key={id} data-part={'coast-roof-' + id}
                 aria-pressed={roof === id} disabled={!ready} onClick={() => setRoof(id)}>{T.stations[id]}</button>)}
             </div>
-            <p>{T[roof]}{T.base}</p>
+            <p>{T[roof]}{STR.common.sentenceGap}{T.base}</p>
             <p>{T.choose}</p>
             <strong data-part="coast-cost">{run.cost}</strong>
           </div>

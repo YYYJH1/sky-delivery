@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DISTRICTS, MOUNTAIN_DISTRICTS, RULE_IDS, STR, fmt, ruleCard } from '../src/content/strings.zh.ts';
+import { DISTRICTS, MOUNTAIN_DISTRICTS, RULE_IDS, STR, fmt, ruleCard } from '../src/content/strings.ts';
 import { advance } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { PRIO_KEY, PRIO_RULES, computeBoard, offeredRules } from '../src/ui/board.ts';

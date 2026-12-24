@@ -3,10 +3,11 @@
 // 入口用 ForecastPlan 描述，由 forecastAction 转成推演请求，由 forecastOptionName 生成名称。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, districtName, fmt, peakName, ruleCard, stationNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.zh.ts';
-import { GROUP_MEAL_LINE, forecastChargeLimit, isUnlocked } from '../core/index.ts';
+import { STR, districtName, fmt, peakName, ruleCard, stationNumeral } from '../content/strings.ts';
+import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.ts';
+import { FORECAST_V1, GROUP_MEAL_LINE, forecastChargeLimit, isUnlocked } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
+import { signTestThreshold } from '../app/index.ts';
 import type { ForecastAction, ForecastDone } from '../app/index.ts';
 import { ruleCommand } from './board.ts';
 import { businessLineName, businessTierName } from './business.ts';
@@ -175,9 +176,9 @@ export function forecastInfo(state: SimState): ForecastInfo | null {
   return { charges: campaign.forecast.charges, max: forecastChargeLimit(state) };
 }
 
-/** 改装单顶部的一行：推演次数 {count}/{max}。 */
+/** 改装单顶部和推演单末尾的一行：还剩几次，最多几次，什么时候再加。 */
 export function chargesText(info: ForecastInfo): string {
-  return fmt(STR.hud.forecast.charges, { count: info.charges, max: info.max });
+  return fmt(STR.hud.forecast.charges, { count: info.charges, max: info.max, gain: FORECAST_V1.chargesPerPeak });
 }
 
 /** 一个「推演」按钮：写什么字，次数用完了变淡，推演进行中写「推演中」、不能再点。 */
@@ -299,13 +300,27 @@ export function failedView(option: ForecastPlan, reason: string, city?: CityId):
 }
 
 /**
+ * 推演单的结论。核心的判定把持平的次数也算进去，门槛高。持平很多、有差别的那些次又几乎都偏向一边时，
+ * 只看有差别的次数已经够门槛，写「略多」或「略少」，平均值要和它同一个方向。
+ */
+export function verdictText(result: ForecastDone): string {
+  const text = STR.hud.forecast.verdict;
+  const { better, worse, meanOnTime, verdict } = result;
+  if (verdict !== 'unclear') return text[verdict];
+  const need = signTestThreshold(better + worse);
+  if (better >= need && meanOnTime >= ON_TIME_EVEN) return text.slightlyBetter;
+  if (worse >= need && meanOnTime <= -ON_TIME_EVEN) return text.slightlyWorse;
+  return text.unclear;
+}
+
+/**
  * 推演单在标题后先给结论，再列记号、次数、准时订单、收入和统计范围。
  */
 export function doneView(option: ForecastPlan, result: ForecastDone, city?: CityId): ForecastDoneView {
   return {
     phase: 'done',
     title: titleOf(option, city),
-    verdict: STR.hud.forecast.verdict[result.verdict],
+    verdict: verdictText(result),
     marks: forecastMarks(result.onTimeDiffs),
     tally: fmt(STR.hud.forecast.tally, { runs: result.sequences, better: result.better, worse: result.worse }),
     onTime: onTimeText(result.meanOnTime),

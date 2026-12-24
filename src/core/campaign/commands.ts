@@ -38,11 +38,11 @@ import { transferNeeded } from '../transfer/plan.ts';
 import { transferStationAt, transferStationCount, transferUsers } from '../transfer/stations.ts';
 import { applyDispatcher, createDispatcher, DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, dispatcherAvailable, dispatchPeriodAt } from './dispatcher.ts';
 import { districtOpenPrice } from './city-rules.ts';
-import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationSlots, stationBayCap } from './landing-pads.ts';
+import { isLandingPad, landingPadCount, landingPadLimit, landingPadMerchants, landingPadPrice, regularStationCount, regularStationSlots, stationBayCap, stationPriceCount } from './landing-pads.ts';
 import { eastStationShown, refreshShops, southMarketShown } from './map.ts';
 import { officePreparationUntilDay } from './opening.ts';
 import { nextOperatingWeek, operatingWeekAvailable, operatingWeekDonorDrones, operatingWeekFocus, operatingWeekMealEditDay, operatingWeekMealPlan, operatingWeekSupportEditDay, weekCommissions, OPERATING_WEEK_DAYS } from './operating-week.ts';
-import { batteryPrice, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, fleetUpgradePrice, gatePrice, gateUpgradesTotal, maxStationsOf, mechanicPrice, nearestLandingPrice, stationPrice } from './prices.ts';
+import { batteryPrice, bayPrice, cargoPrice, doubleBoxPrice, dronePrice, fleetUpgradePrice, gatePrice, gateUpgradesTotal, mechanicPrice, nearestLandingPrice, stationPrice } from './prices.ts';
 import { campusOpeningBudget, procurementAvailable, specialistHiringBudget } from './procurement.ts';
 import { applyServiceReward, milestoneOptions } from './progress.ts';
 import { DECORATIONS, canDecorate, isAnniversaryDecoration, decorationsAvailable, neighborhoodAvailable } from './neighborhood.ts';
@@ -150,8 +150,8 @@ export type CommandFailure =
   | 'transferBusy' // 有飞机正在飞往、排队或充电，这座充电站现在退不了
   | 'transferNeeded' // 有飞机在送远途的路线，送完要靠这座充电站充电，现在退不了
   | 'notEnoughMoney' // 余额不够
-  | 'priceTagsLocked' // 价签还没开放：第一次日结之后余额达到内容表里的数才开放
-  | 'doubleBoxLocked' // 双层货箱还没开放：它随价签开放，价签没开放时先报 priceTagsLocked，所以只有状态被外部改过之后才会遇到
+  | 'priceTagsLocked' // 价签还没开放：第一次日结之后余额达到内容表里的数才开放。带 campaign.earlyDays 的局更早，见 unlocks.ts 的 refreshUnlocks
+  | 'doubleBoxLocked' // 双层货箱还没开放：带 campaign.earlyDays 的局价签在资金够买第一架无人机时开放，双层货箱等第一次日结。别的局里它随价签开放，遇不到
   | 'postEndingLocked'
   | 'needDoubleBox'
   | 'roofNotNearby'
@@ -217,7 +217,8 @@ function fail(reason: CommandFailure, kind: PriceKind = 'free', price = 0): Eval
   return { ok: false, reason, kind, price };
 }
 
-function upgradePrice(campaign: CampaignState, price: number): number {
+/** 改装现在的价格：手里有半价机会时是一半，向上取整。 */
+export function upgradePrice(campaign: CampaignState, price: number): number {
   return campaign.progress.rewards.discounts > 0 ? Math.ceil(price / 2) : price;
 }
 
@@ -282,7 +283,7 @@ function evaluate(state: SimState, command: Command): Evaluation {
       const roof = Number.isInteger(command.roof) ? mapForCity(city).roofs[command.roof] : undefined;
       if (roof === undefined || campaign.roofStation[command.roof] === undefined) return fail('unknownTarget', 'buy');
       const pad = command.type === 'buildLandingPad';
-      const count = pad ? landingPadCount(state) : maxStationsOf(city) - regularStationSlots(state, 0);
+      const count = pad ? landingPadCount(state) : stationPriceCount(state, roof.district);
       const price = pad ? landingPadPrice(count, command.roof, city) : stationPrice(count, command.roof, city);
       if (!isUnlocked(state, 'priceTags')) return fail('priceTagsLocked', 'buy', price);
       if (campaign.districts[roof.district]?.open !== true) return fail('districtClosed', 'buy', price);
@@ -1059,7 +1060,9 @@ function evaluate(state: SimState, command: Command): Evaluation {
 
     case 'claimMilestoneReward': {
       const milestone = campaign.progress.milestones.find((item) => item.id === command.milestone);
-      if (milestone === undefined || !milestoneOptions(campaign.progress, command.milestone).includes(command.reward)) return fail('milestoneRewardUnavailable');
+      if (milestone === undefined || !milestoneOptions(campaign.progress, command.milestone, regularStationCount(state)).includes(command.reward)) {
+        return fail('milestoneRewardUnavailable');
+      }
       return plan('free', 0, () => {
         applyServiceReward(campaign.progress, milestone, command.reward);
         return -1;

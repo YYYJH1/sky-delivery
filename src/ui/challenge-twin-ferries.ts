@@ -3,7 +3,7 @@
 // 建站、加停机位、配飞机的规则在关卡会话的命令过滤里，这里只把它在界面上摆出来，不另算一遍。
 import { TWIN_FERRIES_BIG_BAYS, TWIN_FERRIES_CHALLENGE, TWIN_FERRIES_SHOPS, TWIN_FERRIES_SITE_CAP, twinFerriesRole } from '../app/index.ts';
 import type { TwinFerriesKind, TwinFerriesRole, TwinFerriesSite, TwinFerriesView } from '../app/index.ts';
-import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
+import { SHOPS, STR, fmt } from '../content/strings.ts';
 import { regularStationSlots } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import type { BuyLine } from './card.ts';

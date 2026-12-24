@@ -1,6 +1,6 @@
 import { useMemo } from 'preact/hooks';
 import { BASE_COLORS as C } from '../content/palette.ts';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { COAST, COAST_MAPS } from './coast.ts';
 import type { CoastFrame, CoastLayout, CoastPlan, CoastPoint, CoastRoof } from './coast.ts';
 

@@ -4,8 +4,8 @@
 import { MAP_V1 } from '../content/map_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
 import type { MapV1 } from '../content/table_types.ts';
-import { districtName } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { districtName } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { stationBayCap, mapForCity } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import { MAX_ZOOM, fitCamera, snapToDevice, worldRectToScreen } from '../render/camera.ts';
@@ -15,10 +15,12 @@ import type { Label, StationRoof } from '../render/city-types.ts';
 import type { DistrictMode } from '../render/districts.ts';
 import { mapRegion, planMapBoard } from '../render/map-spec.ts';
 import type { MapPlan } from '../render/map-spec.ts';
-import type { Board, Rect } from '../render/geometry.ts';
+import type { Board, Rect, Vec } from '../render/geometry.ts';
 import { stationRoofRect } from '../render/scene.ts';
 import type { CandidateRoof } from './roofs.ts';
 import type { DistrictAnchor, StationAnchor } from './state.ts';
+import { stripCamera, stripCover } from './strip.ts';
+import type { StripPane } from './strip.ts';
 
 export interface MapLayout extends MapPlan {
   readonly districts: readonly Rect[];
@@ -42,6 +44,8 @@ export interface WindowGeometry {
   readonly dpr: number;
   /** 界面物件的缩放，顶部和底部给界面物件留的高度跟着它走。 */
   readonly uiScale: number;
+  /** 窄条界面里地图占哪一段、镜头对着哪里（strip.ts）。不是窄条时没有这一项。 */
+  readonly strip?: StripPane;
 }
 
 /** 顶部给小票、日程纸条、速度纸条留 100，底部给价签和片区纸条留 24，都按界面物件的缩放。 */
@@ -86,9 +90,11 @@ export const SIDE_MARGIN = 24;
  * 所以只有一个小片区时地图也不会放得比缩放 1 还大。
  * 框住的片区宽，右边会压到调度台下面去（店名和街区被盖住）时，让出调度台的位置：地图放进左边 SIDE_MARGIN 和调度台之间，
  * 缩放小一点，往左挪一点。只有老街，或者三个片区都在（窗口里左右本来就空着）时不用让。
+ * 窄条界面里不整张放进来，缩放和位置由 strip.ts 定。
  */
 export function cameraFor(view: WindowGeometry, framed?: Framed, layout: MapLayout = MAP_PLAN): Camera {
   const content = contentFor(framed, layout);
+  if (view.strip !== undefined) return stripCamera(content, view, view.strip);
   const insets = insetsFor(view.uiScale);
   const cap = MAX_ZOOM * view.uiScale;
   const whole = fitCamera(content, view.width, view.height, insets, view.dpr, cap);
@@ -98,6 +104,11 @@ export function cameraFor(view: WindowGeometry, framed?: Framed, layout: MapLayo
   if (right <= view.width - strip + 1e-6) return whole;
   const narrow = fitCamera(content, view.width - strip - margin, view.height, insets, view.dpr, cap);
   return { scale: narrow.scale, x: snapToDevice(narrow.x + margin, view.dpr), y: narrow.y };
+}
+
+/** 窄条界面里镜头能挪到的全部地方，画板坐标。镜头不能拖动时为 null。 */
+export function reachFor(view: WindowGeometry, content: Rect): Rect | null {
+  return view.strip === undefined ? null : stripCover(content, view, view.strip);
 }
 
 /** 站建在哪块候选屋顶上（地图 v1 里 roofs 的下标）。没有经营模式的记录时为 null。 */
@@ -148,6 +159,15 @@ export function stationBoxes(state: SimState, roofs: ReadonlyMap<number, Station
     if (annex !== undefined) out.push({ id: s.id, rect: annex.rect });
   }
   return out;
+}
+
+/** 还在用的站点的中心，画板坐标，窄条的镜头开局对着这里。一座站也没有时是第一个片区的中心。 */
+export function stationsCenter(state: SimState, board: Board): Vec {
+  const stations = state.stations.filter((s) => !s.removed);
+  const home = state.world.districts[0];
+  const spots = stations.length > 0 ? stations : home === undefined ? [] : [{ x: (home.x0 + home.x1) / 2, y: (home.y0 + home.y1) / 2 }];
+  const count = Math.max(1, spots.length);
+  return board.toBoard(spots.reduce((sum, s) => sum + s.x, 0) / count, spots.reduce((sum, s) => sum + s.y, 0) / count);
 }
 
 /** 选屋顶时的一块候选屋顶在世界里的矩形。 */

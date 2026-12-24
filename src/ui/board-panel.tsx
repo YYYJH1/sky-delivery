@@ -5,7 +5,7 @@
 // 底部用一段胶带贴着一张小票条，写上一场同类高峰的结果。
 // 每张磁贴上有「演示」按钮，点了翻到背面：磁贴下面多出一幅循环播放的小图，画这张卡的规则（card-demo.ts 的脚本，card-demo-draw.ts 的画法）。
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { themeFor } from '../render/look.ts';
 import { actions, boardOpen, pickingDistrict } from './state.ts';
 import type { BoardCard, BoardColumn, BoardView } from './board.ts';

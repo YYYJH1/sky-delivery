@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { MemoryStore, citySlotOptions, readCareerCatalog, rememberCareer, saveGame, startCareer } from '../src/save/index.ts';
 import { bootCity, newCampaign } from '../src/ui/boot.ts';
 import { challengeIds, challengeUrl } from '../src/ui/challenge-mode.ts';
@@ -62,7 +62,7 @@ describe('什么时候显示标题画面：每次打开游戏先显示', () => {
     expect(showsTitle('?city=waterTown&career=1&challenge=water-market')).toBe(false);
   });
 
-  it('截图脚本现有场景的网址都不显示标题画面', () => {
+  it('带调试参数的网址都不显示标题画面', () => {
     const queries = [
       '?seed=42&ff=100&readtips=1&pause=1',
       '?seed=42&ff=100&money=500&unlock=priceTags&readtips=1&pause=1',
@@ -404,6 +404,8 @@ describe('词表：标题画面、菜单里新增的两项、设置页、制作�
         fullscreen: '全屏',
         enterFullscreen: '进入全屏',
         exitFullscreen: '退出全屏',
+        language: '语言',
+        languageName: '中文',
         version: '版本',
         close: '关闭',
       },

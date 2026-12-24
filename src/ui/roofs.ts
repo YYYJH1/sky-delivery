@@ -3,7 +3,7 @@
 // 每块屋顶显示两行：大小、停机位上限、价格，以及飞到本片区的店和楼平均要几秒。
 // 纯函数，不碰 DOM。
 import type { RoofSize } from '../content/table_types.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { LANDING_PADS_V1, SPEED, bayCap, bayPrice, dronePrice, fleetFlightSpeed, nearbyRoof, quoteCommand, mapForCity } from '../core/index.ts';
 import type { CommandFailure, SimState } from '../core/index.ts';
 

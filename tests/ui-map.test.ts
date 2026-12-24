@@ -19,12 +19,19 @@ import {
   CARD_BOTTOM_RESERVE,
   CARD_GAP,
   CARD_HEIGHT,
+  CARD_NOTE_GAP,
+  CARD_SPARE,
   CARD_WIDTH,
   LEADER_MIN_GAP,
   ROOF_LABEL_RINGS,
+  TOAST_BOTTOM,
   TOOLTIP_OFFSET,
   cardPlacement,
   estimateWidth,
+  cardHoldKey,
+  holdCardHeight,
+  holdNote,
+  isFree,
   layoutRoofLabels,
   leaderBetween,
   overlapArea,
@@ -34,9 +41,12 @@ import {
   rectsOverlap,
   roofLabelFontPx,
   separateTags,
+  toastPlacement,
   tooltipPlacement,
+  tooltipYields,
 } from '../src/ui/map-layout.ts';
-import type { LabelRequest, Rect } from '../src/ui/map-layout.ts';
+import type { LabelRequest, Rect, ToastPlace } from '../src/ui/map-layout.ts';
+import { QUEUED_MS } from '../src/render/moments.ts';
 import {
   BOARD_STRIP,
   DISTRICT_RECTS,
@@ -90,7 +100,7 @@ function targetsOf(state: SimState, options: { roofs?: ReturnType<typeof candida
 
 describe('窗口的缩放', () => {
   it('以 1920×1080 为基准等比缩放：1920×1080 是 1，1280×720 是 2/3', () => {
-    expect(windowViewFor(1920, 1080)).toEqual({ width: 1920, height: 1080, scale: 1 });
+    expect(windowViewFor(1920, 1080)).toEqual({ width: 1920, height: 1080, scale: 1, strip: false });
     expect(windowViewFor(1280, 720).scale).toBeCloseTo(2 / 3, 12);
   });
 
@@ -910,10 +920,69 @@ describe('悬停提示的位置', () => {
     expect(p.left).toBeGreaterThanOrEqual(4);
     expect(p.top).toBeGreaterThanOrEqual(4);
   });
+
+  it('刚点过的订单写着排到第几，这一会儿不出提示，过了时间或者换一张订单照常出', () => {
+    expect(tooltipYields(null, 7, 5000)).toBe(false);
+    const pressed = { order: 7, atMs: 1000 };
+    expect(tooltipYields(pressed, 7, 1000)).toBe(true);
+    expect(tooltipYields(pressed, 7, 1000 + QUEUED_MS - 1)).toBe(true);
+    expect(tooltipYields(pressed, 7, 1000 + QUEUED_MS)).toBe(false);
+    expect(tooltipYields(pressed, 8, 1001)).toBe(false);
+  });
+});
+
+describe('纸条留在原处', () => {
+  const bounds = { x: 12, y: 12, w: 1256, h: 696 };
+  const sheet = { x: 628, y: 196, w: 226, h: 318 };
+
+  it('没有别的纸条压住、整张在窗口里就能留，挨着边也算没压住', () => {
+    expect(isFree(sheet, [], bounds)).toBe(true);
+    expect(isFree(sheet, [{ x: 854, y: 156, w: 179, h: 403 }, { x: 390, y: 14, w: 499, h: 55 }], bounds)).toBe(true);
+    // 旁边的小卡变宽了一点，压到它
+    expect(isFree(sheet, [{ x: 853, y: 156, w: 179, h: 403 }], bounds)).toBe(false);
+  });
+
+  it('变高之后伸出窗口就不能留', () => {
+    expect(isFree({ ...sheet, h: 512 }, [], bounds)).toBe(true);
+    expect(isFree({ ...sheet, h: 513 }, [], bounds)).toBe(false);
+    expect(isFree({ ...sheet, x: 11 }, [], bounds)).toBe(false);
+    expect(isFree({ ...sheet, y: 11 }, [], bounds)).toBe(false);
+    expect(isFree({ ...sheet, x: 1043 }, [], bounds)).toBe(false);
+  });
 });
 
 describe('站点小卡的位置', () => {
   const at = { x: 600, y: 400, w: 100, h: 80 };
+
+  it('小卡摆放用的高度只增不减：第一次打开时多留 CARD_SPARE，换了卡或者窗口变了重新算', () => {
+    expect(CARD_SPARE).toBe(96);
+    expect(cardHoldKey('station:0', { width: 1280, height: 720 })).toBe('station:0:1280x720');
+    const first = holdCardHeight(null, 'station:0:1280x720', 400);
+    expect(first).toEqual({ key: 'station:0:1280x720', height: 400 + CARD_SPARE, note: null });
+    // 变矮，或者长高不超过多留的部分，连对象都不换
+    for (const measured of [300, 400, 400 + CARD_SPARE]) expect(holdCardHeight(first, first.key, measured)).toBe(first);
+    const taller = holdCardHeight(first, first.key, 500);
+    expect(taller).toEqual({ key: first.key, height: 500, note: null });
+    expect(holdCardHeight(taller, first.key, 450)).toBe(taller);
+    expect(holdCardHeight(taller, 'station:1:1280x720', 300)).toEqual({ key: 'station:1:1280x720', height: 300 + CARD_SPARE, note: null });
+    expect(holdCardHeight(taller, 'station:0:1920x1080', 500).height).toBe(500 + CARD_SPARE);
+  });
+
+  it('小卡开着时片区纸条占过的地方只增不减：变矮和收起都不换对象，变高、变宽时并进来，换了卡重新算', () => {
+    const open = holdCardHeight(null, 'station:0:1280x720', 400);
+    expect(holdNote(open, null)).toBe(open);
+    const four = holdNote(open, { x: 500, y: 600, w: 300, h: 100 });
+    expect(four).toEqual({ ...open, note: { x: 500, y: 600, w: 300, h: 100 } });
+    // 纸条贴着窗口底边：少一行时上沿往下，下沿不动
+    expect(holdNote(four, { x: 500, y: 623, w: 300, h: 77 })).toBe(four);
+    expect(holdNote(four, null)).toBe(four);
+    expect(holdNote(four, { x: 450, y: 580, w: 400, h: 120 }).note).toEqual({ x: 450, y: 580, w: 400, h: 120 });
+    // 变矮的同时变宽：上沿留着，左右并进来
+    expect(holdNote(four, { x: 450, y: 623, w: 320, h: 77 }).note).toEqual({ x: 450, y: 600, w: 350, h: 100 });
+    // 小卡变高时纸条不丢，换一张卡重新量
+    expect(holdCardHeight(four, four.key, 600).note).toEqual(four.note);
+    expect(holdCardHeight(four, 'station:1:1280x720', 300).note).toBeNull();
+  });
 
   it('改装单展开时，左侧站点的小卡向右让开改装单', () => {
     const station = { ...at, x: 275 };
@@ -987,6 +1056,68 @@ describe('站点小卡的位置', () => {
     expect(1100 + 30 + CARD_GAP * (2 / 3) + CARD_WIDTH * (2 / 3)).toBeGreaterThan(1280 - 8);
     expect(wide.flip).toBe(true);
   });
+
+  it('不给纸条时和以前一样：floor 是窗口下沿往上 CARD_BOTTOM_RESERVE 的那条线，按窗口缩放', () => {
+    expect(cardPlacement(at, 1920, 1080, 1)).toEqual({ left: 600 + 50 + CARD_GAP, top: 360, flip: false, floor: 1080 - CARD_BOTTOM_RESERVE });
+    const scale = 2 / 3;
+    const small = cardPlacement({ x: 600, y: 700, w: 60, h: 40 }, 1280, 720, scale);
+    expect(small.floor).toBeCloseTo(720 - CARD_BOTTOM_RESERVE * scale, 9);
+    expect(small.top).toBeCloseTo(720 - (CARD_BOTTOM_RESERVE + CARD_HEIGHT) * scale, 9);
+  });
+
+  it('片区纸条和小卡左右相交、比预留的地方高：下沿停在纸条上方，空 CARD_NOTE_GAP，两种窗口都一样', () => {
+    for (const [width, height, scale, noteTop] of [[1280, 720, 2 / 3, 590], [1920, 1080, 1, 880]] as const) {
+      const station = { x: width / 2 - 40, y: height - 100, w: 60, h: 40 };
+      const note: Rect = { x: width / 2 - 100, y: noteTop, w: 400, h: height - noteTop };
+      const p = cardPlacement(station, width, height, scale, CARD_HEIGHT, false, note);
+      expect(p.floor, `${width}`).toBeCloseTo(noteTop - CARD_NOTE_GAP * scale, 9);
+      // 小卡的下沿正好停在 floor 上：不压过去，也不多提
+      expect(p.top + CARD_HEIGHT * scale, `${width}`).toBeCloseTo(p.floor, 9);
+    }
+  });
+
+  it('片区纸条和小卡左右不相交时不受它影响，刚好挨着边也不算相交', () => {
+    const station = { x: 600, y: 900, w: 100, h: 80 };
+    const plain = cardPlacement(station, 1920, 1080, 1);
+    expect(plain.flip).toBe(false);
+    const withNote = (x: number) => cardPlacement(station, 1920, 1080, 1, CARD_HEIGHT, false, { x, y: 700, w: 200, h: 380 });
+    // 整张在小卡左边，右沿贴着小卡左沿；整张在右边，左沿贴着小卡右沿
+    expect(withNote(plain.left - 200)).toEqual(plain);
+    expect(withNote(plain.left + CARD_WIDTH)).toEqual(plain);
+    // 两边各伸进去 1 像素就算相交
+    expect(withNote(plain.left - 199).floor).toBe(700 - CARD_NOTE_GAP);
+    expect(withNote(plain.left + CARD_WIDTH - 1).floor).toBe(700 - CARD_NOTE_GAP);
+  });
+
+  it('片区纸条很矮、上沿在预留线以下时，floor 仍是预留线', () => {
+    const station = { x: 600, y: 900, w: 100, h: 80 };
+    const plain = cardPlacement(station, 1920, 1080, 1);
+    const note: Rect = { x: 600, y: 1080 - CARD_BOTTOM_RESERVE + 40, w: 400, h: 40 };
+    const p = cardPlacement(station, 1920, 1080, 1, CARD_HEIGHT, false, note);
+    expect(p.floor).toBe(1080 - CARD_BOTTOM_RESERVE);
+    expect(p).toEqual(plain);
+  });
+
+  it('小卡摆在站左边时，按它实际占的左右范围算是否和纸条相交', () => {
+    const station = { x: 1800, y: 900, w: 100, h: 80 };
+    const plain = cardPlacement(station, 1920, 1080, 1);
+    expect(plain.flip).toBe(true);
+    const floorWith = (x: number): number => cardPlacement(station, 1920, 1080, 1, CARD_HEIGHT, false, { x, y: 700, w: 100, h: 380 }).floor;
+    // flip 时 left 是小卡的右沿，小卡占 left - CARD_WIDTH 到 left
+    expect(floorWith(plain.left - CARD_WIDTH)).toBe(700 - CARD_NOTE_GAP);
+    expect(floorWith(plain.left - 100)).toBe(700 - CARD_NOTE_GAP);
+    expect(floorWith(plain.left)).toBe(plain.floor);
+    expect(floorWith(plain.left - CARD_WIDTH - 100)).toBe(plain.floor);
+  });
+
+  it('纸条上方放不下整张小卡时上沿停在 8，不顶出窗口', () => {
+    const scale = 2 / 3;
+    const note: Rect = { x: 0, y: 200, w: 1280, h: 520 };
+    const p = cardPlacement({ x: 640, y: 500, w: 60, h: 40 }, 1280, 720, scale, CARD_HEIGHT, false, note);
+    expect(p.floor).toBeCloseTo(200 - CARD_NOTE_GAP * scale, 9);
+    expect(p.floor - CARD_HEIGHT * scale).toBeLessThan(8);
+    expect(p.top).toBe(8);
+  });
 });
 
 describe('价签错开', () => {
@@ -1018,5 +1149,52 @@ describe('价签错开', () => {
     const out = separateTags(tags, W, H);
     for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) expect(overlapping(out[i]!, out[j]!), `${String(i)} 和 ${String(j)}`).toBe(false);
     out.forEach((tag, i) => expect(Math.abs(tag.y - tags[i]!.y)).toBeLessThan(80));
+  });
+});
+
+describe('系统提示的位置', () => {
+  const at = (place: ToastPlace, size: { w: number; h: number }, width: number, height: number, scale: number): Rect =>
+    ({ x: (width - size.w) / 2 + place.dx, y: height - place.bottom * scale - size.h, w: size.w, h: size.h });
+  const size = { w: 260, h: 48 };
+
+  it('片区纸条收起，或者只有一行高时，在底边正中，离底边还是平时那么远', () => {
+    const usual = { bottom: TOAST_BOTTOM, dx: 0 };
+    expect(toastPlacement(size, null, null, 1920, 1080, 1)).toEqual(usual);
+    expect(toastPlacement(size, { x: 700, y: 1080 - TOAST_BOTTOM + CARD_NOTE_GAP, w: 800, h: 60 }, null, 1920, 1080, 1)).toEqual(usual);
+    expect(toastPlacement(size, { x: 700, y: 1020, w: 800, h: 40 }, null, 1920, 1080, 1)).toEqual(usual);
+  });
+
+  it('片区纸条写到几行时停在它上方，空 CARD_NOTE_GAP，两种窗口都一样', () => {
+    for (const [width, height, scale, noteTop] of [[1280, 720, 2 / 3, 590], [1920, 1080, 1, 900]] as const) {
+      const place = toastPlacement(size, { x: 400, y: noteTop, w: 600, h: height - noteTop - 20 }, null, width, height, scale);
+      expect(place.dx, `${width}`).toBe(0);
+      expect(height - place.bottom * scale, `${width}`).toBeCloseTo(noteTop - CARD_NOTE_GAP * scale, 9);
+    }
+  });
+
+  it('小卡伸到这里时往挪得少的一边让，不压住小卡', () => {
+    // 小卡在正中偏右，往左让。换到偏左，往右让
+    for (const [x, sign] of [[940, -1], [700, 1]] as const) {
+      const card: Rect = { x, y: 500, w: 270, h: 460 };
+      const place = toastPlacement(size, null, card, 1920, 1080, 1);
+      expect(Math.sign(place.dx), `${x}`).toBe(sign);
+      const box = at(place, size, 1920, 1080, 1);
+      expect(rectsOverlap(box, card), `${x}`).toBe(false);
+      expect(sign < 0 ? card.x - (box.x + box.w) : box.x - (card.x + card.w), `${x}`).toBeCloseTo(CARD_NOTE_GAP, 9);
+    }
+  });
+
+  it('小卡没有伸到这里时不挪', () => {
+    expect(toastPlacement(size, null, { x: 940, y: 200, w: 270, h: 460 }, 1920, 1080, 1).dx).toBe(0);
+    expect(toastPlacement(size, null, { x: 1200, y: 500, w: 270, h: 460 }, 1920, 1080, 1).dx).toBe(0);
+  });
+
+  it('近的一边出窗口时换到另一边，两边都放不下就留在正中', () => {
+    const long = { w: 700, h: 48 };
+    // 往左要挪到 -100，出窗口了，换到右边
+    const card: Rect = { x: 610, y: 500, w: 270, h: 460 };
+    const place = toastPlacement(long, null, card, 1920, 1080, 1);
+    expect(at(place, long, 1920, 1080, 1).x).toBe(card.x + card.w + CARD_NOTE_GAP);
+    expect(toastPlacement({ w: 900, h: 48 }, null, card, 1280, 1080, 1).dx).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import { isAnniversaryDecoration } from '../core/index.ts';
 import { ROOF_ART } from '../content/roof-art.ts';
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { context2d, fillWith, makeCanvas, polyline, rect, strokeWith } from './draw/ctx.ts';
 import type { Ctx } from './draw/ctx.ts';
 import { drawClotheslineDecoration, drawDovecoteDecoration, drawWindsockDecoration } from './draw/decorations.ts';
@@ -21,6 +21,7 @@ import {
   drawLateMark,
   drawOnTimeMark,
   drawRail,
+  drawRipple,
   drawSlot,
   drawStaffDot,
   drawStationRoof,
@@ -35,6 +36,8 @@ import { MAX_CARGO_BOXES } from './ground.ts';
 import { GATE_MAX_LEVEL, gateExtent } from './layout.ts';
 import { mapStationColor, withAlpha } from './look.ts';
 import type { Theme } from './look.ts';
+import { staffPlates } from './staff-plates.ts';
+import { textEm } from './text-width.ts';
 import type { Decoration } from '../core/index.ts';
 
 /**
@@ -49,6 +52,13 @@ const STATUS_FONT = 12;
 const STATUS_HEIGHT = 18;
 /** 最多留着多少条状态一行的纹理。 */
 const STATUS_KEEP = 24;
+/** 向外走的一圈细线画多大，画板单位，精灵放大 1 倍时就是这么大。 */
+export const RIPPLE_RADIUS = 30;
+/** 雨棚伸出多长，条纹多深：平时，和高峰的下单时段里。 */
+const AWNING_REST = { depth: 7, stripe: 0.55 } as const;
+const AWNING_BUSY = { depth: 10.5, stripe: 1 } as const;
+/** 平时的雨棚是高峰里的几成长。 */
+export const AWNING_REST_SHARE = AWNING_REST.depth / AWNING_BUSY.depth;
 const ATLAS_SIZE = 2048;
 const PAD = 2;
 
@@ -103,6 +113,11 @@ class Packer {
     const source = new CanvasSource({ resource: this.canvas, resolution: TEXTURE_RESOLUTION, scaleMode: 'linear', autoGenerateMipmaps: mipmaps });
     return this.cells.map((c) => new Texture({ source, frame: c.rect, defaultAnchor: c.anchor }));
   }
+}
+
+/** 人物名牌的宽：取姓名和职务里较长的一个，汉字按一个字 14 像素。 */
+export function staffPlateWidth(name: string, title: string | null): number {
+  return Math.max(44, Math.ceil(Math.max(textEm(name, 'SkyHand'), textEm(title ?? '', 'SkySerif')) * 14) + 10);
 }
 
 /** 图集里的一张表：按下标取纹理。 */
@@ -160,19 +175,9 @@ export class Atlas {
     }
     key('slot', packer.add(24, 24, 12, 12, (ctx) => drawSlot(ctx, theme, 17)));
     // 地图人物和名牌
-    for (const [role, name, title] of [
-      ['clerk', STR.staff.dataClerk, null],
-      ['mechanic', STR.staff.mechanicName, STR.staff.mechanic],
-      ['procurement', STR.procurement.name, STR.procurement.role],
-      ['specialist', STR.business.specialistName, null],
-      ['dispatcher', STR.dispatchPlan.name, null],
-      ['stationAttendant', STR.staff.stationAttendantName, STR.staff.stationAttendant],
-      ['mealPacker', STR.staff.mealPackerName, STR.staff.mealPacker],
-      ['eastContact', STR.staff.eastContactName, STR.staff.eastContact],
-      ['coordinator', STR.staff.coordinatorName, STR.staff.coordinator],
-    ] as const) {
+    for (const [role, name, title] of staffPlates(STR)) {
       key(role, packer.add(24, 24, 12, 12, (ctx) => drawClerk(ctx, theme, role)));
-      const w = Math.max(44, Math.max(name.length, title?.length ?? 0) * 14 + 10);
+      const w = staffPlateWidth(name, title);
       const h = title === null ? 22 : 38;
       key(`${role}:name`, packer.add(w, h, w / 2, h / 2, (ctx) => {
         ctx.fillStyle = theme.plate;
@@ -228,9 +233,10 @@ export class Atlas {
     key('groundSelect', packer.add(34, 34, 17, 17, (ctx) => drawGroundSelection(ctx, theme)));
     // 充电站上正在充电的飞机旁边的闪电
     key('chargeMark', packer.add(CHARGE_MARK_TEXTURE.w, CHARGE_MARK_TEXTURE.h, CHARGE_MARK_TEXTURE.ox, CHARGE_MARK_TEXTURE.oy, (ctx) => drawChargeMark(ctx, theme)));
-    key('cancel', packer.add(14, 14, 7, 7, (ctx) => drawCancelMark(ctx, theme)));
-    key('ontime', packer.add(18, 18, 9, 9, (ctx) => drawOnTimeMark(ctx, theme)));
-    key('late', packer.add(18, 18, 9, 9, (ctx) => drawLateMark(ctx, theme)));
+    key('cancel', packer.add(18, 18, 9, 9, (ctx) => drawCancelMark(ctx, theme)));
+    key('ontime', packer.add(22, 22, 11, 11, (ctx) => drawOnTimeMark(ctx, theme)));
+    key('late', packer.add(22, 22, 11, 11, (ctx) => drawLateMark(ctx, theme)));
+    key('ripple', packer.add(68, 68, 34, 34, (ctx) => drawRipple(ctx, theme, RIPPLE_RADIUS)));
     key('white', packer.add(4, 4, 2, 2, (ctx) => {
       ctx.fillStyle = BASE_COLORS.slip;
       ctx.fillRect(-2, -2, 4, 4);
@@ -491,23 +497,53 @@ export class DynamicTextures {
 
   /**
    * 店的门面：雨棚和票杆，局部坐标 u 沿街边、v 朝街里，原点在街边的 u=0 处。
-   * awningStart 和 awningWidth 是雨棚的位置，rail 是票杆的两端。
+   * awningStart 和 awningWidth 是雨棚的位置，rail 是票杆的两端。busy 是高峰里的样子，雨棚伸得更长，条纹更深。
    */
-  shopFront(awningStart: number, awningWidth: number, railX0: number, railX1: number): Texture {
-    return this.cached(`sf:${awningStart}:${awningWidth}:${railX0}:${railX1}`, () => {
+  shopFront(awningStart: number, awningWidth: number, railX0: number, railX1: number, busy = false): Texture {
+    return this.cached(`sf:${awningStart}:${awningWidth}:${railX0}:${railX1}:${busy ? 1 : 0}`, () => {
       const minU = Math.min(awningStart, railX0) - 6;
       const maxU = Math.max(awningStart + awningWidth, railX1) + 6;
+      const awning = busy ? AWNING_BUSY : AWNING_REST;
       return standalone(
         maxU - minU,
         22,
         -minU,
         4,
         (ctx) => {
-          drawAwning(ctx, this.theme, awningStart, 0, awningWidth, 7);
+          drawAwning(ctx, this.theme, awningStart, 0, awningWidth, awning.depth, awning.stripe);
           drawRail(ctx, this.theme, railX0, 13, railX1);
         },
         this.mipmaps,
       );
+    });
+  }
+
+  /** 只有雨棚，高峰里的样子，原点在它的左上角。开高峰时雨棚从平时的长度拉出来，那一小段时间用它盖在门面上。 */
+  busyAwning(awningWidth: number): Texture {
+    return this.cached(`ba:${awningWidth}`, () =>
+      standalone(awningWidth + 6, AWNING_BUSY.depth + 4, 3, 1, (ctx) => drawAwning(ctx, this.theme, 0, 0, awningWidth, AWNING_BUSY.depth, AWNING_BUSY.stripe), this.mipmaps),
+    );
+  }
+
+  /** 地图上的手写短字，纸白描边，原点在字的正中。收入的数字用它：一天里只有十几种数，每种画一次。 */
+  note(text: string, size: number): Texture {
+    return this.cached(`nt:${size}:${text}`, () => {
+      const font = `${size}px ${this.fonts.hand}`;
+      const probe = context2d(makeCanvas(8, 8));
+      probe.font = font;
+      const w = Math.ceil(probe.measureText(text).width) + 10;
+      const h = size + 10;
+      return standalone(w, h, w / 2, h / 2, (ctx) => {
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = this.theme.pal.paper;
+        ctx.strokeText(text, 0, 1);
+        ctx.fillStyle = this.theme.pal.ink;
+        ctx.fillText(text, 0, 1);
+      }, this.mipmaps);
     });
   }
 

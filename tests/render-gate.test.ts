@@ -2,7 +2,7 @@
 // 都是 scene.ts 里的纯函数，不碰 Pixi 和画布：状态进，数据出。
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DroneState, STEPS_PER_SECOND } from '../src/core/index.ts';
 import type { Drone } from '../src/core/index.ts';
 import { markerUnits } from '../src/render/camera.ts';
@@ -10,7 +10,7 @@ import { STATION_SIZES } from '../src/render/city.ts';
 import { overlapArea } from '../src/render/geometry.ts';
 import type { Rect } from '../src/render/geometry.ts';
 import { GATE_BEAD, GATE_FIRST, GATE_MARGIN, GATE_MAX_LEVEL, GATE_REST, GATE_STEP, gateExtent, gateOuter, gateRings, landingCircle } from '../src/render/layout.ts';
-import { TAKEOFF_GRACE_STEPS, awaitsTakeoff, gateLevelOf, gateTurn, holdingSlots, labelSpots, pickLabelSpot, showsTakeoffWait, stackLines, takeoffCounts } from '../src/render/scene.ts';
+import { TAKEOFF_GRACE_STEPS, awaitsTakeoff, gateLevelOf, gateTurn, holdingSlots, labelSpots, pickLabelSpot, showsTakeoffWait, slideClear, stackLines, takeoffCounts } from '../src/render/scene.ts';
 import { quietState, must, withMoney } from './campaign-helpers.ts';
 import { CITY, stateOf, stepEach } from './helpers.ts';
 
@@ -438,6 +438,23 @@ describe('站点旁的字：等起飞和等降落两行叠成一块', () => {
     expect(pickLabelSpot(spots, 80, 20, wide, [], view)).toEqual({ x: 700, y: 700 });
     // 出了画面
     expect(pickLabelSpot([{ x: -50, y: 100 }, { x: 100, y: 100 }], 80, 20, [], [], view)).toEqual({ x: 100, y: 100 });
+  });
+
+  it('站点右边开着小卡：字的一头会藏到小卡底下时，宁可压住一点门面也换个位置', () => {
+    const view: Rect = { x: 0, y: 0, w: 1000, h: 1000 };
+    const card: Rect = { x: 530, y: 300, w: 180, h: 300 };
+    const front: Rect = { x: 380, y: 390, w: 20, h: 20 };
+    // 第一个位置有 10 像素宽的一头在小卡底下，第二个位置压住 15 像素宽的门面
+    const spots = [{ x: 500, y: 400 }, { x: 425, y: 400 }];
+    expect(pickLabelSpot(spots, 80, 20, [card, front], [], view)).toEqual({ x: 500, y: 400 });
+    // 渲染器把界面物件盖着的地方也当成已经放好的字
+    expect(pickLabelSpot(spots, 80, 20, [card, front], [card], view)).toEqual({ x: 425, y: 400 });
+    // 有一头伸到小卡底下的位置后面多一个挪开的，空 4，竖直方向不动。先轮到它，它什么也不压
+    expect(slideClear(spots, 80, 20, [card], 4)).toEqual([{ x: 500, y: 400 }, { x: 486, y: 400 }, { x: 425, y: 400 }]);
+    expect(pickLabelSpot(slideClear(spots, 80, 20, [card], 4), 80, 20, [card, front], [card], view)).toEqual({ x: 486, y: 400 });
+    // 小卡在左边时往右挪。大半块字都在小卡底下时不挪，免得离站点太远
+    expect(slideClear([{ x: 740, y: 400 }], 80, 20, [card], 4)).toEqual([{ x: 740, y: 400 }, { x: 754, y: 400 }]);
+    expect(slideClear([{ x: 600, y: 400 }], 80, 20, [card], 4)).toEqual([{ x: 600, y: 400 }]);
   });
 
   for (const k of [1, 1.5, 2.2]) {

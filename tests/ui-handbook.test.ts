@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DISTRICTS, STR, fmt, starNumeral } from '../src/content/strings.zh.ts';
+import { DISTRICTS, STR, fmt, starNumeral } from '../src/content/strings.ts';
 import { HANDBOOK_DECORATION_IDS, HANDBOOK_GOAL_IDS, HANDBOOK_V1 } from '../src/core/index.ts';
 import type { DayRecord, HandbookGoalId, SimState } from '../src/core/index.ts';
 import { bestText, goalText, handbookShown, handbookView } from '../src/ui/handbook.ts';

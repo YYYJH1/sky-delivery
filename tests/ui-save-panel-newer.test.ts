@@ -2,7 +2,7 @@
 // 版本号比这个游戏认识的新的存档不算损坏。预览和读档的读法一致。这样的存档不能读也不能往里写。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CityId } from '../src/content/cities_v1.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { advance, createState } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import {

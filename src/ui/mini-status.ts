@@ -1,7 +1,7 @@
 // 置顶小窗画面下方的一行文字，按先后取第一条有内容的：
 // 林晓、何晴、孟川、程悦当中第一个有状态的人，高峰进行中的准时数，其余时候的第几天和时刻。
 // 纯函数，只读游戏状态，不碰 DOM，不读系统时钟。
-import { STR, fmt, peakName } from '../content/strings.zh.ts';
+import { STR, fmt, peakName } from '../content/strings.ts';
 import { liveRows } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
 import type { StaffId } from '../render/scene.ts';

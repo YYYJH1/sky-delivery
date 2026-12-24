@@ -44,10 +44,40 @@ export function regularStationSlots(state: SimState, district?: number): number 
   return district === undefined ? oldSlots + marketSlots + eastSlots : oldSlots;
 }
 
+/**
+ * 第二座站的价是不是还留给写字楼区的第一座站。只有带 campaign.earlyDays 的局留，写字楼区有了常规站就不留了。
+ * 留着的时候，两处先建哪一处，加起来花的钱都一样，先在老街再建一座也不会让写字楼区的第一座站涨价。
+ */
+export function officeStationReserved(state: SimState): boolean {
+  const campaign = state.campaign;
+  if (campaign?.earlyDays === undefined) return false;
+  const roofs = mapForCity(state.config.city).roofs;
+  return !state.stations.some((station) => !station.removed && !isLandingPad(state, station.id) &&
+    roofs[campaign.stations[station.id]?.roof ?? -1]?.district === DISTRICT_OFFICE);
+}
+
+/**
+ * 在片区 district 建下一座常规站时，按已有几座站定价。一般就是现有的常规站数，不含南岸街市和东站街区自己的站位。
+ * 第二座站的价留给写字楼区时，在那里建按已有一座算，在别处建多算一座。
+ */
+export function stationPriceCount(state: SimState, district: number): number {
+  const count = maxStationsOf(state.config.city) - regularStationSlots(state, 0);
+  if (!officeStationReserved(state)) return count;
+  return district === DISTRICT_OFFICE ? 1 : count + 1;
+}
+
+/**
+ * 起降点要有两座常规站才谈得上，名额和阶段奖励里的起降点名额都按这个数判断。
+ * 两处数法不同：landingPadLimit 数建过的常规站，退站不撤回名额，阶段奖励只数现在在运营的（regularStationCount）。
+ */
+export function hasPadStations(count: number): boolean {
+  return count >= 2;
+}
+
 /** 建站后开放第一个名额，写字楼区到过三星后再开放一个。关闭站点或掉星不撤回名额。 */
 export function landingPadLimit(state: SimState): number {
   const campaign = state.campaign;
-  if (campaign === null || campaign.stations.filter((station) => station.kind !== 'landingPad').length < 2) return 0;
+  if (campaign === null || !hasPadStations(campaign.stations.filter((station) => station.kind !== 'landingPad').length)) return 0;
   const office = campaign.districts[DISTRICT_OFFICE];
   const eligible = (office?.open && office.star >= LANDING_PADS_V1.officeStar) ||
     campaign.days.some((day) => day.districts.some((district) =>

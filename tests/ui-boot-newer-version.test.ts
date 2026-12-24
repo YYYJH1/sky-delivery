@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createSession } from '../src/app/index.ts';
 import type { SessionHost } from '../src/app/index.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { advance } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { MemoryStore, SAVE_VERSION, citySlotOptions, listQuarantine, loadGame, saveGame, slotKey } from '../src/save/index.ts';

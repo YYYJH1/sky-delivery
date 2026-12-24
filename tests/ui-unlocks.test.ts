@@ -1,9 +1,11 @@
 // 按开放条件显示：价签、双层货箱、写字楼区和大学城的显示与开通价签，没开通的片区没有候选屋顶。
 // 开放条件本身在核心里，测试用核心导出的 unlock 打开，不绕过核心。价格取自价格表（ECONOMY_V1），重新校准之后这里不用改。
 import { describe, expect, it } from 'vitest';
+import { EARLY_DAYS_V1 } from '../src/content/early_days_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { applyCommand, isUnlocked, quoteCommand, refreshShops, refreshUnlocks, unlock } from '../src/core/index.ts';
+import { STR, fmt } from '../src/content/strings.ts';
+import { applyCommand, isUnlocked, openEarlyDays, quoteCommand, refreshShops, refreshUnlocks, unlock } from '../src/core/index.ts';
 import { worldToScreen } from '../src/render/camera.ts';
 import { districtModes } from '../src/render/scene.ts';
 import { pickDistrict } from '../src/ui/map-hit.ts';
@@ -35,6 +37,23 @@ describe('价签和改装：开放之前不显示', () => {
     expect(data(state).tagsShown).toBe(true);
     refreshUnlocks(state);
     expect(data(state).doubleBoxShown).toBe(true);
+  });
+
+  it('原城新开的局：开放之前小卡写资金到多少就能买无人机，停机位停满了或者价签开放了就不写', () => {
+    // 小卡写的是第一架无人机的价，内容表的开放门槛要和它相同
+    expect(EARLY_DAYS_V1.tagsAtMoney).toBe(ECONOMY_V1.droneBase);
+    const state = campaignState();
+    expect(data(state).stations[0]!.buySoon).toBeNull();
+    openEarlyDays(state);
+    const home = data(state).stations[0]!;
+    expect(home.freeBays).toBeGreaterThan(0);
+    expect(home.buySoon).toBe(fmt(STR.hud.card.buySoon, { price: ECONOMY_V1.droneBase }));
+    const bays = state.stations[0]!.bays;
+    state.stations[0]!.bays = home.drones;
+    expect(data(state).stations[0]!.buySoon).toBeNull();
+    state.stations[0]!.bays = bays;
+    unlock(state, 'priceTags');
+    expect(data(state).stations[0]!.buySoon).toBeNull();
   });
 
   it('价签出现之后改装单总是列出双层货箱，不看双层货箱的开放项', () => {

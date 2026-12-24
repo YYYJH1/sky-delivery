@@ -3,9 +3,11 @@
 // 界面里读游戏状态的地方都集中在这几个纯函数模块里（本文件、board.ts、note.ts、live.ts、tickets.ts、tips.ts、tags.ts、card.ts）。
 // 界面的部件只拿到这里算好的数据，不直接读状态。
 // 纯函数，不改状态，不碰 DOM，不读系统时钟。界面每秒最多算十次，所以要保持便宜。
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, districtName, fmt } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
+import { DEMO } from '../content/edition.ts';
 import type { RoofSize } from '../content/table_types.ts';
-import { DAY_STEPS, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, judgeable, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
+import { DAY_STEPS, RANGE, SPEED, DISTRICT_CAMPUS, DISTRICT_EAST_STATION, DISTRICT_SOUTH_MARKET, DroneState, LANDING_PADS_V1, dronePrice, earlyTagsPending, extensionRoof, fleetBatteryCapacity, fleetCruiseSpeed, endingDistrictCount, fleetOf, isLandingPad, isOriginalCity, isUnlocked, judgeable, landingPadCount, landingPadLimit, mapForCity, quoteCommand, regularStationCount, regularStationSlots, southMarketShown, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { quoteFleetExpansion } from '../app/index.ts';
 import { computeBoard } from './board.ts';
@@ -14,8 +16,9 @@ import type { DistrictActivitiesView } from './district-activities.ts';
 import type { BoardOffer, BoardView } from './board.ts';
 import { businessPanelView, earlyEventView, endingBreakfastTrial, mealProgress } from './business.ts';
 import type { BusinessPanelView, BusinessView, EventView } from './business.ts';
-import { buyLines, stationRecent } from './card.ts';
+import { buyLines, freeBaysOf, stationRecent } from './card.ts';
 import { dailyAirspace } from './daily-airspace.ts';
+import { demoLastDay } from './demo-end.ts';
 import type { DailyAirspaceView } from './daily-airspace.ts';
 import { dispatcherView } from './dispatcher.ts';
 import { groundView } from './ground.ts';
@@ -52,7 +55,7 @@ import { southFairView } from './south-fair.ts';
 import type { SouthFairView } from './south-fair.ts';
 import type { ServiceView } from './service.ts';
 import type { BusyCell, MarketBand, PeakKey } from './schedule.ts';
-import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, mechanicWork, nearbyLandingItem, openDistrictTags, padBundlePrice, stationTags, tripleBoxItem } from './tags.ts';
+import { OFFICE_STARTER_FLEET, OFFICE_STARTER_FLEET_PRICE, airPickupItem, buildStationPrompt, buildTag, doubleBoxItem, fleetUpgradeRows, gateItem, gateRows, mechanicOffer, mechanicWork, nearbyLandingItem, openDistrictTags, padBundlePrice, stationTags, tripleBoxItem } from './tags.ts';
 import type { MechanicOffer, OpenDistrictTag, StationTags, TagState, UpgradeItem } from './tags.ts';
 import { latestDayEnd, latestSummary } from './tickets.ts';
 import type { DayEndView, SummaryView } from './tickets.ts';
@@ -80,6 +83,8 @@ export interface StationCard {
   /** 站的编号，从 1 起，画在屋顶上。站可以退回再建，编号不回收，所以会超过站的个数。 */
   readonly number: number;
   readonly bays: number;
+  /** 空着的停机位：停机位减去归属本站的无人机占的数目，货运无人机一架占两个。 */
+  readonly freeBays: number;
   readonly bayLimit: number;
   readonly drones: number;
   /** 其中货运无人机的架数。 */
@@ -98,6 +103,8 @@ export interface StationCard {
   readonly gates: readonly [UpgradeItem, UpgradeItem];
   /** 最近一场高峰里这座站的一行，没有记录时只有一句话。 */
   readonly recent: StationRecent;
+  /** 价签还没开放、站里空着停机位时，写什么时候能买无人机和价格。只有原城新开的局有，其余为 null。 */
+  readonly buySoon: string | null;
   /** 本站可购买的几项：新增停机位、购买无人机、购买货运无人机（山城才有）、起降口的下一级。 */
   readonly buy: readonly BuyLine[];
   readonly fleetExpansion?: { readonly price: number; readonly shortfall: number };
@@ -136,6 +143,8 @@ export interface UiData {
   /** 余额，向下取整：显示的数够买什么，就真的能买。 */
   readonly balance: number;
   readonly service: ServiceView;
+  /** 试玩版的最后一天：两项目标已经达成，结束的那次日结还没有到。完整版里一直是 false。 */
+  readonly demoLastDay: boolean;
   readonly cityWeek: ReturnType<typeof cityWeek>;
   readonly shifts: ReturnType<typeof shiftReview>;
   readonly report: ReportView | null;
@@ -154,6 +163,8 @@ export interface UiData {
   readonly districtActivities: DistrictActivitiesView | null;
   readonly operatingWeek: OperatingWeekView | null;
   readonly lastStationSlot: boolean;
+  /** 选建站屋顶时的提示，见 buildStationPrompt。 */
+  readonly buildPrompt: string;
   readonly padBuild: (BuildInfo & { readonly count: number; readonly limit: number; readonly drones: number; readonly sequences: number }) | null;
   /** 还在用的站，按编号从小到大。 */
   readonly stations: readonly StationCard[];
@@ -168,12 +179,18 @@ export interface UiData {
   /** 就近降落：没开放，能买，或者买下之后的开关。 */
   readonly nearbyLanding: UpgradeItem;
   readonly fleetUpgrades: readonly UpgradeItem[];
-  readonly equipment: { readonly speed: number; readonly range: number; readonly capacity: number };
+  /** 巡航速度和满电航程是与基础机型比的百分数，每趟最多几份是份数。 */
+  readonly equipment: { readonly speedPct: number; readonly rangePct: number; readonly capacity: number };
   readonly mechanic: MechanicOffer | null;
   readonly mechanicWork: string | null;
   readonly procurement: ProcurementView | null;
-  /** 价签和改装面板要不要显示：第一次日结之后余额达到内容表里的数才开放，开放之前整排价签都不出现。 */
+  /**
+   * 价签和改装面板要不要显示，开放之前整排价签都不出现。
+   * 原城新开的局在第一场高峰小结之后开放，别的局在第一次日结之后、余额达到内容表里的数时开放。
+   */
   readonly tagsShown: boolean;
+  /** 开局的几张订单还没有都有结果，自动派单没有打开，要玩家自己点订单派无人机。 */
+  readonly manualDispatch: boolean;
   readonly business: BusinessView | null;
   readonly businessPanel: BusinessPanelView | null;
   readonly mealProgress: string | null;
@@ -195,6 +212,8 @@ export interface UiData {
   readonly note: NoteView;
   /** 已经开通的片区，点纸条上的片区名在它们之间轮换。 */
   readonly noteChoices: readonly number[];
+  /** 已经开通的片区和各自的星级，窄条左栏一个片区一行。 */
+  readonly districtStars: readonly { readonly district: number; readonly name: string; readonly star: number }[];
   /** 调度台，「调度策略」一栏开放之前为 null。 */
   readonly board: BoardView | null;
   /** 最近的高峰小结，今天还没有小结时为 null。 */
@@ -296,14 +315,15 @@ function stationCard(state: SimState, id: number, flagUnlocked: boolean): Statio
   const candidates = extensionCandidates(state, id);
   const drones = fleetOf(state, id);
   const bayLimit = stationBayCap(state, id);
-  const expansion = drones === station.bays && station.bays < bayLimit && isUnlocked(state, 'dataClerk')
-    ? quoteFleetExpansion(state, id) : null;
+  const expansion = drones === station.bays && station.bays < bayLimit ? quoteFleetExpansion(state, id) : null;
+  const freeBays = freeBaysOf(state, id);
   return {
     id,
     decorations: decorationView(state, id, flagUnlocked),
     landingPad: isLandingPad(state, id),
     number: id + 1,
     bays: station.bays,
+    freeBays,
     bayLimit,
     drones,
     cargo: cargoAt(state, id),
@@ -316,6 +336,7 @@ function stationCard(state: SimState, id: number, flagUnlocked: boolean): Statio
     gate,
     gates: gateRows(state, id),
     recent: stationRecent(state, id),
+    buySoon: freeBays > 0 && earlyTagsPending(state) ? fmt(STR.hud.card.buySoon, { price: tags.addDrone.price }) : null,
     buy: buyLines(state, id, tags, gate),
     ...(expansion !== null && (expansion.ok || expansion.reason === 'notEnoughMoney') ? {
       fleetExpansion: { price: expansion.price, shortfall: Math.max(0, Math.ceil(expansion.price - campaign.money)) },
@@ -480,7 +501,8 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     operatingWeek: operatingWeekView(state, view.operatingWeekOpen),
     live: liveView(state),
     balance: wholeMoney(campaign.money),
-    service: serviceView(campaign, state.config.city),
+    service: serviceView(campaign, state.config.city, regularStationCount(state)),
+    demoLastDay: DEMO && demoLastDay(state),
     cityWeek: view.reportOpen ? cityWeek(state) : null,
     shifts: view.reportOpen ? shiftReview(state) : [],
     report: view.reportOpen === true && campaign.ending !== null ? reportView(campaign, state.config.city) : null,
@@ -489,6 +511,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     earned: wholeMoney(campaign.income[Math.floor(state.step / DAY_STEPS)] ?? 0),
     build: { tag: build, canEnter: regularStationSlots(state) > 0 && candidates.some((roof) => roof.reason !== 'stationLimit'), candidates },
     lastStationSlot: stationSlots === 1 && campaign.districts.slice(0, endingDistrictCount(state)).some((district) => !district.open),
+    buildPrompt: buildStationPrompt(state, candidates),
     padBuild: padLimit === 0 ? null : {
       tag: buildTag(state, pads, 'buildLandingPad'),
       canEnter: padCanEnter,
@@ -507,10 +530,11 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     nearbyLanding: nearbyLandingItem(state),
     fleetUpgrades,
     mechanicWork: state.equipment.mechanicHired ? mechanicWork(fleetUpgrades, campaign.money) : null,
-    equipment: { speed: fleetCruiseSpeed(state), range: fleetBatteryCapacity(state), capacity: state.capacity },
+    equipment: { speedPct: Math.round(100 * fleetCruiseSpeed(state) / SPEED), rangePct: Math.round(100 * fleetBatteryCapacity(state) / RANGE), capacity: state.capacity },
     mechanic: mechanicOffer(state),
     procurement: procurementView(state),
     tagsShown: isUnlocked(state, 'priceTags'),
+    manualDispatch: !campaign.opening.done,
     business: businessPanel?.lines[0] ?? null,
     businessPanel,
     mealProgress: mealProgress(state),
@@ -522,6 +546,7 @@ export function computeUiData(state: SimState, view: UiView = DEFAULT_VIEW): UiD
     openTags: openDistrictTags(state),
     note: noteView(state, district, canPlotDistrictPad, campusFleetView(state, stations, district, pads, candidates)),
     noteChoices,
+    districtStars: noteChoices.map((open) => ({ district: open, name: districtName(open as DistrictIndex, state.config.city), star: campaign.districts[open]?.star ?? 1 })),
     board,
     summary: latestSummary(state, board !== null),
     dayEnd: view.dayEndOpen ? latestDayEnd(state) : null,

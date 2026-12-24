@@ -4,8 +4,8 @@ import {
   operatingWeekFocus, operatingWeekPeakResult, operatingWeekTargetMinOrders,
 } from '../core/index.ts';
 import type { DeliveryCount, DistrictActivityRecord, EastTrain, SimState } from '../core/index.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
-import { STR, districtName, fmt, peakName } from '../content/strings.zh.ts';
+import type { DistrictIndex } from '../content/strings.ts';
+import { STR, districtName, fmt, peakName } from '../content/strings.ts';
 
 const EAST = DISTRICT_EAST_STATION;
 const TEXT = STR.eastStation;

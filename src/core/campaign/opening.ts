@@ -1,8 +1,10 @@
 // 新片区的开业期：片区开通的那一天和之后的几天，来单打折。每一天的倍数在内容表 districts_v1.ts 的 opening 里。
+// 带 campaign.earlyDays 的局（原城新开的经营档），写字楼区改用 early_days_v1.ts 的 officeOpening，头几天加得慢一些。
 // 每次日结都给已开通的片区写一行，第一行所在的游戏日就是开通那天。开业回顾结束后仍可据此判断。
 // 开通当天还没有日结，这时开通的那天就是今天。老街开局就开通，也没有开业期。
 import type { CityId } from '../../content/cities_v1.ts';
 import { CAMPUS_LAUNCH, DISTRICT_RATES_V1, SOUTH_MARKET_RATE } from '../../content/districts_v1.ts';
+import { EARLY_DAYS_V1 } from '../../content/early_days_v1.ts';
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { MOUNTAIN_DISTRICT_RATES } from '../../content/mountain_rules_v1.ts';
 import { HARBOR_RATES } from '../../content/harbor_v1.ts';
@@ -30,7 +32,7 @@ export function officePreparationUntilDay(state: SimState): number | null {
   return dayOf(state.step) < openingDay ? openingDay : null;
 }
 
-/** 开业期第 day 天（从 1 数起）的来单倍数。没有开业期的片区和开业期之后的天数都是 1。 */
+/** 开业期第 day 天（从 1 数起）的来单倍数，按片区表算。没有开业期的片区和开业期之后的天数都是 1。 */
 export function openingMultiplier(district: number, day: number, city?: CityId): number {
   return openingTable(district, city)[day - 1] ?? 1;
 }
@@ -40,6 +42,12 @@ function openingTable(district: number, city?: CityId): readonly number[] {
   if (city === 'mountain') return MOUNTAIN_DISTRICT_RATES[district]?.opening ?? [];
   if (district === DISTRICT_EAST_STATION) return EAST_STATION_RATE.opening;
   return district === DISTRICT_SOUTH_MARKET ? SOUTH_MARKET_RATE.opening : DISTRICT_RATES_V1[district]?.opening ?? [];
+}
+
+/** 这一局里某个片区开业期每一天的倍数。 */
+function openingTableOf(state: SimState, district: number): readonly number[] {
+  if (district === DISTRICT_OFFICE && state.campaign?.earlyDays !== undefined) return EARLY_DAYS_V1.officeOpening;
+  return openingTable(district, state.config.city);
 }
 
 /**
@@ -81,7 +89,7 @@ function inCampusLaunch(state: SimState, day: number): boolean {
  * 开业期的天数按游戏日算：开通的那天是第 1 天，不管它是从几点开始的。
  */
 export function openingPhase(state: SimState, district: number): OpeningPhase | null {
-  const table = openingTable(district, state.config.city);
+  const table = openingTableOf(state, district);
   if (table.length === 0) return null;
   const openDay = districtOpenDay(state, district);
   if (openDay === null) return null;

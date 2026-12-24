@@ -38,10 +38,11 @@ function originalLandmarks(city: City): DistrictLandmark[] {
   });
 }
 
-/** 山城四个片区名的字数，片区名排版按它留宽度。名称在词表的 MOUNTAIN_DISTRICTS，改名时这里同步，测试核对两边一致。 */
+/** 山城四个片区名的字数，tools/content 里挑充电站位置时按它估片区名的框。名称在词表的 MOUNTAIN_DISTRICTS，改名时这里同步，测试核对两边一致。 */
 export const MOUNTAIN_LABEL_CHARS: readonly number[] = [4, 4, 4, 4];
 
-export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): CitySpec {
+/** districtName 是片区名（下标是片区序号），给了的话英文名按实际宽度留位置。 */
+export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec, districtName?: (district: number) => string): CitySpec {
   const spec: CitySpec = {
     seed: map.mapSeed * 7919 + CITY_SEED_OFFSET,
     region,
@@ -50,17 +51,18 @@ export function citySpecFromMap(map: MapV1, region: Rect, helipadNear?: Vec): Ci
     shops: map.shops.map((s) => ({ x: s.x, y: s.y, district: s.district })),
     homes: map.buildings.map((b) => ({ x: b.x, y: b.y, district: b.district, kind: b.kind })),
     roofs: map.roofs.map((r) => ({ x: r.x, y: r.y, district: r.district, size: r.size })),
-    ...(map.districts[0]?.id === 'innerPort' ? { labelChars: [4, 4, 4], labelAnywhere: true }
+    ...(districtName === undefined ? {} : { labelNames: map.districts.map((_, i) => districtName(i)) }),
+    ...(map.districts[0]?.id === 'innerPort' ? { labelAnywhere: true }
       : map.districts[1]?.id === 'waterMarket' ? { districtStyles: ['old', 'old', 'campus'] as const }
       : map.districts[1]?.id === 'valleyPlaza'
-        ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelChars: MOUNTAIN_LABEL_CHARS, labelAnywhere: true } : {}),
+        ? { districtStyles: ['old', 'market', 'old', 'old'] as const, labelAnywhere: true } : {}),
   };
   return helipadNear === undefined ? spec : { ...spec, helipadNear };
 }
 
 /** 新片区各自生成后拼回原世界坐标，因此已开放的屋顶和店铺不随扩建移动。 */
-export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec): City {
-  const spec = citySpecFromMap(map, region, helipadNear);
+export function generateMapCity(map: MapV1, region: Rect, helipadNear?: Vec, districtName?: (district: number) => string): City {
+  const spec = citySpecFromMap(map, region, helipadNear, districtName);
   // 港口和岛各自铺街。海峡留空，站点、商铺和住址仍用地图里的统一编号。
   if (map.districts[0]?.id === 'innerPort') {
     const port = generateCity({
@@ -116,7 +118,8 @@ function appendDistrict(base: City, spec: CitySpec, region: Rect, district: numb
     region: buildArea,
     districts: [spec.districts[district]!],
     districtStyles: [style],
-    ...(spec.labelChars ? { labelChars: [spec.labelChars[district]!], labelAnywhere: true } : {}),
+    ...(spec.labelAnywhere === true ? { labelAnywhere: true } : {}),
+    ...(spec.labelNames === undefined ? {} : { labelNames: [spec.labelNames[district]!] }),
     river: spec.river,
     shops: spec.shops.filter((shop) => shop.district === district).map((shop) => ({ ...shop, district: 0 })),
     homes: spec.homes.filter((home) => home.district === district).map((home) => ({ ...home, district: 0 })),

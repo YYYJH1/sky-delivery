@@ -2,7 +2,7 @@
 // 连线的先后是实际取送的先后，超时的一段和取消的楼有标记，订单被日结移出之后没有回放，时间线和回放条上的文字。
 import { describe, expect, it } from 'vitest';
 import { BASE_COLORS } from '../src/content/palette.ts';
-import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../src/content/strings.ts';
 import { DAY_STEPS, DroneState, GROUP_MEAL_LINE, OrderStatus, StopKind, addOrder, advance, createState, dispatchRound, isLandingPad, orderPromiseSteps, peakWindow, step, summaryStep } from '../src/core/index.ts';
 import type { Order, SimState } from '../src/core/index.ts';
 import { stationPaletteIndex } from '../src/render/scene.ts';

@@ -67,6 +67,7 @@ function hasUnresolvedOlderThan(state: SimState, steps: number): boolean {
 /**
  * 便签阶段，每步最后调用，只在经营模式里做事。这一阶段负责靠订单状态触发的三条：
  * 开局第一张订单、第五张订单送达（自动派单打开）、自动派单后第一次有还没送到的订单下单超过 22 秒（画面上第一次出现红色）。
+ * 第三条说的是点订单提优先级，待派队列里至少有两张订单时点了才有先后可变，只有一张时等下一次。
  * 另外五条由各自的事件触发，见 unlocks.ts（价签、数据员、调度台、写字楼区）和 summary.ts（站点的起降口）。
  */
 export function tipsPhase(state: SimState): void {
@@ -75,7 +76,7 @@ export function tipsPhase(state: SimState): void {
   if (campaign.opening.orders.length > 0) pushTip(state, 'firstOrder');
   if (!campaign.opening.done) return;
   pushTip(state, 'autoDispatchOn');
-  if (!hasTip(campaign, 'firstRedOrder') && hasUnresolvedOlderThan(state, NOTES_V1.redOrderSeconds * STEPS_PER_SECOND)) {
+  if (!hasTip(campaign, 'firstRedOrder') && state.pending.length >= 2 && hasUnresolvedOlderThan(state, NOTES_V1.redOrderSeconds * STEPS_PER_SECOND)) {
     pushTip(state, 'firstRedOrder');
   }
 }

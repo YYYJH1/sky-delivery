@@ -1,6 +1,8 @@
+import { DEMO } from '../../content/edition.ts';
 import { FORECAST_V1 } from '../../content/forecast_v1.ts';
 import { EAST_STATION_MAP, MAP_V1 } from '../../content/map_v1.ts';
 import { mapForCity } from '../cities.ts';
+import { hasPadStations } from './landing-pads.ts';
 import type { CityId } from '../../content/cities_v1.ts';
 import type { CampaignState, DayRecord, Milestone, MilestoneReward, ServiceProgress, SimState } from '../types.ts';
 import { DISTRICT_CAMPUS, DISTRICT_OFFICE, DISTRICT_OLD } from '../world.ts';
@@ -15,6 +17,8 @@ export const MILESTONE_REWARDS = ['businessSlot', 'padSlot', 'forecastSlot', 'ti
 export const REWARD_LIMITS = { businessSlots: 1, padSlots: 2, forecastSlots: 8, discounts: MILESTONE_IDS.length };
 const PERMANENT_REWARDS = MILESTONE_REWARDS.slice(0, -1);
 const TIER_REWARDS: readonly MilestoneReward[] = ['tierGroup', 'tierTea', 'tierNight'];
+/** 只对合约业务有用的奖励。试玩版没有合约业务，选项里跳过它们。 */
+const BUSINESS_REWARDS: readonly MilestoneReward[] = ['businessSlot', ...TIER_REWARDS];
 const OPENING_ROOF = MAP_V1.roofs.findIndex((roof) => roof.opening);
 
 export function emptyServiceProgress(): ServiceProgress {
@@ -69,23 +73,28 @@ export function forecastChargeLimit(state: SimState): number {
   return FORECAST_V1.maxCharges + (state.campaign?.progress.rewards.forecastSlots ?? 0);
 }
 
-function rewardAvailable(progress: ServiceProgress, reward: MilestoneReward): boolean {
+function rewardAvailable(progress: ServiceProgress, reward: MilestoneReward, stations: number): boolean {
+  if (DEMO && BUSINESS_REWARDS.includes(reward)) return false;
   const { rewards } = progress;
   if (reward === 'businessSlot') return rewards.businessSlots < REWARD_LIMITS.businessSlots;
-  if (reward === 'padSlot') return rewards.padSlots < REWARD_LIMITS.padSlots;
+  // 常规站不到两座时起降点本来就建不了，这个奖励用不上
+  if (reward === 'padSlot') return hasPadStations(stations) && rewards.padSlots < REWARD_LIMITS.padSlots;
   if (reward === 'forecastSlot') return rewards.forecastSlots < REWARD_LIMITS.forecastSlots;
   if (reward === 'halfPrice') return rewards.discounts < REWARD_LIMITS.discounts;
   return rewards.businessTiers[TIER_REWARDS.indexOf(reward)] === 0;
 }
 
-/** 成就的两个奖励中有一个可长期使用，另一个是一次改装的折扣。 */
-export function milestoneOptions(progress: ServiceProgress, id: string): readonly MilestoneReward[] {
+/**
+ * 成就的两个奖励中有一个可长期使用，另一个是一次改装的折扣。轮到的那个用不上时，改给后面第一个能用的。
+ * stations 是现在的常规站数（regularStationCount）。界面列出的选项和命令接受的选项都走这里。
+ */
+export function milestoneOptions(progress: ServiceProgress, id: string, stations: number): readonly MilestoneReward[] {
   const index = progress.milestones.findIndex((item) => item.id === id && item.reward === null);
   if (index < 0) return [];
-  const discount: MilestoneReward[] = rewardAvailable(progress, 'halfPrice') ? ['halfPrice'] : [];
+  const discount: MilestoneReward[] = rewardAvailable(progress, 'halfPrice', stations) ? ['halfPrice'] : [];
   for (let offset = 0; offset < PERMANENT_REWARDS.length; offset++) {
     const reward = PERMANENT_REWARDS[(index + offset) % PERMANENT_REWARDS.length];
-    if (reward !== undefined && rewardAvailable(progress, reward)) return [reward, ...discount];
+    if (reward !== undefined && rewardAvailable(progress, reward, stations)) return [reward, ...discount];
   }
   return discount;
 }

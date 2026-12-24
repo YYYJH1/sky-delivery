@@ -12,6 +12,7 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import { bakeStaticLayer } from './bake.ts';
 import type { Baked } from './bake.ts';
+import { districtNameBox } from './city.ts';
 import type { City } from './city-types.ts';
 import { DISTRICT_MARGIN, approachAlpha, assignDistricts, cityOfDistrict, modeAlpha, riverCity, terrainCity } from './districts.ts';
 import type { DistrictMode } from './districts.ts';
@@ -195,7 +196,11 @@ export class StaticLayers {
       let box: Rect | null = null;
       for (const b of part.blocks) box = unionRect(box, board.boundsOf(b.rect));
       for (const landmark of part.landmarks ?? []) box = unionRect(box, board.boundsOf(landmark.rect));
-      for (const l of part.labels) box = unionRect(box, board.boundsOf({ x: l.x - 90, y: l.y - 30, w: 180, h: 60 }));
+      // 片区名按 180 宽估，更长的英文名按它自己的框
+      for (const l of part.labels) {
+        const w = Math.max(180, districtNameBox(l, this.opts.districtName(l.district)).w);
+        box = unionRect(box, board.boundsOf({ x: l.x - w / 2, y: l.y - 30, w, h: 60 }));
+      }
       const area = inflateRect(box ?? { x: 0, y: 0, w: 1, h: 1 }, 28);
       defs.push({ key: `d${String(index)}`, district: index, city: part, paper: false, grain: false, river: false, shared: false, area: () => area });
     });

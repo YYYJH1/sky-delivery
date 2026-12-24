@@ -1,5 +1,6 @@
 // 地图上的排版：候选屋顶的文字放在哪里不压住别的东西，站点小卡摆在站的哪一边。
 // 纯函数，只算矩形和位置，不碰 DOM。文字的宽度由页面量好之后传进来。
+import { QUEUED_MS } from '../render/moments.ts';
 
 /** 左上角加宽高的矩形，屏幕坐标。 */
 export interface Rect {
@@ -11,6 +12,12 @@ export interface Rect {
 
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** 一张纸条摆在 box 这里行不行：整张在 bounds 里，没有压住 others 里的任何一块。 */
+export function isFree(box: Rect, others: readonly Rect[], bounds: Rect): boolean {
+  return box.x >= bounds.x && box.y >= bounds.y && box.x + box.w <= bounds.x + bounds.w && box.y + box.h <= bounds.y + bounds.h
+    && !others.some((other) => rectsOverlap(box, other));
 }
 
 /** 两个矩形重叠的面积，不重叠为 0。 */
@@ -140,11 +147,53 @@ export const CARD_HEIGHT = 540;
 export const CARD_GAP = 16;
 /** 窗口下沿留给价签和片区纸条的高度，按 1920×1080 的尺寸。小卡变高之后往上提时，下沿停在这条线上，不压住它们。 */
 export const CARD_BOTTOM_RESERVE = 108;
+/** 片区纸条写到两行以上时比留给它的高度还高，小卡和它左右相交时停在纸条上方，中间空这么多。 */
+export const CARD_NOTE_GAP = 10;
+/** 小卡打开时在量到的高度上多留这么多，按 1920×1080 的尺寸。开着的时候多出几行也不用往上提。 */
+export const CARD_SPARE = 96;
+
+export interface CardHold {
+  /** 哪一张小卡，在多大的窗口里。变了就重新算。 */
+  readonly key: string;
+  /** 摆放用的高度，按 1920×1080 的尺寸，只增不减。 */
+  readonly height: number;
+  /** 片区纸条占过的地方，窗口坐标，只增不减。还没量到纸条时为 null。 */
+  readonly note: Rect | null;
+}
+
+/** 记下的位置是哪一张小卡的，在多大的窗口里。card 是小卡的种类加编号，例如 station:0。 */
+export function cardHoldKey(card: string, view: { readonly width: number; readonly height: number }): string {
+  return `${card}:${view.width}x${view.height}`;
+}
+
+/**
+ * 量到一次小卡的高度之后摆放用哪个高度。换了 key 时在量到的高度上多留 CARD_SPARE，同一张卡只增不减，
+ * 所以少掉几行时不往下回，顶边不动，关掉再开也一样。没有变化时返回原来的对象。
+ */
+export function holdCardHeight(prev: CardHold | null, key: string, measured: number): CardHold {
+  if (prev === null || prev.key !== key) return { key, height: measured + CARD_SPARE, note: null };
+  return measured > prev.height ? { ...prev, height: measured } : prev;
+}
+
+/**
+ * 片区纸条变了大小之后，小卡按哪块地方让开它。买完东西纸条常常少一行，小卡跟着往下落的话「关闭」就挪了位，
+ * 所以记下纸条占过的地方，变矮和收起时小卡都不动，变高时才往上提。没有变化时返回原来的对象。
+ */
+export function holdNote(prev: CardHold, note: Rect | null): CardHold {
+  if (note === null) return prev;
+  if (prev.note === null) return { ...prev, note };
+  const x = Math.min(prev.note.x, note.x);
+  const y = Math.min(prev.note.y, note.y);
+  const w = Math.max(prev.note.x + prev.note.w, note.x + note.w) - x;
+  const h = Math.max(prev.note.y + prev.note.h, note.y + note.h) - y;
+  return x === prev.note.x && y === prev.note.y && w === prev.note.w && h === prev.note.h ? prev : { ...prev, note: { x, y, w, h } };
+}
 
 /**
  * 小卡摆在选中的站旁边：站的右边放得下就摆右边，放不下摆左边（flip 为 true，小卡的右边贴着站）。
  * 竖直方向和站的顶边对齐，放不下时往上提，下沿停在 CARD_BOTTOM_RESERVE 以上，窗口太矮时贴着上沿，不超出窗口。
  * at 是站在窗口里的矩形，中心加宽高。height 是小卡现在的高度（按 1920×1080 的尺寸），不给时用 CARD_HEIGHT。
+ * note 是片区纸条在窗口里的框，小卡和它左右相交时下沿停在它上方。floor 是小卡的下沿最低能到哪里，窗口坐标，最大高度按它算。
  */
 export function cardPlacement(
   at: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
@@ -153,18 +202,54 @@ export function cardPlacement(
   scale: number,
   height: number = CARD_HEIGHT,
   upgradesOpen = false,
-): { left: number; top: number; flip: boolean } {
+  note: Rect | null = null,
+): { left: number; top: number; flip: boolean; floor: number } {
+  const width = CARD_WIDTH * scale;
   const right = at.x + at.w / 2 + CARD_GAP * scale;
-  const flip = right + CARD_WIDTH * scale > windowWidth - 8;
-  const left = flip ? at.x - at.w / 2 - CARD_GAP * scale : right;
-  const top = Math.min(Math.max(8, at.y - at.h / 2), Math.max(8, windowHeight - (CARD_BOTTOM_RESERVE + height) * scale));
+  let flip = right + width > windowWidth - 8;
+  let left = flip ? at.x - at.w / 2 - CARD_GAP * scale : right;
   // 改装单在左侧，留出左侧内边距、改装单宽度和两张纸之间的距离。
   const upgradesRight = (24 + 600 + CARD_GAP) * scale;
-  if (upgradesOpen && upgradesRight + CARD_WIDTH * scale <= windowWidth - 8 &&
-      (flip ? left - CARD_WIDTH * scale : left) < upgradesRight) {
-    return { left: upgradesRight, top, flip: false };
+  if (upgradesOpen && upgradesRight + width <= windowWidth - 8 && (flip ? left - width : left) < upgradesRight) {
+    left = upgradesRight;
+    flip = false;
   }
-  return { left, top, flip };
+  const from = flip ? left - width : left;
+  const reserved = windowHeight - CARD_BOTTOM_RESERVE * scale;
+  const floor = note !== null && from < note.x + note.w && note.x < from + width ? Math.min(reserved, note.y - CARD_NOTE_GAP * scale) : reserved;
+  const top = Math.min(Math.max(8, at.y - at.h / 2), Math.max(8, floor - height * scale));
+  return { left, top, flip, floor };
+}
+
+/** 系统提示的下沿平时离窗口底边多远，按 1920×1080 的尺寸。 */
+export const TOAST_BOTTOM = 112;
+
+export interface ToastPlace {
+  /** 下沿离窗口底边多远，按 1920×1080 的尺寸。 */
+  readonly bottom: number;
+  /** 从左右正中挪开多少，窗口里的像素，往左为负。 */
+  readonly dx: number;
+}
+
+/**
+ * 系统提示摆在哪里：平时在底边正中，离底边 TOAST_BOTTOM。片区纸条写到几行时停在它上方。
+ * 开着的小卡伸到这里时往旁边让，两边都放得下就挑挪得少的一边，都放不下就留在正中。小卡最下面常常是接着要点的一项，不能盖住。
+ * size 是提示在窗口里的大小，note 和 card 是片区纸条和小卡在窗口里的框，没有时为 null。
+ */
+export function toastPlacement(
+  size: { readonly w: number; readonly h: number },
+  note: Rect | null,
+  card: Rect | null,
+  windowWidth: number,
+  windowHeight: number,
+  scale: number,
+): ToastPlace {
+  const bottom = note === null ? TOAST_BOTTOM : Math.max(TOAST_BOTTOM, (windowHeight - note.y) / scale + CARD_NOTE_GAP);
+  const box: Rect = { x: (windowWidth - size.w) / 2, y: windowHeight - bottom * scale - size.h, w: size.w, h: size.h };
+  if (card === null || !rectsOverlap(box, card)) return { bottom, dx: 0 };
+  const gap = CARD_NOTE_GAP * scale;
+  const sides = [card.x - gap - size.w, card.x + card.w + gap].filter((x) => x >= 8 && x + size.w <= windowWidth - 8).map((x) => x - box.x);
+  return { bottom, dx: sides.reduce((best, dx) => (best === 0 || Math.abs(dx) < Math.abs(best) ? dx : best), 0) };
 }
 
 // ---- 文字的宽度 ----
@@ -311,4 +396,15 @@ export function tooltipPlacement(point: { readonly x: number; readonly y: number
   let top = point.y + TOOLTIP_OFFSET.y;
   if (top + h > windowHeight - 4) top = point.y - TOOLTIP_OFFSET.y - h;
   return { left: Math.max(4, left), top: Math.max(4, top) };
+}
+
+/** 玩家刚点过的待派订单，和点它的时刻（墙上时间，毫秒）。 */
+export interface PressedOrder {
+  readonly order: number;
+  readonly atMs: number;
+}
+
+/** 点过以后小票下面写着「排到第几」，鼠标还停在上面。这一会儿不出悬停提示，免得盖住那几个字。 */
+export function tooltipYields(pressed: PressedOrder | null, order: number, nowMs: number): boolean {
+  return pressed !== null && pressed.order === order && nowMs - pressed.atMs < QUEUED_MS;
 }

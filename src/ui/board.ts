@@ -3,9 +3,10 @@
 // 每一栏列哪些卡由内容表 rules_v1 决定，调度台里没有「单独配送」：词表里它的文字还在，沙盒模式用。
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
+import { DEMO } from '../content/edition.ts';
 import { CAMPAIGN_RULES_V1 } from '../content/rules_v1.ts';
-import { RULE_IDS, STR, districtName, fmt, peakName, ruleCard } from '../content/strings.zh.ts';
-import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.zh.ts';
+import { RULE_IDS, STR, districtName, fmt, peakName, ruleCard } from '../content/strings.ts';
+import type { DistrictIndex, RuleColumnKey, RuleId } from '../content/strings.ts';
 import { isUnlocked, lastPeakTicket, ruleLock, ruleOpen, ruleSetInForce } from '../core/index.ts';
 import type { Command, RuleLock, RuleSet, SimState } from '../core/index.ts';
 import type { ForecastOption } from './forecast.ts';
@@ -25,9 +26,12 @@ export function isRuleId(id: string): id is RuleId {
   return (RULE_IDS as readonly string[]).includes(id);
 }
 
+/** 试玩版不列「收入优先」：签下业务并配送一天之后它才开放，试玩版没有合约业务，会一直锁着。 */
+const UNLISTED: readonly RuleId[] = DEMO ? ['income'] : [];
+
 /** 一栏里玩家能选的卡，按内容表 rules_v1 的顺序。 */
 export function offeredRules(column: RuleColumnKey): RuleId[] {
-  return CAMPAIGN_RULES_V1[column].filter(isRuleId);
+  return CAMPAIGN_RULES_V1[column].filter(isRuleId).filter((id) => !UNLISTED.includes(id));
 }
 
 /** 这一栏有没有这张卡。 */

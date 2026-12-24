@@ -1,7 +1,7 @@
 // 活动结算之后马上预约明天的活动：campaign.districtActivity 这个槽换成了明天的预约，今天这一场只剩活动记录里的那一条。
 // 孟川、林晓、何晴和活动纸条仍按今天的结果显示，和没有预约明天的活动时一样。旧存档没有记录时照旧按槽里的活动和订单算。
 import { describe, expect, it } from 'vitest';
-import { STR, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, stationNumeral } from '../src/content/strings.ts';
 import {
   DAY_STEPS, DISTRICT_CAMPUS, NOON_WINDOW, dayOf, districtActivityRecords, districtActivityWaves, operatingWeekFocus, operatingWeekSupportEditDay,
 } from '../src/core/index.ts';

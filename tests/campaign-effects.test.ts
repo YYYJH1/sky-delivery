@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPlay } from '../src/app/index.ts';
 import { FORECAST_V1 } from '../src/content/forecast_v1.ts';
-import { DAY_STEPS, applyCommand, createState, dropEffectWatches, effectValue, hashState, pushTip, quoteCommand, recordTwin, settleDay, settleEffects, step } from '../src/core/index.ts';
+import { DAY_STEPS, OrderStatus, addOrder, applyCommand, createState, dropEffectWatches, effectValue, hashState, peakWindow, pushTip, quoteCommand, recordTwin, settleDay, settleEffects, step } from '../src/core/index.ts';
 import type { Command, PeakFleet, PeakName, PeakRecord, PeakStationRow, SimState } from '../src/core/index.ts';
 import { campaignOf, expectRejected, must, quietState, roofWhere, runningState, unlockAll, withMoney } from './campaign-helpers.ts';
 
@@ -28,6 +28,8 @@ interface PeakSpec {
   stations?: PeakStationRow[];
   fleet?: PeakFleet | null;
   fleetBack?: number | null;
+  /** 这一场每一趟带几单。货箱的指标从订单里数，给了就把这些已经送达的订单放进状态 */
+  loads?: readonly number[];
 }
 
 /** 回站飞行占 back，空载飞行比它多 10 个百分点（去取餐的部分）：指标取 fleetBack，不取空载飞行，写错了数对不上。back 不超过 50。 */
@@ -61,6 +63,22 @@ function peakStub(day: number, peak: PeakName, spec: PeakSpec = {}): PeakRecord 
   };
 }
 
+/** 一场高峰：把小结记录和已经送达的订单放进状态，返回这条记录。一趟用一架无人机，在下单时段里派出和送达。 */
+function putPeak(state: SimState, day: number, peak: PeakName, spec: PeakSpec = {}): PeakRecord {
+  const { start } = peakWindow(day, peak);
+  (spec.loads ?? []).forEach((load, drone) => {
+    for (let i = 0; i < load; i++) {
+      const order = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 0, tOrder: start });
+      Object.assign(order, { status: OrderStatus.Delivered, drone, departed: 0, tAssign: start + 10, tDeliver: start + 100 + i });
+    }
+  });
+  state.pending.length = 0;
+  state.openQueue.length = 0;
+  const record = peakStub(day, peak, spec);
+  campaignOf(state).peaks.push(record);
+  return record;
+}
+
 /** 做第 day 天的日结。 */
 function settle(state: SimState, day: number): void {
   state.step = (day + 1) * DAY_STEPS;
@@ -72,10 +90,11 @@ function settle(state: SimState, day: number): void {
  * 不给 twin 就是副本这一场没有数：副本作废或被挤掉，或者这一局没有经过会话层。
  */
 function addPeak(state: SimState, day: number, peak: PeakName, spec: PeakSpec = {}, twin?: PeakSpec): void {
-  const campaign = campaignOf(state);
-  campaign.peaks.push(peakStub(day, peak, spec));
+  putPeak(state, day, peak, spec);
   if (twin === undefined) return;
-  for (const watch of campaign.effectWatches) recordTwin(watch, peakStub(day, peak, twin));
+  const copy = shopState();
+  const record = putPeak(copy, day, peak, twin);
+  for (const watch of campaignOf(state).effectWatches) recordTwin(watch, copy, record);
 }
 
 /** 所有开放都打开、钱很多、没有订单的状态，购买都能成功。 */
@@ -83,37 +102,40 @@ function shopState(): SimState {
   return withMoney(quietState());
 }
 
-describe('每种改装对应的指标：从一场小结记录里取', () => {
+describe('每种改装对应的指标：从一场高峰里取', () => {
+  const state = shopState();
+
   it('起降口升级：这座站的起降排队秒数，按站的编号找，不按下标；这一场没有这座站，或这座站没有已送达的订单，没有数', () => {
     const record = peakStub(0, 'noon', { stations: [stationRow(0, 1.4), stationRow(2, 0.8), stationRow(3, null)] });
-    expect(effectValue('gate', 0, record)).toBe(1.4);
-    expect(effectValue('gate', 2, record)).toBe(0.8);
-    expect(effectValue('gate', 3, record)).toBeNull(); // 这座站在这一场没有已送达的订单
-    expect(effectValue('gate', 1, record)).toBeNull(); // 这一场没有这座站（还没建，或已经退回）
-    expect(effectValue('gate', 0, peakStub(0, 'noon'))).toBeNull(); // 旧存档的记录没有各站的一行
+    expect(effectValue(state, 'gate', 0, record)).toBe(1.4);
+    expect(effectValue(state, 'gate', 2, record)).toBe(0.8);
+    expect(effectValue(state, 'gate', 3, record)).toBeNull(); // 这座站在这一场没有已送达的订单
+    expect(effectValue(state, 'gate', 1, record)).toBeNull(); // 这一场没有这座站（还没建，或已经退回）
+    expect(effectValue(state, 'gate', 0, peakStub(0, 'noon'))).toBeNull(); // 旧存档的记录没有各站的一行
   });
 
-  it('双层货箱：已送达的订单数（准时加超时减去超时里没送到的）除以各站放行起飞的架次合计，不取整', () => {
-    const record = peakStub(0, 'evening', { onTime: 10, late: 4, lateOpen: 1, stations: [stationRow(0, 1, 5), stationRow(1, 1, 4)] });
-    expect(effectValue('doubleBox', null, record)).toBe(13 / 9);
-    const exact = peakStub(0, 'evening', { onTime: 12, late: 2, lateOpen: 0, stations: [stationRow(0, null, 7), stationRow(1, null, 3)] });
-    expect(effectValue('doubleBox', null, exact)).toBe(1.4);
+  it('双层货箱：平均每趟带几单，从这一场的订单里数，不取整，也不看记录里的架次', () => {
+    const own = shopState();
+    const record = putPeak(own, 0, 'evening', { loads: [2, 2, 2, 2, 1, 1, 1, 1, 1], onTime: 13, stations: [stationRow(0, 1, 5)] });
+    expect(effectValue(own, 'doubleBox', null, record)).toBe(13 / 9);
+    expect(effectValue(own, 'tripleBox', null, record)).toBe(13 / 9);
   });
 
-  it('双层货箱：架次合计是 0 时没有数；旧存档的记录没有各站的一行，也没有数；已送达的是 0 但有架次，数是 0', () => {
-    expect(effectValue('doubleBox', null, peakStub(0, 'noon', { onTime: 5, stations: [stationRow(0, null, 0), stationRow(1, null, 0)] }))).toBeNull();
-    expect(effectValue('doubleBox', null, peakStub(0, 'noon', { onTime: 5 }))).toBeNull();
-    expect(effectValue('doubleBox', null, peakStub(0, 'noon', { late: 2, lateOpen: 2, stations: [stationRow(0, null, 3)] }))).toBe(0);
+  it('双层货箱：这一场没有送达过的订单时没有数，别的场的订单不算进来', () => {
+    const own = shopState();
+    putPeak(own, 0, 'evening', { loads: [2, 1] });
+    expect(effectValue(own, 'doubleBox', null, peakStub(0, 'noon', { onTime: 5, stations: [stationRow(0, null, 4)] }))).toBeNull();
+    expect(effectValue(own, 'doubleBox', null, peakStub(1, 'evening'))).toBeNull();
   });
 
   it('就近降落：全场回站飞行占机队时间的百分数，也就是记录里的 fleetBack，不是机队时间构成里的空载飞行；记录里没有 fleetBack 时没有数', () => {
     // 空载飞行 38%，其中回站飞行 24%：取 24
-    expect(effectValue('nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(38), fleetBack: 24 }))).toBe(24);
+    expect(effectValue(state, 'nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(38), fleetBack: 24 }))).toBe(24);
     // 记录里没有回站飞行占比（旧存档的记录），哪怕有空载飞行的数：没有数
-    expect(effectValue('nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(38), fleetBack: null }))).toBeNull();
-    expect(effectValue('nearest', null, peakStub(0, 'noon', { fleet: null, fleetBack: null }))).toBeNull();
+    expect(effectValue(state, 'nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(38), fleetBack: null }))).toBeNull();
+    expect(effectValue(state, 'nearest', null, peakStub(0, 'noon', { fleet: null, fleetBack: null }))).toBeNull();
     // 0 是有数的：这一场的回站飞行占 0%
-    expect(effectValue('nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(30), fleetBack: 0 }))).toBe(0);
+    expect(effectValue(state, 'nearest', null, peakStub(0, 'noon', { fleet: fleetOfEmpty(30), fleetBack: 0 }))).toBe(0);
   });
 });
 
@@ -132,8 +154,8 @@ describe('购买成功时记一条跟踪', () => {
   it('双层货箱：购买前的数值是最近一场的每趟单数', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 6, late: 0, stations: [stationRow(0, 1, 4)] }));
-    campaign.peaks.push(peakStub(0, 'evening', { onTime: 9, late: 3, lateOpen: 0, stations: [stationRow(0, 1, 8)] })); // 最近的是这一场，每趟 1.5 单
+    putPeak(state, 0, 'noon', { loads: [1, 1] });
+    putPeak(state, 0, 'evening', { loads: [2, 1] }); // 最近的是这一场，每趟 1.5 单
     state.step = 3500;
     must(state, { type: 'buyDoubleBox' });
     expect(campaign.effectWatches).toEqual([{ kind: 'doubleBox', step: 3500, station: null, level: null, peak: 'evening', beforeDay: 0, before: 1.5, left: 3, twins: [] }]);
@@ -205,7 +227,7 @@ describe('购买成功时记一条跟踪', () => {
   it('最近一场的记录里没有这项数据：购买前的数值是 null，但记下那一场是午高峰还是晚高峰', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    campaign.peaks.push(peakStub(0, 'noon', { stations: [stationRow(0, null, 0)], fleet: null, fleetBack: null })); // 没有已送达的订单，没有架次，没有机队时间构成
+    campaign.peaks.push(peakStub(0, 'noon', { stations: [stationRow(0, null, 0)], fleet: null, fleetBack: null })); // 没有已送达的订单，没有机队时间构成
     state.step = 2000;
     must(state, { type: 'upgradeGate', station: 0 });
     must(state, { type: 'buyDoubleBox' });
@@ -242,6 +264,8 @@ describe('购买成功时记一条跟踪', () => {
 });
 
 describe('副本的数记进跟踪：recordTwin', () => {
+  const copy = shopState();
+
   /** 午高峰小结之后买了起降口升级：购买前取的是第 0 天的午高峰。 */
   function boughtGate(): { state: SimState; watch: ReturnType<typeof campaignOf>['effectWatches'][number] } {
     const state = shopState();
@@ -253,8 +277,8 @@ describe('副本的数记进跟踪：recordTwin', () => {
 
   it('记下哪一天、哪一场、数值：数是副本这一场小结记录里这项改装的指标，不取整', () => {
     const { watch } = boughtGate();
-    expect(recordTwin(watch, peakStub(1, 'noon', { stations: [stationRow(0, 10 / 7)] }))).toBe(true);
-    expect(recordTwin(watch, peakStub(2, 'noon', { stations: [stationRow(1, 0.4), stationRow(0, 0.8)] }))).toBe(true); // 按站的编号找
+    expect(recordTwin(watch, copy, peakStub(1, 'noon', { stations: [stationRow(0, 10 / 7)] }))).toBe(true);
+    expect(recordTwin(watch, copy, peakStub(2, 'noon', { stations: [stationRow(1, 0.4), stationRow(0, 0.8)] }))).toBe(true); // 按站的编号找
     expect(watch.twins).toEqual([
       { day: 1, peak: 'noon', value: 10 / 7 },
       { day: 2, peak: 'noon', value: 0.8 },
@@ -265,12 +289,13 @@ describe('副本的数记进跟踪：recordTwin', () => {
     const state = shopState();
     const campaign = campaignOf(state);
     must(state, { type: 'buildStation', roof: OLD_SMALL });
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 8, stations: [stationRow(0, 1, 4)], ...backOf(30) }));
+    putPeak(state, 0, 'noon', { loads: [2, 2], ...backOf(30) });
     state.step = 2000;
     must(state, { type: 'buyDoubleBox' });
     must(state, { type: 'buyNearestLanding' });
-    const twin = peakStub(1, 'noon', { onTime: 9, lateOpen: 0, stations: [stationRow(0, 1, 6)], ...backOf(44) });
-    for (const watch of campaign.effectWatches) recordTwin(watch, twin);
+    const without = shopState();
+    const twin = putPeak(without, 1, 'noon', { loads: [2, 1], ...backOf(44) });
+    for (const watch of campaign.effectWatches) recordTwin(watch, without, twin);
     expect(campaign.effectWatches.map((w) => [w.kind, w.twins.map((t) => t.value)])).toEqual([
       ['doubleBox', [1.5]],
       ['nearest', [44]],
@@ -280,19 +305,19 @@ describe('副本的数记进跟踪：recordTwin', () => {
   it('只记与跟踪同类（午高峰或晚高峰）、并且晚于购买前那一场的高峰：别的场日结里用不到，不记', () => {
     const { watch } = boughtGate();
     const row = { stations: [stationRow(0, 1.1)] };
-    expect(recordTwin(watch, peakStub(1, 'evening', row))).toBe(false); // 另一类的高峰
-    expect(recordTwin(watch, peakStub(0, 'noon', row))).toBe(false); // 购买前的那一场
-    expect(recordTwin(watch, peakStub(1, 'noon', row))).toBe(true);
+    expect(recordTwin(watch, copy, peakStub(1, 'evening', row))).toBe(false); // 另一类的高峰
+    expect(recordTwin(watch, copy, peakStub(0, 'noon', row))).toBe(false); // 购买前的那一场
+    expect(recordTwin(watch, copy, peakStub(1, 'noon', row))).toBe(true);
     expect(watch.twins).toEqual([{ day: 1, peak: 'noon', value: 1.1 }]);
   });
 
   it('副本这一场没有这项数据（指标是 null）不记；同一场已经记过的不重复记', () => {
     const { watch } = boughtGate();
-    expect(recordTwin(watch, peakStub(1, 'noon', { stations: [stationRow(0, null)] }))).toBe(false); // 这座站没有已送达的订单
-    expect(recordTwin(watch, peakStub(1, 'noon', { stations: [stationRow(3, 0.9)] }))).toBe(false); // 副本里没有这座站的一行
+    expect(recordTwin(watch, copy, peakStub(1, 'noon', { stations: [stationRow(0, null)] }))).toBe(false); // 这座站没有已送达的订单
+    expect(recordTwin(watch, copy, peakStub(1, 'noon', { stations: [stationRow(3, 0.9)] }))).toBe(false); // 副本里没有这座站的一行
     expect(watch.twins).toEqual([]);
-    expect(recordTwin(watch, peakStub(2, 'noon', { stations: [stationRow(0, 0.9)] }))).toBe(true);
-    expect(recordTwin(watch, peakStub(2, 'noon', { stations: [stationRow(0, 0.1)] }))).toBe(false);
+    expect(recordTwin(watch, copy, peakStub(2, 'noon', { stations: [stationRow(0, 0.9)] }))).toBe(true);
+    expect(recordTwin(watch, copy, peakStub(2, 'noon', { stations: [stationRow(0, 0.1)] }))).toBe(false);
     expect(watch.twins).toEqual([{ day: 2, peak: 'noon', value: 0.9 }]);
   });
 
@@ -300,7 +325,7 @@ describe('副本的数记进跟踪：recordTwin', () => {
     const state = shopState();
     must(state, { type: 'buyDoubleBox' });
     const watch = campaignOf(state).effectWatches[0]!;
-    expect(recordTwin(watch, peakStub(1, 'noon', { onTime: 6, stations: [stationRow(0, 1, 3)] }))).toBe(false);
+    expect(recordTwin(watch, copy, peakStub(1, 'noon', { onTime: 6, stations: [stationRow(0, 1, 3)] }))).toBe(false);
     expect(watch.twins).toEqual([]);
   });
 
@@ -308,7 +333,7 @@ describe('副本的数记进跟踪：recordTwin', () => {
     const { state, watch } = boughtGate();
     const before = structuredClone(state);
     const hash = hashState(state);
-    recordTwin(watch, peakStub(1, 'noon', { stations: [stationRow(0, 0.7)] }));
+    recordTwin(watch, copy, peakStub(1, 'noon', { stations: [stationRow(0, 0.7)] }));
     expect(hashState(state)).not.toBe(hash);
     watch.twins = [];
     expect(JSON.stringify(state)).toBe(JSON.stringify(before));
@@ -379,15 +404,16 @@ describe('日结里写效果：购买之后的 3 次日结，每次一行，写�
   it('购买在一天的开头，最近一场是前一天的晚高峰：购买那天的日结就有当天的晚高峰，三次日结各一行，共三行', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 4, stations: [stationRow(0, null, 4)] }), peakStub(0, 'evening', { onTime: 6, stations: [stationRow(0, null, 4)] }));
+    putPeak(state, 0, 'noon', { loads: [1, 1] });
+    putPeak(state, 0, 'evening', { loads: [2, 1] });
     settle(state, 0);
     state.step = DAY_STEPS + 100; // 第 1 天的开头
     must(state, { type: 'buyDoubleBox' });
     expect(campaign.effectWatches[0]).toMatchObject({ kind: 'doubleBox', peak: 'evening', beforeDay: 0, before: 1.5 });
-    const after = [3, 4, 5]; // 之后三个晚高峰每趟的单数：每次 4 架次，已送达 12、16、20
+    const after = [3, 4, 5]; // 之后三个晚高峰每趟的单数
     for (const [i, day] of [1, 2, 3].entries()) {
       addPeak(state, day, 'noon', {}, {});
-      addPeak(state, day, 'evening', { onTime: 4 * (after[i] as number), stations: [stationRow(0, null, 4)] }, { onTime: 4 * 2, stations: [stationRow(0, null, 4)] }); // 不购买时每趟 2 单
+      addPeak(state, day, 'evening', { loads: [after[i] as number, after[i] as number] }, { loads: [2, 2] }); // 不购买时每趟 2 单
       settle(state, day);
     }
     expect(campaign.days.slice(1).map((d) => d.effects.map((l) => [l.kind, l.afterDay, l.before, l.after, l.twin]))).toEqual([
@@ -508,15 +534,14 @@ describe('日结里写效果：购买之后的 3 次日结，每次一行，写�
   it('日结按购买的先后写，每笔购买各写各的，互不影响，三种改装各用各的指标', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    const noon0 = peakStub(0, 'noon', { onTime: 8, stations: [stationRow(0, 1.2, 8)], ...backOf(36) });
-    campaign.peaks.push(noon0);
+    putPeak(state, 0, 'noon', { loads: [1, 1], stations: [stationRow(0, 1.2)], ...backOf(36) });
     state.step = 2000;
     must(state, { type: 'upgradeGate', station: 0 });
     must(state, { type: 'buyDoubleBox' });
     must(state, { type: 'buildStation', roof: OLD_SMALL });
     must(state, { type: 'buyNearestLanding' });
     settle(state, 0);
-    addPeak(state, 1, 'noon', { onTime: 12, stations: [stationRow(0, 0.6, 8)], ...backOf(28) }, { onTime: 8, stations: [stationRow(0, 1.0, 8)], ...backOf(36) });
+    addPeak(state, 1, 'noon', { loads: [2, 1], stations: [stationRow(0, 0.6)], ...backOf(28) }, { loads: [1, 1], stations: [stationRow(0, 1.0)], ...backOf(36) });
     settle(state, 1);
     expect(campaign.days[1]!.effects.map((l) => [l.kind, l.before, l.after, l.twin])).toEqual([
       ['gate', 1.2, 0.6, 1.0],
@@ -530,27 +555,27 @@ describe('日结里写效果：购买之后的 3 次日结，每次一行，写�
   it('购买前、现在和不购买时的数值都是原始的数，核心不取整：每趟 13 除以 9 单，起降排队 1.4285714285714286 秒', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 13, stations: [stationRow(0, 10 / 7, 9)] }));
+    putPeak(state, 0, 'noon', { loads: [2, 2, 2, 2, 1, 1, 1, 1, 1], stations: [stationRow(0, 10 / 7)] });
     state.step = 2000;
     must(state, { type: 'upgradeGate', station: 0 });
     must(state, { type: 'buyDoubleBox' });
     settle(state, 0);
-    addPeak(state, 1, 'noon', { onTime: 20, stations: [stationRow(0, 8 / 7, 12)] }, { onTime: 14, stations: [stationRow(0, 11 / 7, 12)] });
+    addPeak(state, 1, 'noon', { loads: [2, 2, 1], stations: [stationRow(0, 8 / 7)] }, { loads: [2, 1, 1], stations: [stationRow(0, 11 / 7)] });
     settle(state, 1);
     const [gate, box] = campaign.days[1]!.effects;
     expect([gate!.before, gate!.after, gate!.twin]).toEqual([10 / 7, 8 / 7, 11 / 7]);
-    expect([box!.before, box!.after, box!.twin]).toEqual([13 / 9, 20 / 12, 14 / 12]);
+    expect([box!.before, box!.after, box!.twin]).toEqual([13 / 9, 5 / 3, 4 / 3]);
   });
 
   it('日结里的效果行只有这几项：种类、站、等级、哪一场高峰、前后两个数取自哪一天、购买前的数、现在的数、不购买时的数；站和等级只有起降口升级有，其余是 null', () => {
     const state = shopState();
     const campaign = campaignOf(state);
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 4, stations: [stationRow(0, 1, 4)] }));
+    putPeak(state, 0, 'noon', { loads: [1], stations: [stationRow(0, 1)] });
     state.step = 2000;
     must(state, { type: 'upgradeGate', station: 0 });
     must(state, { type: 'buyDoubleBox' });
     settle(state, 0);
-    addPeak(state, 1, 'noon', { onTime: 6, stations: [stationRow(0, 0.5, 4)] }, { onTime: 4, stations: [stationRow(0, 0.9, 4)] });
+    addPeak(state, 1, 'noon', { loads: [2, 1], stations: [stationRow(0, 0.5)] }, { loads: [1], stations: [stationRow(0, 0.9)] });
     settle(state, 1);
     const [gate, box] = campaign.days[1]!.effects;
     expect(Object.keys(gate!).sort()).toEqual(['after', 'afterDay', 'before', 'beforeDay', 'kind', 'level', 'peak', 'station', 'twin']);
@@ -572,8 +597,8 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
         const after = campaign.peaks.find((p) => p.day === line.afterDay && p.peak === line.peak);
         expect(before, `day ${day.day}`).toBeDefined();
         expect(after, `day ${day.day}`).toBeDefined();
-        expect(effectValue(line.kind, line.station, before as PeakRecord), `before ${JSON.stringify(line)}`).toBe(line.before);
-        expect(effectValue(line.kind, line.station, after as PeakRecord), `after ${JSON.stringify(line)}`).toBe(line.after);
+        expect(effectValue(state, line.kind, line.station, before as PeakRecord), `before ${JSON.stringify(line)}`).toBe(line.before);
+        expect(effectValue(state, line.kind, line.station, after as PeakRecord), `after ${JSON.stringify(line)}`).toBe(line.after);
         if (line.kind === 'nearest') {
           // 就近降落的数是小结记录里的回站飞行占比，是整数，不大于同一场的空载飞行
           const [b, a] = [before as PeakRecord, after as PeakRecord];
@@ -597,6 +622,7 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
     const kinds = new Set<string>();
     for (const seed of [3, 7, 11, 17]) {
       const state = unlockAll(runningState(seed));
+      state.config.keepHistory = true; // 跑完再按订单重算每趟几单
       campaignOf(state).money = 20_000;
       const play = createPlay(state);
       const schedule = new Map<number, Command>([
@@ -620,6 +646,7 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
 
   it('午高峰小结之后买双层货箱，连跑四天：购买当天的日结不写，第 1 到 3 天的日结各写一行，写满三行后跟踪删掉', () => {
     const state = unlockAll(runningState(5));
+    state.config.keepHistory = true;
     const campaign = campaignOf(state);
     campaign.money = 5000;
     const play = createPlay(state);
@@ -628,16 +655,16 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
     expect(play.command({ type: 'buyDoubleBox' }).ok).toBe(true);
     const watch = campaign.effectWatches[0]!;
     expect(watch).toMatchObject({ kind: 'doubleBox', step: 2000, peak: 'noon', beforeDay: 0, left: 3 });
-    expect(watch.before).toBe(effectValue('doubleBox', null, campaign.peaks[0] as PeakRecord));
+    expect(watch.before).toBe(effectValue(state, 'doubleBox', null, campaign.peaks[0] as PeakRecord));
     while (state.step <= 4 * DAY_STEPS) play.step(); // 跑到第 4 天的第 1 步，第 0 到 3 天的日结都做过
     expect(campaign.days).toHaveLength(4);
     const lines = campaign.days.map((d) => d.effects.length);
-    // 第 0 天的日结没有新的午高峰：不写。第 1 到 3 天的日结，只要这一天的午高峰有每趟单数（有架次），副本这一场也有，就写
+    // 第 0 天的日结没有新的午高峰：不写。第 1 到 3 天的日结，只要这一天的午高峰有每趟单数（送达过），副本这一场也有，就写
     expect(lines[0]).toBe(0);
     let written = 0;
     for (const day of [1, 2, 3]) {
       const now = campaign.peaks.find((p) => p.day === day && p.peak === 'noon') as PeakRecord;
-      const expected = watch.before !== null && effectValue('doubleBox', null, now) !== null && watch.twins.some((t) => t.day === day && t.peak === 'noon') ? 1 : 0;
+      const expected = watch.before !== null && effectValue(state, 'doubleBox', null, now) !== null && watch.twins.some((t) => t.day === day && t.peak === 'noon') ? 1 : 0;
       expect(lines[day], `第 ${day} 天`).toBe(expected);
       written += expected;
     }
@@ -704,13 +731,12 @@ describe('真实的运行：经过会话层的副本，效果行取自真实的�
 describe('读档时删掉全部跟踪：dropEffectWatches', () => {
   /**
    * 买了四笔：起降口升到 2 级和 3 级、双层货箱、就近降落，第 1 天午高峰的小结生成之后副本记下了各自的数，第 1 天的日结写了四行。
-   * 第 1 天午高峰的小结里每座站都有起降排队和架次，购买前的数一定有。
+   * 第 1 天午高峰的小结里每座站都有起降排队，也有送达的订单，购买前的数一定有。
    */
   function watched(): SimState {
     const state = shopState();
-    const campaign = campaignOf(state);
     must(state, { type: 'buildStation', roof: OLD_SMALL }); // 就近降落要有两座站，建站不记
-    campaign.peaks.push(peakStub(0, 'noon', { onTime: 8, stations: [stationRow(0, 1.4, 4), stationRow(1, 0.9, 3)], ...backOf(30) }));
+    putPeak(state, 0, 'noon', { loads: [1, 1], stations: [stationRow(0, 1.4), stationRow(1, 0.9)], ...backOf(30) });
     state.step = 2000;
     must(state, { type: 'upgradeGate', station: 0 });
     must(state, { type: 'buyDoubleBox' });
@@ -722,8 +748,8 @@ describe('读档时删掉全部跟踪：dropEffectWatches', () => {
       state,
       1,
       'noon',
-      { onTime: 9, stations: [stationRow(0, 0.5, 6), stationRow(1, 0.6, 3)], ...backOf(20) },
-      { onTime: 8, stations: [stationRow(0, 1.2, 6), stationRow(1, 1.0, 3)], ...backOf(35) },
+      { loads: [2, 1], stations: [stationRow(0, 0.5), stationRow(1, 0.6)], ...backOf(20) },
+      { loads: [1, 1], stations: [stationRow(0, 1.2), stationRow(1, 1.0)], ...backOf(35) },
     );
     settle(state, 1);
     return state;

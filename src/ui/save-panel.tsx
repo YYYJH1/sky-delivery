@@ -2,10 +2,11 @@ import type { Ref } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { CITY_IDS as CITIES } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { DEMO } from '../content/edition.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { formatSavedAt } from './boot.ts';
 import { storageHint } from './desktop.ts';
-import { CHECKPOINT_NAME_LIMIT } from './save-panel-model.ts';
+import { CHECKPOINT_NAME_LIMIT, nameToStore } from './save-panel-model.ts';
 import type { CareerCard, CareerSlot, ManualSaveSlot, SavePanelDetails, SavePanelSlot, SavePanelView } from './save-panel-model.ts';
 import { clockText, dayNumber } from './schedule.ts';
 import { Sheet } from './sheets.tsx';
@@ -13,6 +14,10 @@ import { actions, desktopShell } from './state.ts';
 
 const COPY = STR.savePanel;
 const NEW = COPY.newGame;
+/** 存档页列哪几座城市。试玩版只有原城。 */
+export const SAVE_CITIES: readonly CityId[] = DEMO ? ['original'] : CITIES;
+/** 有没有「导入存档码」。试玩版只导出存档码，带进正式版用，这里不导入。 */
+export const IMPORT_OFFERED = !DEMO;
 
 function progress(step: number): string {
   return fmt(COPY.progress, { day: dayNumber(step), clock: clockText(step) });
@@ -321,7 +326,7 @@ function SaveCities({ view, selectedRef, select }: {
 }) {
   return (
     <div class="save-city-tabs" role="group" aria-label={view.mode === 'new' ? NEW.cities : COPY.cities}>
-      {CITIES.map((city) => {
+      {SAVE_CITIES.map((city) => {
         const locked = view.mode === 'new' && (city === 'waterTown' ? !view.waterTownUnlocked : city === 'mountain' ? view.mountainUnlocked !== true : city === 'harbor' && !view.harborUnlocked);
         return <button key={city} type="button" class="save-button" data-part={`save-city-${city}`}
           ref={city === view.selected ? selectedRef : undefined} aria-pressed={city === view.selected} disabled={view.busy || locked}
@@ -505,11 +510,11 @@ export function SavePanel({ view }: { view: SavePanelView }) {
   const apply = (): void => {
     if (draft === null) return;
     setDraft(null);
-    if (draft.type === 'careerRename') actions.runSavePanel({ type: 'renameCareer', slot: draft.career.slot, name: name.trim(), token: draft.token });
+    if (draft.type === 'careerRename') actions.runSavePanel({ type: 'renameCareer', slot: draft.career.slot, name: nameToStore(name, careerName(draft.career.slot)), token: draft.token });
     else if (draft.type === 'undo') actions.runSavePanel({ type: 'undo' });
     else if (draft.type === 'import') finishImport(draft.slot);
     else if (draft.type === 'restore') actions.runSavePanel({ type: 'restore', slot: draft.slot.slot, token: draft.slot.token });
-    else actions.runSavePanel({ type: draft.type, slot: draft.slot.slot, name: name.trim(), token: draft.slot.token });
+    else actions.runSavePanel({ type: draft.type, slot: draft.slot.slot, name: nameToStore(name, slotName(draft.slot.slot)), token: draft.slot.token });
   };
 
   return (
@@ -554,14 +559,15 @@ export function SavePanel({ view }: { view: SavePanelView }) {
                   onClick={() => setMore(!more)} disabled={disabled}>{COPY.more}</button>
                 {!more ? null : (
                   <>
-                    <div class="save-actions">
-                      <button type="button" class="save-button" data-part="save-import" disabled={disabled}
-                        onClick={() => { actions.runSavePanel({ type: 'cancelImport' }); setImportTarget(null); setImporting(true); }}>{COPY.import}</button>
+                    {/* 没有「导入存档码」时，空的经营档上这一排可能一个按钮也没有。空的一排会多占一份间距 */}
+                    {!IMPORT_OFFERED && !active && view.auto === null && view.undo === null ? null : <div class="save-actions">
+                      {!IMPORT_OFFERED ? null : <button type="button" class="save-button" data-part="save-import" disabled={disabled}
+                        onClick={() => { actions.runSavePanel({ type: 'cancelImport' }); setImportTarget(null); setImporting(true); }}>{COPY.import}</button>}
                       {active || view.auto !== null ? <button type="button" class="save-button" data-part="save-export" disabled={disabled}
                         onClick={() => actions.runSavePanel({ type: 'export' })}>{active ? COPY.exportCurrent : COPY.exportAuto}</button> : null}
                       {view.undo === null ? null : <button type="button" class="save-button" data-part="save-undo" disabled={disabled || !loadable}
                         onClick={() => begin({ type: 'undo', details: view.undo! })}>{COPY.undo}</button>}
-                    </div>
+                    </div>}
                     <p class="save-info" data-part="save-storage-hint">{storageHint(desktopShell.value)}</p>
                   </>
                 )}

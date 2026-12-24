@@ -8,7 +8,7 @@ import {
   CHALLENGES, TWIN_FERRIES_CHALLENGE, TWIN_FERRIES_ROOFS, TWIN_FERRIES_SHOPS, challengeDeliveryHotspots, challengeStationRoofs, createTwinFerriesChallenge,
 } from '../src/app/index.ts';
 import type { TwinFerriesChallenge } from '../src/app/index.ts';
-import { SHOPS, STR, districtName, fmt } from '../src/content/strings.zh.ts';
+import { SHOPS, STR, districtName, fmt } from '../src/content/strings.ts';
 import { fleetOf, hashState, mapForCity, quoteCommand } from '../src/core/index.ts';
 import type { Command } from '../src/core/index.ts';
 import { CAREER_SLOTS, DEFAULT_NAMESPACE, MemoryStore, citySlotOptions, readCareerProgress, saveGame, startCareer } from '../src/save/index.ts';
@@ -466,7 +466,8 @@ describe('站点小卡和价签里能买什么', () => {
     expect(live.commandAllowed({ type: 'buyDrone', station: 1 })).toBe(false);
     expect(live.commandAllowed({ type: 'buyDrone', station: 2 })).toBe(false);
     expect(code('game.ts')).toContain('const refusal = twin === null ? null : twinFerriesRefusal(command, twin);');
-    expect(code('game.ts')).toContain('const station = selected.peek() ?? (single || stage?.id === TWIN_FERRIES_ID ? uiData.peek()?.fallbackStation ?? null : null);');
+    expect(code('game.ts')).toContain('const shown = single || stage?.id === TWIN_FERRIES_ID || windowView.peek().strip;');
+    expect(code('game.ts')).toContain('const station = selected.peek() ?? (shown ? uiData.peek()?.fallbackStation ?? null : null);');
   });
 
   it('补飞机的钱记在准备预算里：两岸各配 2 加 2 花 ¥2041，大屋顶配 4 架花 ¥929', () => {
@@ -693,7 +694,7 @@ describe('两城旧档往返', () => {
 });
 
 describe('双渡口的文字', () => {
-  it('题面、目标和重试提示照作者给的写法', () => {
+  it('题面、目标和重试提示逐字核对', () => {
     expect(STR.challenge.stages['twin-ferries']).toEqual({
       title: '双渡口',
       area: '水乡 · 渡口集市、老街',

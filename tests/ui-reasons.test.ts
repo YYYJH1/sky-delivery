@@ -2,10 +2,11 @@
 // 提示里的价格、上限取自内容表（ECONOMY_V1、UNLOCKS_V1），内容表重新校准之后这里不用改。
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { EARLY_DAYS_V1 } from '../src/content/early_days_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { UNLOCKS_V1 } from '../src/content/unlocks_v1.ts';
-import { bayPrice, quoteCommand } from '../src/core/index.ts';
+import { bayPrice, openEarlyDays, quoteCommand } from '../src/core/index.ts';
 import type { CommandFailure } from '../src/core/index.ts';
 import { GENERIC_REASON, REASON_KEYS, failureContext, failureText, hintText } from '../src/ui/reasons.ts';
 import { campaignState, expectRejected, must, quietState, unlockAll, withMoney } from './campaign-helpers.ts';
@@ -20,7 +21,7 @@ function coreFailureCodes(): string[] {
 }
 
 /** 词表里有、核心不会返回的键：界面自己用的。 */
-const UI_ONLY_KEYS = ['noStationSelected', 'needDoubleBox', 'needPreviousFlightSpeed', 'needPreviousQuickHandover', 'cargoNeedsBays'];
+const UI_ONLY_KEYS = ['noStationSelected', 'priceTagsEarly', 'needDoubleBox', 'needPreviousFlightSpeed', 'needPreviousQuickHandover', 'cargoNeedsBays'];
 
 describe('对照表', () => {
   it('核心的每个原因代码都在表里，表里也没有核心没有的代码', () => {
@@ -94,7 +95,7 @@ describe('提示文字', () => {
   it('推演次数不足：对到词表里同名的条目，不需要别的数；数据员没到岗时用的是 ruleLocked 的文字', () => {
     expect(REASON_KEYS.noForecastCharge).toBe('noForecastCharge');
     expect(failureText('noForecastCharge')).toBe(STR.reasons.noForecastCharge);
-    expect(failureText('noForecastCharge')).toBe('推演次数不足');
+    expect(failureText('noForecastCharge')).toContain('推演次数不足');
     expect(failureText('ruleLocked')).toBe(STR.reasons.ruleLocked);
     expect(failureContext(campaignState(), { type: 'useForecast' }, 'noForecastCharge')).toEqual({});
   });
@@ -228,6 +229,16 @@ describe('从状态取提示要用的数', () => {
     const context = failureContext(state, command, 'priceTagsLocked');
     expect(context).toEqual({ amount: UNLOCKS_V1.priceTagsBalance });
     expect(failureText('priceTagsLocked', context)).toBe(fmt(STR.reasons.priceTagsLocked, { amount: UNLOCKS_V1.priceTagsBalance }));
+  });
+
+  it('原城新开的局：资金够买第一架无人机时开放，写要攒到多少，不提第一天日结', () => {
+    const state = withMoney(campaignState());
+    openEarlyDays(state);
+    const command = { type: 'buyBay', station: 0 } as const;
+    expectRejected(state, command, 'priceTagsLocked');
+    const context = failureContext(state, command, 'priceTagsLocked');
+    expect(context).toEqual({ early: true, amount: EARLY_DAYS_V1.tagsAtMoney });
+    expect(failureText('priceTagsLocked', context)).toBe(fmt(STR.reasons.priceTagsEarly, { amount: EARLY_DAYS_V1.tagsAtMoney }));
   });
 
   it('片区没开通：建站的屋顶在哪个片区，就是哪个片区', () => {

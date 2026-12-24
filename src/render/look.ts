@@ -68,7 +68,7 @@ export interface Theme {
   readonly plateInk: string;
   /** 建筑和树的排线阴影的不透明度。 */
   readonly hatchAlpha: number;
-  /** 飞机影子的颜色和不透明度：白天是蓝黑 16%，夜间用比纸面更深的街区色。 */
+  /** 飞机影子的颜色和不透明度：白天是蓝黑 22%，夜间用比纸面更深的街区色。 */
   readonly shadowColor: string;
   readonly shadowAlpha: number;
 }
@@ -85,6 +85,6 @@ export function themeFor(look: Look): Theme {
     plateInk: dark ? BASE_COLORS.ink : pal.ink,
     hatchAlpha: dark ? 0.14 : look === 'dusk' ? 0.34 : 0.3,
     shadowColor: dark ? pal.block : pal.ink,
-    shadowAlpha: dark ? 0.9 : 0.16,
+    shadowAlpha: dark ? 0.9 : 0.22,
   };
 }

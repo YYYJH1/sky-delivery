@@ -3,7 +3,8 @@
 // 路径按种子生成，同一个种子画出同一笔。线的粗细和颜色由样式表给（.mark），拉伸时线宽不变。
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
-import { STR } from '../content/strings.zh.ts';
+import { tagNameLength } from '../content/sentences.ts';
+import { STR } from '../content/strings.ts';
 import { handStar, stretchCircle, stretchUnderline } from './hand.ts';
 import type { PaperKind } from './paper.ts';
 import { usePaper } from './paper-use.ts';
@@ -33,7 +34,7 @@ export interface SheetProps {
   readonly depth?: number;
   /** 样式类，不含 sheet。 */
   readonly class: string;
-  /** 截图脚本和测试用的 data-part。 */
+  /** 测试用的 data-part。 */
   readonly part: string;
   /** 另加的样式：位置、缩放。纸的背景图由 Sheet 自己加进去。 */
   readonly style?: Record<string, string>;
@@ -100,14 +101,14 @@ export function MarkCircle({ seed, red = false }: { seed: number; red?: boolean 
   );
 }
 
-/** 价签上的字：第一个空格之前是名称，加粗，后面是价格。没有空格时整段加粗。 */
+/** 价签上的字：名称加粗，后面的级数和价格不加粗。 */
 export function TagText({ text }: { text: string }) {
-  const at = text.indexOf(' ');
-  if (at < 0) return <b>{text}</b>;
+  const end = tagNameLength(text);
+  if (end === text.length) return <b>{text}</b>;
   return (
     <>
-      <b>{text.slice(0, at)}</b>
-      {text.slice(at)}
+      <b>{text.slice(0, end)}</b>
+      {text.slice(end)}
     </>
   );
 }

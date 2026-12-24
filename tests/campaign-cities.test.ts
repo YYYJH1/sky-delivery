@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { applyCommand, createState, districtLambda, hashState, quoteCommand, stationBayCap, unlock, mapForCity } from '../src/core/index.ts';
 import { generateCity } from '../src/render/city.ts';
 import { citySpecFromMap } from '../src/render/map-spec.ts';

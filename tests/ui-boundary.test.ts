@@ -122,8 +122,9 @@ describe('界面层的源文件都在', () => {
 
 describe('引用关系', () => {
   const PACKAGES = ['preact', 'preact/hooks', '@preact/signals'];
-  /** 制作人员页的许可全文：构建时用 ?raw 把这两份说明打进游戏（credits-text.ts），界面只能这样引用它们。 */
-  const LICENSE_TEXTS = [join(ROOT, 'licenses', 'third-party_zh.md?raw'), join(ROOT, 'public', 'fonts', 'SOURCES_zh.md?raw')];
+  /** 制作人员页的许可全文：构建时用 ?raw 把中英文各两份说明打进游戏（credits-text.ts），界面只能这样引用它们。 */
+  const LICENSE_TEXTS = [join(ROOT, 'licenses', 'third-party_zh.md?raw'), join(ROOT, 'public', 'fonts', 'SOURCES_zh.md?raw'),
+    join(ROOT, 'licenses', 'third-party.md?raw'), join(ROOT, 'public', 'fonts', 'SOURCES.md?raw')];
   /** 设置页的版本号取自游戏的 package.json。 */
   const PACKAGE_JSON = join(ROOT, 'package.json');
 
@@ -232,7 +233,7 @@ describe('部件不碰游戏状态', () => {
   const PANELS = UI_FILES.filter((f) => f.endsWith('.tsx') && base(f) !== 'main.tsx');
 
   it('界面部件不引用核心、存档和运行循环，只读界面数据', () => {
-    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'closing-practice.tsx', 'coast-map.tsx', 'coast-practice.tsx', 'components.tsx', 'credits-panel.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'ground-panels.tsx', 'handbook-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'ticket-panels.tsx', 'title-screen.tsx', 'transfer-panels.tsx', 'tutorial-panel.tsx', 'valley-night-map.tsx']);
+    expect(PANELS.map(base).sort()).toEqual(['board-panel.tsx', 'business-panel.tsx', 'challenge-panel.tsx', 'closing-practice.tsx', 'coast-map.tsx', 'coast-practice.tsx', 'components.tsx', 'credits-panel.tsx', 'demo-end-screen.tsx', 'dispatcher-panel.tsx', 'district-activities-panel.tsx', 'forecast-panel.tsx', 'ground-panels.tsx', 'handbook-panel.tsx', 'map-picker.tsx', 'note-panels.tsx', 'operating-week-panel.tsx', 'procurement-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'sheets.tsx', 'south-fair-panel.tsx', 'strip-panel.tsx', 'ticket-panels.tsx', 'title-menu.tsx', 'title-screen.tsx', 'transfer-panels.tsx', 'tutorial-panel.tsx', 'valley-night-map.tsx']);
     const bad = PANELS.flatMap((file) => importsOf(file).filter((i) => /\/(core|save|app)\//.test(i.specifier) || /\/(core|save|app)\/index/.test(i.specifier)).map((i) => `${base(file)}: ${i.specifier}`));
     expect(bad).toEqual([]);
   });
@@ -253,7 +254,7 @@ describe('部件不碰游戏状态', () => {
 
 describe('纯函数模块不碰 DOM、定时器和系统时钟', () => {
   /** 碰浏览器的文件：入口、画布绘制、部件（含纸和量大小的 hook）、运行（game.ts）。其余都是纯函数，测试在 node 里直接调用。 */
-  const IMPURE = ['coast-practice.tsx', 'main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'credits-panel.tsx', 'handbook-panel.tsx', 'title-screen.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts', 'fullscreen.ts'];
+  const IMPURE = ['coast-practice.tsx', 'main.tsx', 'components.tsx', 'map-picker.tsx', 'board-panel.tsx', 'business-panel.tsx', 'ticket-panels.tsx', 'note-panels.tsx', 'forecast-panel.tsx', 'save-panel.tsx', 'settings-panel.tsx', 'credits-panel.tsx', 'handbook-panel.tsx', 'title-screen.tsx', 'title-menu.tsx', 'tutorial-panel.tsx', 'sheets.tsx', 'paper.ts', 'paper-use.ts', 'map-view.ts', 'game.ts', 'mini-window.ts', 'fullscreen.ts'];
 
   it('其余文件里没有 document、window、navigator、存储、定时器、动画帧、Date 和随机数', () => {
     const bad: string[] = [];
@@ -347,12 +348,21 @@ describe('依赖、类型检查和页面', () => {
   });
 
   it('Vite：构建入口只有游戏页面 index.html，资源写成相对路径，开发服务器只监听本机', async () => {
-    const { default: config } = (await import('../vite.config.ts')) as {
-      default: { base: string; server: { host: string }; build: { rollupOptions: { input: Record<string, string> } } };
-    };
+    const { default: configFor } = await import('../vite.config.ts');
+    const config = configFor({ command: 'build', mode: 'production' });
     expect(config.base).toBe('./');
-    expect(config.server.host).toBe('127.0.0.1');
-    expect(Object.keys(config.build.rollupOptions.input)).toEqual(['index']);
+    expect(config.server?.host).toBe('127.0.0.1');
+    expect(Object.keys(config.build?.rollupOptions?.input ?? {})).toEqual(['index']);
+  });
+
+  it('Vite：只有 --mode demo 是试玩版，试玩版的产物里多一个给桌面外壳看的标记文件', async () => {
+    const { default: configFor } = await import('../vite.config.ts');
+    const full = configFor({ command: 'build', mode: 'production' });
+    const demo = configFor({ command: 'build', mode: 'demo' });
+    expect(full.define).toEqual({ 'globalThis.__SKY_DEMO__': 'false' });
+    expect(full.plugins).toEqual([]);
+    expect(demo.define).toEqual({ 'globalThis.__SKY_DEMO__': 'true' });
+    expect(demo.plugins).toHaveLength(1);
   });
 
   it('index.html 是游戏页面：一块地图画布，一个界面容器，入口是 src/ui/main.tsx，字体样式表在 public/fonts，不引用外部的脚本和样式', () => {

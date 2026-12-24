@@ -115,8 +115,9 @@ describe('引用关系', () => {
   });
 
   it('界面层引用渲染模块时只引用 .ts 的文件，不引用烘焙、纹理这些画布细节', () => {
+    // moments.ts 只算短动作动到哪里，界面用它的时长定悬停提示什么时候让开
     // draw/ctx.ts 和 draw/objects.ts 是只用画布二维接口的画法（不碰 Pixi、图集和纹理），调度策略卡背面的演示用它们画小票、站点和无人机
-    const allowed = ['camera.ts', 'daynight.ts', 'districts.ts', 'geometry.ts', 'ground.ts', 'look.ts', 'map-renderer.ts', 'map-spec.ts', 'scene.ts', 'transfer.ts', 'city.ts', 'city-types.ts', 'draw/ctx.ts', 'draw/objects.ts'];
+    const allowed = ['camera.ts', 'daynight.ts', 'districts.ts', 'geometry.ts', 'ground.ts', 'look.ts', 'map-renderer.ts', 'map-spec.ts', 'moments.ts', 'scene.ts', 'transfer.ts', 'city.ts', 'city-types.ts', 'text-width.ts', 'draw/ctx.ts', 'draw/objects.ts'];
     const bad: string[] = [];
     for (const file of listFiles(join(SRC, 'ui'), isCode)) {
       for (const spec of importsOf(file)) {

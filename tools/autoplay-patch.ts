@@ -3,13 +3,14 @@
 // 工作线程启动时读环境变量 AUTOPLAY_PATCH（JSON 文本）。本模块必须在核心之前加载：核心里有些东西在加载时由内容表算出
 // （例如各片区的订单量曲线），晚了补丁就不起作用。ES 模块按 import 的先后求值，所以 autoplay.ts 把它放在核心之前。
 //
-// 补丁的写法：{ 表名: { 键: 值 } }。表名是 economy、stars、unlocks、notes、districts、starMultiplier、opening、map、mountainDistricts、mountainOpenPrice、mountainPrices、mountainGround、mountainTransfer、mountainAirspace、mountainMap。例如
+// 补丁的写法：{ 表名: { 键: 值 } }。表名是 economy、stars、unlocks、notes、districts、starMultiplier、opening、earlyDays、map、mountainDistricts、mountainOpenPrice、mountainPrices、mountainGround、mountainTransfer、mountainAirspace、mountainMap。例如
 //   { "economy": { "stationBase": [450, 1400, 3600] },
 //     "districts": { "0": { "baseRate": 11 } },
 //     "stars": { "rules": { "0": { "onTimeMin": 55 } }, "minSample": 8 },
 //     "map": { "shops": { "14": { "rank": 11 } } } }
 // 对象按键合并，键必须已经存在。数组里的元素用下标做键合并，整个数组替换时直接给数组。值的类型要和原来的相同。
 import { DISTRICT_RATES_V1, STAR_MULTIPLIER_V1 } from '../src/content/districts_v1.ts';
+import { EARLY_DAYS_V1 } from '../src/content/early_days_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
 import { MOUNTAIN_DISTRICT_OPEN_PRICE, MOUNTAIN_DISTRICT_RATES, MOUNTAIN_PRICES } from '../src/content/mountain_rules_v1.ts';
@@ -28,6 +29,8 @@ export const PATCH_TABLES: Readonly<Record<string, unknown>> = {
   districts: DISTRICT_RATES_V1,
   starMultiplier: STAR_MULTIPLIER_V1,
   opening: OPENING_ORDERS_V1,
+  // 原城新开档开局前几天的规则，只对带 --early-days 的局起作用
+  earlyDays: EARLY_DAYS_V1,
   map: MAP_V1,
   // 山城的来单率（写法同 districts）和开通价格（写法同 economy 里的 districtOpenPrice）
   mountainDistricts: MOUNTAIN_DISTRICT_RATES,

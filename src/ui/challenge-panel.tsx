@@ -1,8 +1,9 @@
 // 挑战用现有的调度台和价签操作。纸条显示题目、目标与结算。
 import { BUSINESS_EXPANSION_V1 } from '../content/business_v1.ts';
+import { DEMO } from '../content/edition.ts';
 import { LUNCH_STOPS } from './lunch-practice.ts';
-import { SHOPS, STR, districtName, fmt } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { SHOPS, STR, districtName, fmt } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { shiftPractices, stretchEachText, stretchLineShared } from './challenge-mode.ts';
 import type { ChallengeOrdersView, ShiftPractice } from './challenge-mode.ts';
 import { EAST_TRAINS_FOCUS, eastTrainsChoices, eastTrainsPlanLines, listedLine } from './challenge-east-trains.ts';
@@ -373,8 +374,9 @@ function TwinFerriesLayoutLine({ view }: { readonly view: ChallengePanelView }) 
   </>;
 }
 
-/** 挑战码一行：标签、码和「复制」。码单独放在一个元素里，复制不了时选中它让玩家自己复制。 */
+/** 挑战码一行：标签、码和「复制」。码单独放在一个元素里，复制不了时选中它让玩家自己复制。试玩版没有挑战码。 */
 function ChallengeCodeRow({ orders, onCopyCode }: { readonly orders: ChallengeOrdersView; readonly onCopyCode?: () => void }) {
+  if (DEMO) return null;
   return (
     <div class="challenge-code" data-part="challenge-code-row">
       <span>{TEXT.code.label}</span>
@@ -394,6 +396,8 @@ function OrderSetSetup({ view, onSwitchOrders, onOriginalOrders, onCopyCode }: P
   const orders = view.orders;
   if (orders == null) return null;
   const changed = orders.number !== 0;
+  // 试玩版没有挑战码一行。原订单又没有「更换订单组」时，这一块什么也没有，空的一块也占间距
+  if (DEMO && !changed && !orders.canSwitch) return null;
   return (
     <div class="challenge-orders" data-part="challenge-orders" data-orders={orders.number}>
       {!changed ? null : (
@@ -424,6 +428,8 @@ function OrderSetResult({ view, onCopyCode }: Pick<ChallengePanelProps, 'view' |
   const changed = orders.number !== 0;
   const onTime = view.goals.reduce((sum, goal) => sum + (goal.result?.onTime ?? 0), 0);
   const total = view.goals.reduce((sum, goal) => sum + (goal.result?.n ?? 0), 0);
+  // 试玩版没有挑战码一行。原订单的结算上这一块什么也没有
+  if (DEMO && !changed) return null;
   return (
     <div class="challenge-score challenge-orders" data-part="challenge-orders" data-orders={orders.number}>
       {!changed ? null : (
@@ -655,7 +661,8 @@ function ChallengeResult({ view, onNext, onRetry, onReturn, onCopyCode }: Challe
           : (view.practice ? TEXT.practice.missed : TEXT.missed)}</div>
         {view.practice && <div class="challenge-help" data-part="practice-note">{TEXT.practice.notice}</div>}
         {!view.practice && view.stretch === true ? <div class="challenge-status" data-part="challenge-advanced">{TEXT.advanced}</div> : null}
-        {original && view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
+        {/* 信号旗要等结局之后才能装，试玩版到不了结局，不提它 */}
+        {!DEMO && original && view.passed === true && view.firstClear === true ? <div class="challenge-status" data-part="challenge-first-clear">{TEXT.firstClear}</div> : null}
         {original && view.passed === true && onNext === undefined && !SIDE_STAGES.includes(view.id)
           ? <div class="challenge-status" data-part="challenge-cleared">{TEXT.allCleared}</div> : null}
         <DispatchCard view={view} />
@@ -745,7 +752,7 @@ function LunchPanel({ view, onStart, onReturn, onRetry, onPrioritizeMealBatch, f
             <strong>{fmt(copy.now, { batch: plan.batch })} · {view.passed ? STR.metrics.summary.met : TEXT.missed}</strong>
             <div>{fmt(copy.result, { meals, ordinary })}</div>
           </div>
-          <div data-part="lunch-next">{copy.next}{plan.progress}</div>
+          <div data-part="lunch-next">{copy.next}{STR.common.sentenceGap}{plan.progress}</div>
           {previous ? <div data-part="lunch-delta">{fmt(copy.change, {
             meals: delta(meals - previous.meals), ordinary: delta(ordinary - previous.ordinary),
           })}</div> : null}

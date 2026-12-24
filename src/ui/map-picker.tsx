@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { CITY_IDS, WATER_TOWN_MAP } from '../content/cities_v1.ts';
 import type { CityId } from '../content/cities_v1.ts';
+import { DEMO } from '../content/edition.ts';
 import { EAST_STATION_MAP } from '../content/map_v1.ts';
 import { MOUNTAIN_MAP } from '../content/mountain_v1.ts';
 import { HARBOR_MAP } from '../content/harbor_v1.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { MapDistrictV1, MapPointV1, MapV1 } from '../content/table_types.ts';
 import { CoastCard } from './coast-practice.tsx';
 import { LUNCH_STOPS } from './lunch-practice.ts';
@@ -23,6 +24,8 @@ const PREVIEW_ASPECT = 2.2;
 const STAGE_MAP_MARGIN = 130;
 type MapArea = Pick<MapDistrictV1, 'x0' | 'x1' | 'y0' | 'y1'>;
 const mealShops = Array.from(mealShopIds, (id) => EAST_STATION_MAP.shops[id]!);
+/** 地图册列哪几座城市。试玩版只有原城。 */
+const CARD_CITIES: readonly CityId[] = DEMO ? ['original'] : CITY_IDS;
 
 function previewArea(map: MapV1, focus: readonly number[]): MapArea {
   const included = map.districts.filter((_, index) => focus.includes(index));
@@ -105,7 +108,7 @@ export function CityCards() {
   const mountainIsOpen = mountainOpenNow();
   return (
     <div class="map-album-grid" data-part="map-cities">
-      {CITY_IDS.map((city) => {
+      {CARD_CITIES.map((city) => {
         const active = city === current;
         // 原城的结局开放水乡，水乡的结局开放山城，进过山城就说明两座城都开放过
         const unlocked = city === 'original' || active
@@ -207,6 +210,7 @@ function CodeEntry() {
 /**
  * 老街首班单独放在六关前面：它的开放只看原城有没有日结过，六关按顺序解锁。双渡口单独放在六关后面，只看「渡口下午场」有没有成绩。
  * 广场地面配送接在双渡口后面，也单独一格，只看「广场接驳」有没有成绩。谷地夜市接在最后，也单独一格，只看山城能不能经营。
+ * 试玩版只有图例和老街首班那一格：挑战码输入、开放的说明和后面各格都不渲染。
  */
 export function ChallengeCards() {
   const available = challengeAvailable.value;
@@ -215,7 +219,7 @@ export function ChallengeCards() {
   );
   return (
     <div data-part="map-challenges">
-      <CodeEntry />
+      {DEMO ? null : <CodeEntry />}
       <p class="map-album-legend map-album-tab-note" data-part="map-challenge-legend">
         <span><i class="map-legend-station" aria-hidden="true" />{COPY.stationLegend}</span>
         <span><i class="map-legend-delivery" aria-hidden="true" />{COPY.deliveryLegend}</span>
@@ -230,26 +234,31 @@ export function ChallengeCards() {
             <div class="map-album-card-body">
               <strong>{STR.challenge.lunch.title}</strong>
               <p class="map-album-brief">{STR.challenge.lunch.brief}</p>
-              <p class="map-album-brief" data-part="lunch-progress">{uiData.value?.mealProgress}</p>
+              {/* 试玩版没有团餐业务，这一行没有内容。空段落会在卡里多占一份间距 */}
+              {DEMO && !uiData.value?.mealProgress ? null : <p class="map-album-brief" data-part="lunch-progress">{uiData.value?.mealProgress}</p>}
               <button type="button" class="business-action map-album-action" data-part="lunch-open" onClick={actions.openLunch}>{STR.challenge.lunch.title}</button>
             </div>
           </article>
         ) : null}
       </div>
-      {available ? null : <p class="map-album-unlock map-album-tab-note map-album-sequence-note">{COPY.unlock}</p>}
-      <div class="map-album-grid">
-        {sequence.map((entry) => <StageCard key={entry.card.id} entry={entry} />)}
-      </div>
-      <div class="map-album-grid" data-part="map-twin-ferries">
-        <StageCard entry={twinFerries} />
-        <CoastCard />
-      </div>
-      <div class="map-album-grid" data-part="map-plaza-ground">
-        <StageCard entry={plazaGround} />
-      </div>
-      <div class="map-album-grid" data-part="map-valley-night">
-        <StageCard entry={valleyNight} />
-      </div>
+      {DEMO ? null : (
+        <>
+          {available ? null : <p class="map-album-unlock map-album-tab-note map-album-sequence-note">{COPY.unlock}</p>}
+          <div class="map-album-grid">
+            {sequence.map((entry) => <StageCard key={entry.card.id} entry={entry} />)}
+          </div>
+          <div class="map-album-grid" data-part="map-twin-ferries">
+            <StageCard entry={twinFerries} />
+            <CoastCard />
+          </div>
+          <div class="map-album-grid" data-part="map-plaza-ground">
+            <StageCard entry={plazaGround} />
+          </div>
+          <div class="map-album-grid" data-part="map-valley-night">
+            <StageCard entry={valleyNight} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { ProcurementView } from './procurement.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { actions, procurementOpen } from './state.ts';

@@ -6,6 +6,12 @@ export type { CareerSlot };
 
 export type ManualSaveSlot = 1 | 2 | 3;
 
+/** 名称框里先填好默认名称。没有改过的存成空的，显示时按当前语言写，换了语言也跟着换。 */
+export function nameToStore(typed: string, standard: string): string {
+  const name = typed.trim();
+  return name === standard ? '' : name;
+}
+
 export interface SavePanelDetails {
   readonly name: string;
   readonly step: number;

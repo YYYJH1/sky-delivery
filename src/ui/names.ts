@@ -4,11 +4,12 @@
 // 纯函数，不碰 DOM 和状态。
 import type { CityId } from '../content/cities_v1.ts';
 import type { BuildingKind } from '../content/table_types.ts';
-import { STR, districtName, fmt, shopsOf } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
-import { STEPS_PER_SECOND, mapForCity } from '../core/index.ts';
+import { STR, districtName, fmt, shopsOf } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
+import { STEPS_PER_SECOND, mapForCity, orderPromiseSteps } from '../core/index.ts';
 import type { DistrictActivityDistrict } from '../core/index.ts';
 import { districtActivityName } from './district-activities.ts';
+import { wholeMoney } from './money.ts';
 
 /** 第 n 个字母（n 从 0 起）：0 是 A，25 是 Z，26 是 AA，27 是 AB。 */
 export function letterOf(n: number): string {
@@ -111,10 +112,12 @@ export interface HoverOrder {
   readonly festivalLeg?: 'out' | 'back';
   readonly districtActivity?: DistrictActivityDistrict;
   readonly graduation?: true;
+  /** 这一单准时送达的收入，写在菜名后面。没有时不写。 */
+  readonly amount?: number;
 }
 
 /**
- * 订单悬停的一行字：「{楼名}，{菜名}，等了 {n} 秒」，楼名带片区。等的秒数向下取整，不为负。
+ * 订单悬停的一行字：楼名（带片区）、菜名和这一单的价格、已经等了几秒、下单后几秒内送达算准时。等的秒数向下取整，不为负。
  * 订单有处理原因（地面配送、等待解禁、绕飞中）时，原因写在最前面，和业务线的标签是同一种写法。没有原因时不写。
  */
 export function orderHoverText(order: HoverOrder, nowSteps: number, city?: CityId, reason: string | null = null): string {
@@ -127,7 +130,9 @@ function orderLineText(order: HoverOrder, nowSteps: number, city?: CityId): stri
   const shop = shopsOf(city)[order.merchant];
   if (place === undefined || shop === undefined) throw new RangeError(`ui: order points at an unknown shop or building (${String(order.merchant)}, ${String(order.building)})`);
   const seconds = Math.max(0, Math.floor((nowSteps - order.tOrder) / STEPS_PER_SECOND + 1e-9));
-  const text = fmt(STR.hud.orderHover, { building: place, dish: shop.dish, seconds });
+  const limit = Math.round(orderPromiseSteps({ line: order.line ?? -1 }) / STEPS_PER_SECOND);
+  const dish = order.amount === undefined ? shop.dish : fmt(STR.hud.orderPrice, { dish: shop.dish, amount: wholeMoney(order.amount) });
+  const text = fmt(STR.hud.orderHover, { building: place, dish, seconds, limit });
   if (order.festivalLeg) return fmt(STR.business.orderHover, {
     line: order.festivalLeg === 'back' ? STR.southFair.festival.back : STR.southFair.festival.first, order: text,
   });

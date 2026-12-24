@@ -1,6 +1,6 @@
 // 配送数据页里的「班次记录」：有成绩的关，各写关名、最佳成绩和第一次通过的日期。
 // 成绩的写法由 bestScoreText 定，地图册里题面卡上的最佳成绩用的是同一个函数。纯函数，只由成绩记录决定，不读系统时钟。
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { orderSetScoreText, parsePassedOn, recordedShiftIds } from './challenge-mode.ts';
 import type { ChallengeRecord, ChallengeRecords, OrderSetRecords, ShiftId } from './challenge-mode.ts';
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LANDING_PADS_V1 } from '../src/content/landing_pads_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { applyCommand, bayPrice, dronePrice, fleetOf, landingPadCount, landingPadFleetPrice, landingPadPrice, quoteCommand } from '../src/core/index.ts';
 import type { Command, SimState } from '../src/core/index.ts';
 import { candidateRoofs } from '../src/ui/roofs.ts';
@@ -204,7 +204,7 @@ describe('起降点连无人机一起买', () => {
 });
 
 describe('大学城价签的文字', () => {
-  it('四条文字照作者给的写法，还差多少的写法与写字楼区相同', () => {
+  it('四条文字逐字核对，还差多少的写法与写字楼区相同', () => {
     expect(STR.hud.campus.open).toBe('开通并配齐 ¥{total}');
     expect(STR.hud.campus.openOnly).toBe('只开通 ¥{price}');
     expect(STR.hud.campus.buildTotal).toBe('建起降点并配 4 架 ¥{price}');
@@ -274,7 +274,7 @@ describe('大学城价签组最下面一行：只说「配齐」指什么，不�
     expect(group).toContain('{words.open}');
     expect(group).toContain('{words.openOnly}');
     expect(group).toContain('{words.shortfall}');
-    // 界面代码里不再引用那一句（词表里的旧条目留到截图脚本改完再删）
+    // 界面代码里不再引用那一句
     for (const name of ['note-panels.tsx', 'components.tsx', 'tags.ts', 'state.ts']) {
       expect(readFileSync(join(ui, name), 'utf8'), name).not.toContain('price.campusStartupBudget');
     }

@@ -3,7 +3,7 @@
 import type { MapV1 } from './table_types.ts';
 
 export const MAP_V1: MapV1 = {
-  version: 15,
+  version: 16,
   mapSeed: 17,
   width: 2400,
   height: 1800,
@@ -152,6 +152,7 @@ export const ORIGINAL_MAP: MapV1 = {
 
 export const EAST_STATION_MAP: MapV1 = {
   ...ORIGINAL_MAP,
+  version: 15,
   width: 3140,
   districts: [
     ...ORIGINAL_MAP.districts,

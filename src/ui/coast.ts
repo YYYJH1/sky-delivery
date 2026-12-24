@@ -1,7 +1,7 @@
 import { COAST, COAST_MAPS, createCoastPractice } from '../app/index.ts';
 import type { CoastPlan, CoastPractice, CoastScore } from '../app/index.ts';
 import { DroneState, STEPS_PER_SECOND, deliveredOnTime } from '../core/index.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { STEPS_PER_MINUTE, clockText } from './schedule.ts';
 
 export { COAST, COAST_MAPS, STEPS_PER_SECOND };
@@ -39,8 +39,10 @@ export function coastTie(central: CoastScore, split: CoastScore) {
     diff === 0 ? '' : fmt(template, {
       name: T.stations[diff < 0 ? 'central' : 'split'], seconds: (Math.abs(diff) / STEPS_PER_SECOND).toFixed(1),
     });
-  return gap(central.empty - split.empty, T.lessEmpty) +
-    gap(central.takeoff + central.landing - split.takeoff - split.landing, T.lessQueue);
+  return [
+    gap(central.empty - split.empty, T.lessEmpty),
+    gap(central.takeoff + central.landing - split.takeoff - split.landing, T.lessQueue),
+  ].filter(Boolean).join(STR.common.sentenceGap);
 }
 
 export function coastMissed(score: CoastScore) {

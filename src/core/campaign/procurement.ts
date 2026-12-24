@@ -1,4 +1,5 @@
 import { BUSINESS_EXPANSION_V1 } from '../../content/business_v1.ts';
+import { DEMO } from '../../content/edition.ts';
 import { LANDING_PADS_V1 } from '../../content/landing_pads_v1.ts';
 import { PROCUREMENT_V1 } from '../../content/procurement_v1.ts';
 import { STEPS_PER_SECOND } from '../constants.ts';
@@ -23,8 +24,9 @@ export function procurementAvailable(state: SimState): boolean {
   return stations !== undefined && stations.filter((station) => station.kind !== 'landingPad').length >= PROCUREMENT_V1.stationsRequired;
 }
 
-/** 大学城尚未开通时，可让采购员在它出现在地图后留出开通费。 */
+/** 大学城尚未开通时，可让采购员在它出现在地图后留出开通费。试玩版没有大学城，不提供这一项。 */
 export function campusOpeningBudget(state: SimState): number | null {
+  if (DEMO) return null;
   return state.campaign?.districts[DISTRICT_CAMPUS]?.open === false ? districtOpenPrice(state.config.city, DISTRICT_CAMPUS) : null;
 }
 

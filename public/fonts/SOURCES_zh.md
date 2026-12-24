@@ -2,14 +2,14 @@
 
 # 字体来源和许可
 
-游戏附带四种字体。这里的 woff2 都是子集：只含游戏文字（src/content/strings.zh.ts）里用到的字，加上半角可打印字符和几个版式符号。四种字体都是 SIL Open Font License 1.1，许可证全文在本目录的 OFL-*.txt。游戏代码不因此改许可证（OFL FAQ 1.3），只有字体文件本身适用 OFL。
+游戏附带四种字体。这里的 woff2 都是子集：只含游戏里会显示的字（src/content/strings.zh.ts 和制作人员页上的许可说明），加上半角可打印字符和几个版式符号。思源宋体只用在游戏名、片区名、人物名牌等几处，收的字更少。四种字体都是 SIL Open Font License 1.1，许可证全文在本目录的 OFL-*.txt。游戏代码不因此改许可证（OFL FAQ 1.3），只有字体文件本身适用 OFL。
 
 | 文件 | 字体 | 版本 | 大小 |
 |---|---|---|---|
-| sky-serif-bold.woff2 | 思源宋体 Noto Serif SC，取 wght=700 的实例 | 2.003-H1 | 约 44 KB |
-| sky-pixel.woff2 | 缝合像素字体 Fusion Pixel 12px 比例版 zh_hans | 2026.11.10 | 约 35 KB |
-| sky-hand.woff2 | 小赖字体 Xiaolai Regular | 3.126 | 约 177 KB |
-| sky-sans.woff2 | 思源黑体 Noto Sans SC，可变字体，字重轴取 400 到 700 | 2.004-H2 | 约 264 KB |
+| sky-serif-bold.woff2 | 思源宋体 Noto Serif SC，取 wght=700 的实例 | 2.003-H1 | 约 50 KB |
+| sky-pixel.woff2 | 缝合像素字体 Fusion Pixel 12px 比例版 zh_hans | 2026.11.10 | 约 37 KB |
+| sky-hand.woff2 | 小赖字体 Xiaolai Regular | 3.126 | 约 188 KB |
+| sky-sans.woff2 | 思源黑体 Noto Sans SC，可变字体，字重轴取 400 到 700 | 2.004-H2 | 约 279 KB |
 
 CSS 里的名字是 SkySerif、SkyPixel、SkyHand、SkySans，见 fonts.css。
 

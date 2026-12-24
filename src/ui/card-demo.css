@@ -50,6 +50,33 @@
   margin-right: 6px;
 }
 
+/* 英文的「查看演示」和卡名挤不进一行，按钮只画一个播放的三角。文字大小为零，不占位置，读屏读按钮的 aria-label */
+:lang(en) .magnet .demo-btn {
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  font-size: 0;
+}
+
+:lang(en) .magnet .demo-btn:last-child {
+  margin-right: 8px;
+}
+
+:lang(en) .magnet .demo-btn::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 10px solid currentColor;
+}
+
+/* 卡名最宽占到三角按钮旁边为止，再长就在自己这一格里折行，三角留在同一行 */
+:lang(en) .magnet-wrap.has-demo .magnet-name {
+  max-width: calc(100% - 30px);
+}
+
 .demo-back {
   margin-top: 5px;
   cursor: pointer;

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CARGO_V1 } from '../src/content/cargo_v1.ts';
 import { MOUNTAIN_PRICES } from '../src/content/mountain_rules_v1.ts';
 import { MOUNTAIN_NIGHT_MARKET_AIRSPACE } from '../src/content/mountain_v1.ts';
-import { STR, fmt, peakName } from '../src/content/strings.zh.ts';
+import { STR, fmt, peakName } from '../src/content/strings.ts';
 import { AFTERNOON_TEA_LINE, DAY_STEPS, GROUP_MEAL_LINE, LATE_NIGHT_LINE, airPickupOn, createState, longestTripSteps, pushTip } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { buyLines } from '../src/ui/card.ts';
@@ -55,8 +55,9 @@ describe('站点小卡里的货运无人机', () => {
     expect(cargo.spec).toContain('速度较慢');
     expect(cargo.spec).toContain('航程较长');
     expect(cargo.spec).toContain(`每趟最多 ${CARGO_V1.capacity} 份`);
-    // 别的购买项没有说明
-    expect(card.buy.filter((line) => line.key !== 'cargo').every((line) => line.spec === undefined)).toBe(true);
+    // 购买无人机写有几个空闲停机位，停机位和起降口没有说明
+    expect(card.freeBays).toBeGreaterThan(0);
+    expect(card.buy.map((line) => line.spec)).toEqual([undefined, fmt(STR.hud.card.freeBays, { count: card.freeBays }), cargo.spec, undefined]);
   });
 
   it('原城的本站可购买还是三项，没有货运无人机和说明', () => {

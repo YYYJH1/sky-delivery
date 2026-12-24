@@ -3,7 +3,7 @@
 // 选择交给核心靠 actions.setPlazaGroundPlan。
 import { PLAZA_GROUND_CHALLENGE, PLAZA_GROUND_DROP, PLAZA_GROUND_NETWORK, PLAZA_GROUND_NODES } from '../app/index.ts';
 import type { PlazaGroundPlan, PlazaGroundView } from '../app/index.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import { OrderStatus, orderReason } from '../core/index.ts';
 import type { OrderReason, SimState } from '../core/index.ts';
 

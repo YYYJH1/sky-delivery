@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
 import { MAP_V1 } from '../src/content/map_v1.ts';
-import { DAY_STEPS, bayPrice, dronePrice, gatePrice, hashState, landingPadPrice, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
+import { STR } from '../src/content/strings.ts';
+import { DAY_STEPS, bayPrice, dronePrice, gatePrice, hashState, landingPadPrice, openEarlyDays, quoteCommand, stationBasePrice, stationCount, stationPrice } from '../src/core/index.ts';
 import { candidateRoofs } from '../src/ui/roofs.ts';
 import { buildTag, doubleBoxItem, gateItem, gateRows, nearbyLandingItem, openDistrictTags, stationTags, tagFromQuote } from '../src/ui/tags.ts';
 import { campaignOf, campaignState as lockedState, must, quietState, unlockAll, withMoney } from './campaign-helpers.ts';
@@ -35,6 +36,19 @@ it('筹备日显示未开通写字楼区的实际建站价以及开通、建站�
   must(state, { type: 'openDistrict', district: 1 });
   expect(campaign.money).toBe(0);
   expect(openDistrictTags(state).some(({ district }) => district === 1)).toBe(false);
+});
+
+it('新开的局先在老街再建一座，写字楼区牌子上的建议预留也不变', () => {
+  const state = withMoney(campaignState());
+  openEarlyDays(state);
+  const campaign = campaignOf(state);
+  campaign.districts[0]!.star = 3;
+  campaign.unlocks.showOffice = 0;
+  const budget = (): unknown => openDistrictTags(state).find((item) => item.district === 1)?.office?.budget;
+  const before = budget();
+  expect(before).toMatchObject({ station: Math.min(...MAP_V1.roofs.flatMap((roof, index) => (roof.district === 1 ? [stationPrice(1, index)] : []))) });
+  must(state, { type: 'buildStation', roof: 1 });
+  expect(budget()).toEqual(before);
 });
 
 it('大学城开通价签另列起降点和四架无人机的最低启动费用', () => {
@@ -189,6 +203,18 @@ describe('改装列表', () => {
     expect(doubleBoxItem(state)).toEqual({ key: 'doubleBox', price, note: 'owned', dim: false, click: { kind: 'hint', hint: 'alreadyOwned' } });
   });
 
+  it('双层货箱：新开的原城经营里，第一天买得起也还没开放，照没开放画，写明什么时候开放；日结以后才能买', () => {
+    const state = withMoney(campaignState());
+    openEarlyDays(state);
+    const campaign = campaignOf(state);
+    campaign.unlocks.priceTags = 0;
+    campaign.unlocks.doubleBox = -1;
+    const price = ECONOMY_V1.doubleBoxPrice;
+    expect(doubleBoxItem(state)).toEqual({ key: 'doubleBox', price, note: 'locked', lockText: STR.reasons.doubleBoxLocked, dim: false, click: { kind: 'none' } });
+    campaign.unlocks.doubleBox = 0;
+    expect(doubleBoxItem(state)).toMatchObject({ price, note: 'desc', click: { kind: 'run' } });
+  });
+
   it('就近降落：只有一座站时没开放，提示要有第二座站；有了第二座站才能买，买之前不是开关', () => {
     const price = ECONOMY_V1.nearestLandingPrice;
     const state = withMoney(campaignState(), 10_000);
@@ -278,6 +304,17 @@ describe('改装列表', () => {
     expect(gateRows(state, null).map((g) => g.dim)).toEqual([false, true]);
     withMoney(state, gatePrice(3));
     expect(gateRows(state, null).map((g) => g.dim)).toEqual([false, false]);
+  });
+
+  it('有半价机会时，没选站点的起降口也写半价，和选中站点之后一样。3 级要先有一座 2 级的站才写半价', () => {
+    const state = withMoney(campaignState(), 10_000);
+    campaignOf(state).progress.rewards.discounts = 1;
+    expect(gateRows(state, null).map((g) => g.price)).toEqual([gatePrice(2) / 2, gatePrice(3)]);
+    expect(gateItem(state, null).price).toBe(gateItem(state, 0).price);
+    must(state, { type: 'upgradeGate', station: 0 });
+    campaignOf(state).progress.rewards.discounts = 1;
+    expect(gateRows(state, null).map((g) => g.price)).toEqual([gatePrice(2) / 2, gatePrice(3) / 2]);
+    expect(gateRows(state, null)[1].price).toBe(gateRows(state, 0)[1].price);
   });
 
   it('改装单里起降口的两行：选中一座一级站，2 级能买，3 级写需要先升级至 2 级，不能点', () => {

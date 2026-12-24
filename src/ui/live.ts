@@ -2,8 +2,8 @@
 // 离目标线最远的一行突出。核心的 liveRows 给出数，这里按词表写成文字，决定哪一行突出。
 // 纯函数，不碰 DOM 和状态。
 import { GOALS_V1 } from '../content/goals_v1.ts';
-import { STR, districtName, fmt } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { dayOf, liveRows, peakWindow } from '../core/index.ts';
 import type { DistrictGoal, LiveRow, SimState } from '../core/index.ts';
 
@@ -29,7 +29,7 @@ export function goalText(goal: DistrictGoal | null): string | null {
   const up = goal.basis === 'next';
   switch (goal.kind) {
     case 'line':
-      return fmt(STR.metrics.live.goal, { line: goal.line ?? 0 });
+      return fmt(up ? STR.metrics.live.goalUp : STR.metrics.live.goalKeep, { line: goal.line ?? 0 });
     case 'capped':
       return fmt(up ? STR.metrics.live.goalCappedUp : STR.metrics.live.goalCappedKeep, { line: goal.line ?? 0 });
     case 'enough':

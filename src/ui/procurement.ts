@@ -1,4 +1,4 @@
-import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../content/strings.ts';
 import { PROCUREMENT_V1, campusOpeningBudget, campusPriorityPurchase, fleetOf, isLandingPad, isUnlocked, procurementAvailable, procurementPlan, quoteCommand, specialistHiringBudget, stationBayCap } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 

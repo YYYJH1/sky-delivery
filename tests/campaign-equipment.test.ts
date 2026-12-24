@@ -242,8 +242,8 @@ describe('机务员与全机队改装', () => {
     const peak = recordPeakSummary(state, 0, 'noon');
     expect(peak.roadSeconds).toBeCloseTo(8);
     expect(peak.handlingSeconds).toBe(0.25);
-    expect(effectValue('flightSpeed', null, peak)).toBe(peak.roadSeconds);
-    expect(effectValue('handling', null, peak)).toBe(peak.handlingSeconds);
+    expect(effectValue(state, 'flightSpeed', null, peak)).toBe(peak.roadSeconds);
+    expect(effectValue(state, 'handling', null, peak)).toBe(peak.handlingSeconds);
     expect(campaignOf(state).tally.peak.handlingSteps).toBe(0);
   });
 
@@ -263,7 +263,7 @@ describe('机务员与全机队改装', () => {
     const latest = recordPeakSummary(state, 1, 'noon');
     Object.assign(latest, { roadSeconds: 9, handlingSeconds: 2 });
     const twin = { ...latest, roadSeconds: 10, handlingSeconds: 3 };
-    for (const watch of watches) expect(recordTwin(watch, twin)).toBe(true);
+    for (const watch of watches) expect(recordTwin(watch, state, twin)).toBe(true);
     state.step = 2 * DAY_STEPS;
     expect(settleEffects(state)).toMatchObject([
       { kind: 'flightSpeed', before: null, after: 9, twin: 10 },

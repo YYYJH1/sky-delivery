@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { MOUNTAIN_MAP, MOUNTAIN_TRANSFER, MOUNTAIN_GROUND_RULES } from '../src/content/mountain_v1.ts';
 import { MOUNTAIN_LOCAL_BONUS, MOUNTAIN_PRICES, MOUNTAIN_SHOP_DISH_KINDS } from '../src/content/mountain_rules_v1.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
-import { MOUNTAIN_SHOPS, SHOPS, shopsOf } from '../src/content/strings.zh.ts';
+import { MOUNTAIN_SHOPS, SHOPS, shopsOf } from '../src/content/strings.ts';
 import {
   bayPrice, cargoPrice, createState, dronePrice, doubleBoxPrice, gatePrice, maxStationsOf, nearestLandingPrice, pricesOf, quoteCommand, refreshShops,
   stationBasePrice, stationPrice,

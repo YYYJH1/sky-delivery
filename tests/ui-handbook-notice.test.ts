@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createPlay } from '../src/app/play.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { DAY_STEPS, HANDBOOK_GOAL_IDS, HANDBOOK_V1, settleAway, step } from '../src/core/index.ts';
 import type { HandbookGoalId, SimState } from '../src/core/index.ts';
 import { parseSave } from '../src/save/index.ts';

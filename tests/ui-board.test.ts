@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_RULES_V1 } from '../src/content/rules_v1.ts';
 import { UNLOCKS_V1 } from '../src/content/unlocks_v1.ts';
-import { STR, districtName, fmt, ruleCard, ruleName } from '../src/content/strings.zh.ts';
-import type { DistrictIndex } from '../src/content/strings.zh.ts';
+import { STR, districtName, fmt, ruleCard, ruleName } from '../src/content/strings.ts';
+import type { DistrictIndex } from '../src/content/strings.ts';
 import { DAY_STEPS, EVENING_WINDOW, advance, applyCommand, createState, hashState, ruleIds, unlock } from '../src/core/index.ts';
 import type { PeakRecord, SimState } from '../src/core/index.ts';
 import { PRIO_KEY, PRIO_RULES, WIDE_LOCK_CHARS, computeBoard, isRuleId, layoutCards, offeredRules, pickerChoices, ruleCommand, ticketLine } from '../src/ui/board.ts';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { businessShopCommand } from './business.ts';
 import type { BusinessExpansionView, BusinessPanelView, BusinessView } from './business.ts';
 import { chargesText } from './forecast.ts';
@@ -176,8 +176,13 @@ function BusinessBody({ view, forecast }: { view: BusinessView; forecast: Foreca
           )}
         </div>
       )}
-      {view.active.map((line) => <div key={line} data-part="business-active">{line}</div>)}
-      {view.effective.map((line) => <div key={line} class="business-effective" data-part="business-effective">{line}</div>)}
+      {/* 明日生效的改动接在第一行后面，不另起一行：这张纸从底边往上长，多一行「关闭」和旁边的推演单都要挪 */}
+      {view.active.map((line, index) => (
+        <div key={line}>
+          <span data-part="business-active">{line}</span>
+          {index > 0 ? null : view.effective.map((text) => <span key={text} class="business-effective" data-part="business-effective">{text}</span>)}
+        </div>
+      ))}
       {view.slotsNotice === null ? null : <div data-part="business-slots-full">{view.slotsNotice}</div>}
       {view.shops.length === 0 ? null : view.signed ? <ChangeShop view={view} /> : <SignShop view={view} />}
       {sign === null ? null : <button type="button" class="business-action" data-part="business-sign" disabled={view.slotsFull}

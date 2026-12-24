@@ -4,7 +4,7 @@
 // 纯函数，不碰 DOM、画布和定时器，画法在 card-demo-draw.ts，播放在 board-panel.tsx。
 // 画面按地图上的东西画（小票、站点、无人机、票杆和雨棚、收货点），位置和时间都是示意，不是模拟的结果。
 import type { ColorName } from '../content/palette.ts';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 
 /** 示意画面的逻辑尺寸，画布按它的两倍分辨率画。 */
 export const DEMO_WIDTH = 210;

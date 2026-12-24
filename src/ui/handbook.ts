@@ -1,8 +1,9 @@
 // 成就：菜单里的一页要写的内容。十二项目标各一行，写目标和达成的游戏日，没达成的写最好的一次，
 // 下面是每达成若干项解锁的三种屋顶装饰。只读核心的成就记录和内容表里的门槛，不改状态。
-// 成就只在原城的经营档里有，第一次日结之后菜单里才出现「成就」。
+// 成就只在原城的经营档里有，第一次日结之后菜单里才出现「成就」。试玩版的菜单里没有「成就」。
 // 玩家在经营中新达成目标时的系统提示也在这里：文字和每次推进之后比一下新达成了什么的记录。
-import { STR, fmt, starNumeral } from '../content/strings.zh.ts';
+import { DEMO } from '../content/edition.ts';
+import { STR, fmt, starNumeral } from '../content/strings.ts';
 import { HANDBOOK_DECORATION_IDS, HANDBOOK_GOAL_IDS, HANDBOOK_V1, handbookAvailable, handbookBest, handbookDecorationsUnlocked, handbookDoneCount, handbookDoneDay } from '../core/index.ts';
 import type { HandbookDecoration, HandbookGoalId, SimState } from '../core/index.ts';
 import { handbookFreshSince, handbookSeenOf } from './notices.ts';
@@ -41,9 +42,9 @@ export interface HandbookView {
   readonly rows: readonly HandbookRow[];
 }
 
-/** 菜单里要不要有「成就」：原城的经营档，第一次日结之后。 */
+/** 菜单里要不要有「成就」：原城的经营档，第一次日结之后。试玩版一直没有，成就仍照常记在存档里。 */
 export function handbookShown(state: SimState): boolean {
-  return handbookAvailable(state) && (state.campaign?.days.length ?? 0) > 0;
+  return !DEMO && handbookAvailable(state) && (state.campaign?.days.length ?? 0) > 0;
 }
 
 /** 一项目标的写法，门槛取自内容表。 */
@@ -107,7 +108,7 @@ function rowOf(state: SimState, id: HandbookGoalId): HandbookRow {
   return { id, text: goalText(id), done: day !== null, day: day === null ? null : day + 1, status };
 }
 
-/** 成就的内容。不是原城的经营档，或者还没有过第一次日结，返回 null。 */
+/** 成就的内容。菜单里没有「成就」时返回 null。 */
 export function handbookView(state: SimState): HandbookView | null {
   if (!handbookShown(state)) return null;
   const done = handbookDoneCount(state);

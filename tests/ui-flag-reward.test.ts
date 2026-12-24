@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CHALLENGES, FIRST_SHIFT_CHALLENGE, createFirstShiftChallenge } from '../src/app/index.ts';
 import type { FirstShiftChallenge } from '../src/app/index.ts';
 import { createChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
-import { STR, fmt, starNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, starNumeral } from '../src/content/strings.ts';
 import { splitRuleSets } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { DEFAULT_NAMESPACE, MemoryStore } from '../src/save/index.ts';
@@ -31,7 +31,7 @@ const { ChallengePanel } = (await import(/* @vite-ignore */ PANEL_PATH)) as {
 const done: ChallengeRecord = { stretch: false, rates: [80, 83], onTime: 10 };
 
 describe('词表：首通奖励的文字', () => {
-  it('逐字核对，全角空格和直角引号照作者给的写', () => {
+  it('逐字核对，包括全角空格和直角引号', () => {
     expect(STR.cityLife.decorations.flag).toBe('信号旗');
     expect(STR.cityLife.decorationFlagGate).toBe('通过任意一关调度挑战后解锁');
     expect(STR.challenge.firstClear).toBe('首次通过，解锁屋顶装饰「信号旗」。');

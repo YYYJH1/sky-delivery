@@ -149,6 +149,12 @@ body {
   font-weight: 700;
 }
 
+/* 英文的名称底框按字宽表估宽，表里只有逐字的步进宽度，排版时也不收字距、不连写 */
+:lang(en) .valley-node-name {
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
 .corner,
 .menu-corner {
   position: absolute;
@@ -197,6 +203,11 @@ body {
   transform: scale(var(--s));
 }
 
+/* 英文的片区纸条常常排到最宽。上限不含左边的 24，所以再减去右边的 24，纸条不贴着窗口 */
+:lang(en) .bl {
+  max-width: calc(100vw / var(--s) - 48px);
+}
+
 .bl-stack {
   display: flex;
   flex-direction: column;
@@ -224,6 +235,7 @@ body {
   transform: translateX(-50%) scale(var(--s));
 }
 
+/* 底边正中：系统提示。让开片区纸条和小卡之后停在哪里，由 components.tsx 的 Toast 写在 style 里 */
 .bc {
   left: 50%;
   bottom: 0;
@@ -257,6 +269,17 @@ body {
    当天有预告行，或者时刻数字下面多一行名称时更低。下面还有航线回放条时，再低一条的高度 */
 .rm.open.plan {
   top: calc((var(--column-bottom) + 5px) * var(--s));
+}
+
+/* 英文的策略说明比中文长，调度台可能高过窗口：整列限在窗口内滚动，纸面跟着内容走。
+   滚动框自己要能接到指针，滚动条才能拖。下面留 8 像素放纸的影子，不留的话整张放得下也会出现滚动条 */
+:lang(en) .rm.open:not(.plan) {
+  max-height: calc(max(100vh, 720px) / var(--s) - 124px);
+  padding-bottom: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
 }
 
 /* 右侧：打开派单设置时，小票和标签让到面板的左边，也在上方正中那一列纸条的正下方，上边距同样跟着那一列走，高度的上限跟着减小。 */
@@ -314,6 +337,24 @@ body {
 /* 开班前可以打开改装单和分时调度。它们从左下角往上排，会伸到开班纸条的背后，所以这时放到纸条右边，隔 10 */
 #hud:has(> .challenge-corner > [data-part="challenge-prep"]) .bl-stack > :is(.upgrades, .dispatcher) {
   margin-left: 380px;
+}
+
+/* 英文的开班纸条可能高过窗口（谷地夜市的选项最多）：整张限在窗口内滚动，最后一排「开始」和「返回」留在窗口底边。右边留出投影的宽度 */
+:lang(en) .challenge-corner:has(> [data-part="challenge-prep"]) {
+  max-height: calc(max(100vh, 720px) / var(--s) - 160px);
+  padding-right: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+
+:lang(en) [data-part="challenge-prep"] > .challenge-actions:last-child {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: -16px;
+  padding: 6px 0 16px;
+  background: var(--paper);
 }
 
 .challenge-paper [data-part="shift-practice"] .challenge-actions {
@@ -892,9 +933,23 @@ button.sheet {
   font-size: 14px;
 }
 
+/* 英文的「Day 3」中间有空格，折行时整个换到下一行 */
+:lang(en) .service-row small {
+  white-space: nowrap;
+}
+
 .service-row .business-action {
   margin: 3px 5px 0 0;
   border-color: var(--faint);
+}
+
+/* 每个奖励按钮一行，说明写在按钮下面。英文里 .service-row small 不折行，这一句要能折行 */
+.service-row small.service-reward-note {
+  display: block;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* 班次记录里进阶达标的一句，接在最佳成绩后面 */
@@ -935,7 +990,31 @@ button.sheet {
   padding: 3px 4px;
 }
 
-/* 左上角小票下面：高峰进行中各片区的准时、超时、取消，目标写在下一行的小字里。离目标线最远的一行加粗，下面画一道手写的线 */
+/* 高峰开始的一行字，在日程纸条正下方停几秒。只是告诉玩家，不挡点击 */
+.peak-start {
+  padding: 5px 18px 6px;
+  font: 24px/1.35 var(--hand);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 「配送数据」按钮一行。试玩版最后一天的提醒接在按钮右边，不往下占地方，下面高峰的纸条少盖一截地图 */
+.tl-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 1280×720 时缩到三分之二，18 缩完是 12 像素 */
+.demo-last-day {
+  padding: 5px 12px 6px;
+  font-size: 18px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* 左上角小票下面：高峰进行中各片区的准时、超时、取消，目标写在下一行。离目标线最远的一行加粗，下面画一道手写的线 */
 .live {
   padding: 8px 16px 10px;
   font-size: 18px;
@@ -964,9 +1043,15 @@ button.sheet {
   white-space: nowrap;
 }
 
+/* 目标和提示常比计数那一行长，纸条的宽度只由计数行决定，它们在里面折行。中文只在标点和空格处折，不拆开词 */
 .live-goal {
-  font-size: 15px;
+  width: 0;
+  min-width: 100%;
   line-height: 1.35;
+  text-wrap: balance;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* ---- 顶部正中：日程纸条 ---- */
@@ -1075,6 +1160,12 @@ button.sheet {
 .band-name {
   font-size: 14px;
   fill: var(--ink);
+}
+
+/* 英文的条带名称按字宽表估宽来避让，排版时不收字距、不连写 */
+:lang(en) .band-name {
+  font-kerning: none;
+  font-variant-ligatures: none;
 }
 
 /* 限飞段名用限飞色块的颜色，和写在旁边的「晚高峰」分开；解禁之后淡下去 */
@@ -1223,6 +1314,12 @@ button.link {
 .upgrade-heading {
   padding: 5px 20px 7px;
   border-bottom: 1px solid var(--faint);
+}
+
+.upgrade-discounts {
+  margin-right: auto;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .upgrade-list {
@@ -1607,6 +1704,11 @@ button.link {
   font-size: 27px;
 }
 
+/* 标题只有两个字，右边的次数写长时让右边换行 */
+.upgrades.business .business-title {
+  flex: none;
+}
+
 .business-shops,
 .business-tiers {
   margin: 8px 0;
@@ -1679,7 +1781,10 @@ button.link {
   opacity: 0.45;
 }
 
+/* 接在第一行后面，放不下时整句换行 */
 .business-effective {
+  display: inline-block;
+  margin-inline-start: 1em;
   font-weight: 700;
 }
 
@@ -1710,6 +1815,11 @@ button.link {
 
 .upgrade-wrap:has(> .forecast-btn) .upgrade-name {
   padding-right: 44px;
+}
+
+/* 英文的按钮长一倍，名称和价格给它多让一些 */
+:lang(en) .upgrade-wrap:has(> .forecast-btn) .upgrade-name {
+  padding-right: 88px;
 }
 
 .upgrade-name {
@@ -1769,10 +1879,21 @@ button.link {
   font-variant-numeric: tabular-nums;
 }
 
+/* 下面留 1 像素：最后一行的字比行高多出半像素，不留的话内容放得下也会出现滚动条 */
 .card-scroll {
+  padding-bottom: 1px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+
+/* 停机位一行写了空位时比小卡宽：只在逗号后面换行，两行写得差不多长 */
+.card-bays {
+  text-wrap: balance;
+}
+
+.card-bays span {
+  white-space: nowrap;
 }
 
 .card-title {
@@ -1825,6 +1946,13 @@ button.link {
 .card .segs {
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* 英文的两项在一行里放不下时，后一项换到下一行 */
+:lang(en) .card .segs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
 }
 
 /* 本站可购买：一项一行，钱不够时文字变淡，不能买的原因写在名称下面 */
@@ -1959,24 +2087,27 @@ button.link {
   max-width: 1000px;
   font-size: 22px;
   text-align: center;
+  /* 提示只显示几秒，点它没有用，点击落到它下面 */
+  pointer-events: none;
 }
 
 /* ---- 菜单 ---- */
 .menu {
   min-width: 210px;
-  max-height: calc(max(100vh, 720px) / var(--s) - 106px);
   padding-bottom: 6px;
+}
+
+/* 高度不够时滚动的是这一列，不是纸。纸的投影比纸宽，纸自己滚动的话投影也算进滚动的范围，滚动条会一直在 */
+.menu-list {
+  max-height: calc(max(100vh, 720px) / var(--s) - 168px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .menu-heading {
-  position: sticky;
-  z-index: 1;
-  top: 0;
   padding: 9px 12px 7px 24px;
   border-bottom: 1px solid var(--faint);
-  background: var(--paper);
 }
 
 .menu-item {
@@ -2355,6 +2486,11 @@ button.link {
   line-height: 1.5;
 }
 
+/* 英文的一段尽量留在同一行，放不下时从两段之间折行 */
+:lang(en) .note-part {
+  display: inline-block;
+}
+
 .note-pad-roofs {
   padding: 0;
   border: 0;
@@ -2380,6 +2516,37 @@ button.link {
 
 .note-local-setup span + .note-pad-roofs {
   margin-inline-start: 0;
+}
+
+/* 按钮和它右边留给「还差多少」的位置连在一起换行，位置一直占着同样的宽，按钮和换行都不随这行字变 */
+.note-buy {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.note-gap {
+  display: inline-grid;
+}
+
+.note-gap::before,
+.note-gap > span {
+  grid-area: 1 / 1;
+}
+
+.note-gap::before {
+  content: attr(data-size);
+  visibility: hidden;
+}
+
+/* 暂时不写但还占着位置的字 */
+.note-held {
+  visibility: hidden;
+}
+
+.note-extra > .note-pad-roofs + span {
+  margin-inline-start: 0.7em;
 }
 
 /* ---- 地图上还没开通的片区：开通价签摆在片区中间 ---- */
@@ -2535,6 +2702,17 @@ button.link {
 .board-open-hint {
   font-size: 16px;
   text-decoration: underline;
+}
+
+/* 英文的标题和「展开」比中文长：收起的白板按内容加宽，标题和选中的卡名都不折行，整块和中文一样高 */
+:lang(en) .board.collapsed {
+  width: max-content;
+  min-width: 200px;
+}
+
+:lang(en) .board.collapsed > .board-collapsed-head {
+  gap: 16px;
+  white-space: nowrap;
 }
 
 .board.expanded {
@@ -2719,6 +2897,18 @@ button.link {
   margin-right: 12px;
 }
 
+/* 英文的卡名长，和「查看演示」「推演」挤不进一行：演示按钮换成三角图标（card-demo.css），放不下时推演换到下一行靠右。
+   卡名比磁贴还宽时在词间折行，不顶出磁贴 */
+:lang(en) .magnet-wrap .magnet {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+:lang(en) .magnet-name {
+  flex: 1 1 auto;
+  white-space: normal;
+}
+
 /* 选「{片区}优先」时，在这一栏里多出一行：提示和已开通的片区 */
 .picker {
   padding: 4px 2px 6px;
@@ -2761,6 +2951,11 @@ button.link {
   margin: 22px auto 0;
   padding: 16px 20px 18px;
   white-space: nowrap;
+}
+
+/* 英文的小票一行放不下白板的宽度，在词间折行 */
+:lang(en) .board-ticket {
+  white-space: normal;
 }
 
 .board-ticket-line {
@@ -2998,6 +3193,22 @@ button.link {
   white-space: nowrap;
 }
 
+/* 日结里另起一行的说明和纪录，和正文一样大。说明缩进，和下面分项的名称对齐，纪录在数的正下方 */
+.tnote {
+  padding-left: 24px;
+  white-space: nowrap;
+}
+
+.tnote.under-value {
+  padding-left: 0;
+  text-align: right;
+}
+
+.tnote .record {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 /* 刚破的纪录：加下划线 */
 .record.fresh {
   text-decoration: underline;
@@ -3043,6 +3254,16 @@ button.link {
 
 .dgoal {
   font-size: 16px;
+}
+
+/* 英文的「目标 92%」和「已达标」比中文宽，后两列加宽，不折行 */
+:lang(en) .drow {
+  grid-template-columns: minmax(120px, 1fr) 54px 118px 108px;
+  column-gap: 6px;
+}
+
+:lang(en) .drow > .dgoal {
+  white-space: nowrap;
 }
 
 .review-cleared {
@@ -3220,8 +3441,24 @@ button.link {
   animation: ticket-in 0.6s ease-out;
 }
 
-.ticket-peek .ticket-title {
+.ticket-peek > span {
+  display: block;
   text-align: center;
+}
+
+/* 英文标题按原来的字号要折成两行，小票会高到压住下面的便签 */
+:lang(en) .ticket-peek > .ticket-title {
+  font-size: 29px;
+  white-space: nowrap;
+}
+
+.ticket-open {
+  margin-top: 6px;
+  font-size: 24px;
+  line-height: 28px;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 /* 收起之后右边缘留的小标签 */
@@ -3236,10 +3473,6 @@ button.link {
 .beside .ticket-tab,
 .beside-dispatcher .ticket-tab {
   margin-right: 0;
-}
-
-.ticket-peek > span {
-  display: block;
 }
 
 @keyframes ticket-in {

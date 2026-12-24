@@ -1,5 +1,5 @@
-import { RULE_IDS, STR, fmt, ruleCard } from '../content/strings.zh.ts';
-import type { RuleId } from '../content/strings.zh.ts';
+import { RULE_IDS, STR, fmt, ruleCard } from '../content/strings.ts';
+import type { RuleId } from '../content/strings.ts';
 import { DISPATCHER_PRICE, DISPATCH_BACKLOG_MAX, DISPATCH_PERIODS, dispatchPeriodAt, dispatcherAvailable, ruleOpen } from '../core/index.ts';
 import type { Command, RuleColumn, SimState } from '../core/index.ts';
 import { CAMPAIGN_RULES_V1 } from '../content/rules_v1.ts';

@@ -6,8 +6,8 @@ import type { CityId } from '../content/cities_v1.ts';
 import { GOALS_V1 } from '../content/goals_v1.ts';
 import { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
 import { STARS_V1 } from '../content/stars_v1.ts';
-import { STR, districtName, fmt, peakName, placeName, ruleName, shopsOf, stationNumeral, starNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt, peakName, placeName, ruleName, shopsOf, stationNumeral, starNumeral } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { DAILY_REWARD_V1, DEFAULT_CONFIG, dayOf, gainTotal, incomeStanding, isOriginalCity, mapForCity, isUnlocked, pct, peakStanding, selectedRewardIndex, starRule } from '../core/index.ts';
 import type { DailyRewardKind, DayDistrictRecord, DayRecord, EffectLine, ExtraSentence, MainSentence, PeakBaseline, PeakDistrictRow, PeakFleet, PeakRecord, PeakSegments, PeakStanding, SimState, Standing } from '../core/index.ts';
 import { isRuleId } from './board.ts';
@@ -29,6 +29,8 @@ export interface TicketRow {
   readonly value: string;
   readonly indent: boolean;
   readonly record: RecordNote | null;
+  /** 这一行的说明，写在它下面单独一行。 */
+  readonly note?: string;
 }
 
 function row(label: string, value: string | number, indent = false, record: RecordNote | null = null): TicketRow {
@@ -159,6 +161,19 @@ function rateLine(district: number, n: number, pct: number | null, city?: CityId
   // 没有订单就没有准时率，也就没有十格的条
   if (n === 0 || pct === null) return { name, pct: STR.summary.districtNoOrders, bar: '', noOrders: true };
   return { name, pct: percent(pct), bar: tenCells(pct), noOrders: false };
+}
+
+/**
+ * 连续达标一行。核心记录里 cleared 要判过的片区全部达标并且这一场没有退单。各片区都达标而有订单取消时，
+ * 小票上一行行写着「已达标」，连续的场数却归零，这时改写一句说明是取消订单让它重新计数。
+ */
+function streakLine(record: PeakRecord, standing: PeakStanding | null): string | null {
+  if (record.cleared === null || standing === null || standing.streak.best === 0) return null;
+  const judged = record.districts.filter((r) => r.met !== null);
+  if (record.cancelled > 0 && judged.length > 0 && judged.every((r) => r.met === true)) {
+    return fmt(STR.metrics.summary.streakCancelled, { best: standing.streak.best });
+  }
+  return fmt(STR.metrics.summary.streak, { now: standing.streak.now, best: standing.streak.best });
 }
 
 function summaryDistricts(rows: readonly PeakDistrictRow[], city?: CityId): SummaryDistrictLine[] {
@@ -318,7 +333,7 @@ export function summaryTicket(record: PeakRecord, index: number, hasBoard: boole
     districtHeader: STR.summary.districtHeader,
     districts: summaryDistricts(record.districts, city),
     cleared: record.cleared === true ? STR.metrics.summary.cleared : null,
-    streak: record.cleared === null || standing === null || standing.streak.best === 0 ? null : fmt(STR.metrics.summary.streak, { now: standing.streak.now, best: standing.streak.best }),
+    streak: streakLine(record, standing),
     timeHeader: STR.summary.timeHeader,
     segments: record.segments === null ? null : segmentItems(record.segments, record.main),
     fleet: fleetBlock(record.fleet),
@@ -513,13 +528,8 @@ export function effectText(line: EffectLine): string | null {
   }
 }
 
-/**
- * 一句话按句号分成几句，句号留在句尾。效果记录每笔两句：改装的名称，现在的数和不购买时的数。日结小票很窄，一笔排不进一行，
- * 按句分行，不让一句话在数和单位中间折断。句号写成转义，代码里不出现中文标点。
- */
-export function sentenceLines(text: string): string[] {
-  return text.split(/(?<=\u3002)/u).filter((part) => part !== '');
-}
+// 效果记录每笔两句：改装的名称，现在的数和不购买时的数。日结小票很窄，一笔排不进一行，按句分行，不让一句话在数和单位中间折断
+export { sentenceLines } from '../content/sentences.ts';
 
 /** 一次日结的效果记录，按购买的先后。 */
 export function effectLines(lines: readonly EffectLine[]): string[] {
@@ -544,6 +554,8 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
   if (record.peaksJudged > 0) metrics.push(fmt(STR.metrics.dayEnd.goals, { judged: record.peaksJudged, cleared: record.peaksCleared }));
   const total = gain === null ? null : gainTotalLine(gain.total, gain.peaks);
   if (total !== null) metrics.push(total);
+  // 完成的单里有昨天剩下的，完成数可以比今天的订单多，写明有几单
+  const carried = record.resolved + record.pending - record.ordered;
   return {
     index,
     title: STR.dayEnd.title,
@@ -551,7 +563,7 @@ export function dayEndTicket(record: DayRecord, index: number, income: Standing 
     day: fmt(STR.dayEnd.day, { day: record.day + 1 }),
     rows: [
       row(STR.dayEnd.rows.ordered, record.ordered),
-      row(STR.dayEnd.rows.resolved, record.resolved),
+      { ...row(STR.dayEnd.rows.resolved, record.resolved), ...(carried > 0 ? { note: fmt(STR.dayEnd.carried, { count: carried }) } : {}) },
       row(STR.dayEnd.rows.onTime, record.onTime, true),
       row(STR.dayEnd.rows.late, record.late, true),
       row(STR.dayEnd.rows.cancelled, record.cancelled, true),

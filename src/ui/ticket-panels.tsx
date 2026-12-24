@@ -3,24 +3,32 @@
 // 收起之后右边缘留一个小标签，日结出现之前都可以再点开。日结一出现就展开，游戏照常走，点「继续」收起。
 // 高峰小结比窗口高时内容滚动，底部的操作固定在小票下沿。部件只读 state.ts 里的界面数据，点击交给 actions。
 // 小结底部的「看这场的航线」收起小结，在地图上叠这场高峰的航线，地图上方的回放条（RouteReplayStrip）在这里，游戏照常走。
-import { STR } from '../content/strings.zh.ts';
+import { Fragment } from 'preact';
+import { STR } from '../content/strings.ts';
 import { MarkCircle, PanelClose, Sheet } from './sheets.tsx';
-import { actions, boardOpen, dayEndOpen, dispatcherOpen, firstShiftOffer, lunchOffer, mapFailed, routeClock, routeStrip, summaryPhase } from './state.ts';
+import { actions, boardOpen, dayEndOpen, demoEnd, dispatcherOpen, firstShiftOffer, lunchOffer, mapFailed, routeClock, routeStrip, summaryPhase } from './state.ts';
 import { sentenceLines } from './tickets.ts';
 import type { CompareBlock, FleetBlock, RecordNote, RewardView, SummaryDistrictLine, TicketRow } from './tickets.ts';
 import type { UiData } from './view-model.ts';
 
-/** 有一行带纪录的小字时，所有行都留出放它的一列，数还是对齐的。 */
-function Rows({ rows }: { rows: readonly TicketRow[] }) {
-  const withRecord = rows.some((r) => r.record !== null);
+/**
+ * 名称和数，一行一个。高峰小结里纪录的小字写在数的后面，有一行带纪录时所有行都留出放它的一列，数还是对齐的。
+ * 日结小票窄（below），数后面放不下能看清的字，纪录和说明各自另起一行，和正文一样大。
+ */
+function Rows({ rows, below = false }: { rows: readonly TicketRow[]; below?: boolean }) {
+  const withRecord = !below && rows.some((r) => r.record !== null);
   return (
     <>
       {rows.map((r) => (
-        <div key={r.label} class={`trow${r.indent ? ' indent' : ''}${withRecord ? ' rec' : ''}`}>
-          <span>{r.label}</span>
-          <span class="tval">{r.value}</span>
-          {withRecord ? <RecordText note={r.record} /> : null}
-        </div>
+        <Fragment key={r.label}>
+          <div class={`trow${r.indent ? ' indent' : ''}${withRecord ? ' rec' : ''}`}>
+            <span>{r.label}</span>
+            <span class="tval">{r.value}</span>
+            {withRecord ? <RecordText note={r.record} /> : null}
+          </div>
+          {r.note === undefined ? null : <div class="tnote" data-part="row-note">{r.note}</div>}
+          {below && r.record !== null ? <div class="tnote under-value"><RecordText note={r.record} /></div> : null}
+        </Fragment>
       ))}
     </>
   );
@@ -174,7 +182,7 @@ export function Segments({ items, prefix, part, marks = true }: { items: readonl
 
 /**
  * 机队时间构成的五段文字和拼成的横杠（标题由调用的地方写）。小结和站点小卡各用各的前缀和部件名，
- * 两处同时在页面上时图案名不重名，截图脚本和测试也分得清。
+ * 两处同时在页面上时图案名不重名，测试也分得清。
  */
 export function FleetSegments({ block, marks, prefix, part }: { block: FleetBlock; marks: boolean; prefix: string; part: string }) {
   return <Segments items={block.items} prefix={prefix} part={part} marks={marks} />;
@@ -228,6 +236,7 @@ export function SummaryTicket({ d }: { d: UiData }) {
         <Sheet key="summary-peek" kind="slip" seed={62} depth={4} class="block slip ticket-peek" part="summary-peek" button onClick={actions.clickSummary}>
           <span class="ticket-title">{s.title}</span>
           <span class="ticket-sub">{s.period}</span>
+          <span class="ticket-open" data-part="summary-peek-open">{STR.summary.open}</span>
         </Sheet>
       </div>
     );
@@ -383,6 +392,9 @@ function RewardCards({ reward }: { reward: RewardView }) {
 export function DayEndTicket({ d }: { d: UiData }) {
   const e = d.dayEnd;
   if (!dayEndOpen.value || e === null) return null;
+  // 试玩版最后一次日结的小票收起之后就是结束页，看不到写字楼区的纸条，所以不给「查看写字楼区」，说明照写。
+  // 这时午餐练习的按钮也不因为写字楼区要查看而让开
+  const last = demoEnd.value !== null;
   return (
     <div class={ticketCorner()}>
       <Sheet kind="slip" seed={61} depth={5} class="block slip long-ticket scrolls" part="dayend">
@@ -394,7 +406,7 @@ export function DayEndTicket({ d }: { d: UiData }) {
           {e.anniversary ? <div class="ticket-sub anniversary" data-part="dayend-anniversary">{e.anniversary}</div>
             : <div class="ticket-sub">{e.day}</div>}
           <Sep />
-          <Rows rows={e.rows} />
+          <Rows rows={e.rows} below />
           <Sep />
           <div class="sentences" data-part="dayend-lines">
             {e.lines.map((line) => (
@@ -447,7 +459,7 @@ export function DayEndTicket({ d }: { d: UiData }) {
           )}
         </div>
         <div class="actions">
-          {e.officeReview === null ? null : (
+          {e.officeReview === null || last ? null : (
             <button type="button" class="link" data-part="dayend-inspect-office" onClick={() => actions.clickDayEndInspectOffice()}>
               {e.officeReview.action}
             </button>
@@ -457,7 +469,7 @@ export function DayEndTicket({ d }: { d: UiData }) {
               {STR.challenge.firstShiftEntry}
             </button>
           ) : null}
-          {lunchOffer.value && !e.officeReview ? (
+          {lunchOffer.value && (!e.officeReview || last) ? (
             <button type="button" class="link" data-part="dayend-lunch" onClick={actions.openLunch}>{STR.challenge.lunch.title}</button>
           ) : null}
           <button type="button" class="link" data-part="dayend-continue" onClick={actions.clickDayEndContinue}>

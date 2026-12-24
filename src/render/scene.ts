@@ -24,8 +24,13 @@ export type TicketState = 'ok' | 'urgent' | 'late';
 /** 下单后经过的步数对应的小票状态：不到 22 秒正常，22 到 30 秒（含）快超时，超过 30 秒已超时。 */
 export function ticketState(ageSteps: number, promiseSteps = PROMISE_STEPS): TicketState {
   if (ageSteps > promiseSteps) return 'late';
-  if (ageSteps >= promiseSteps - (PROMISE_STEPS - URGENT_AGE_STEPS)) return 'urgent';
+  if (redSteps(ageSteps, promiseSteps) >= 0) return 'urgent';
   return 'ok';
+}
+
+/** 小票变红之后过了多少步，还没变红时是负数。 */
+export function redSteps(ageSteps: number, promiseSteps = PROMISE_STEPS): number {
+  return ageSteps - (promiseSteps - (PROMISE_STEPS - URGENT_AGE_STEPS));
 }
 
 /** 计时条的格数：离 30 秒承诺还剩多少，0 到 10。剩下的时间不为零就至少一格。 */
@@ -40,6 +45,8 @@ export interface WaitingTicket {
   readonly age: number;
   readonly state: TicketState;
   readonly bar: number;
+  /** 变红之后过了多少步，还没变红时是负数。 */
+  readonly redFor: number;
   readonly businessLine?: number;
 }
 
@@ -78,12 +85,14 @@ export function waitingTickets(state: SimState, nowSteps: number, from = 0): Sho
     const o = state.orders[i] as Order;
     if (o.status !== OrderStatus.Pending && o.status !== OrderStatus.Assigned) continue;
     const age = Math.max(0, nowSteps - o.tOrder);
+    const promise = orderPromiseSteps(o);
     const list = groups.get(o.merchant) ?? [];
     list.push({
       order: o.id,
       age,
-      state: ticketState(age, orderPromiseSteps(o)),
-      bar: ticketBar(age, orderPromiseSteps(o)),
+      state: ticketState(age, promise),
+      bar: ticketBar(age, promise),
+      redFor: redSteps(age, promise),
       ...(o.line >= 0 ? { businessLine: o.line } : {}),
     });
     groups.set(o.merchant, list);
@@ -622,8 +631,8 @@ export function eastContactSpot(city: City): Vec | null {
 }
 
 // ---- 地图人物的状态和点选 ----
-/** 地图上有状态一行、可以点选的人物。 */
-export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact' | 'coordinator' | 'mechanic' | 'procurement';
+/** 地图上可以点选的人物，数据员之外都有状态一行。 */
+export type StaffId = 'stationAttendant' | 'mealPacker' | 'eastContact' | 'coordinator' | 'mechanic' | 'procurement' | 'clerk';
 
 /** 人物这一帧画成什么样：只画人，人头上加小圆点，人加名牌（有事时再加状态一行）。 */
 export type StaffMark = 'bare' | 'dot' | 'tag';
@@ -724,6 +733,20 @@ export function labelSpots(a: LabelAnchor, w: number, k: number, extra = 0): Vec
     { x: cx + r * 0.75 + w / 2 - 20 * k, y: cy + r * 0.9 + 10 * k + e },
     { x: cx - r * 0.75 - w / 2 + 20 * k, y: cy + r * 0.9 + 10 * k + e },
   ];
+}
+
+/**
+ * 候选位置有一头伸到界面物件（covered）底下时，在它后面补一个左右挪开的位置，刚好不压，再空 gap。
+ * 要挪开半块字以上的不补，那样字离站点太远，看不出说的是谁。w 和 h 是整块字的大小。
+ */
+export function slideClear(spots: readonly Vec[], w: number, h: number, covered: readonly Rect[], gap: number): Vec[] {
+  return spots.flatMap((c) => {
+    const box: Rect = { x: c.x - w / 2, y: c.y - h / 2, w, h };
+    const over = covered.find((r) => overlapArea(box, r) > 0);
+    if (over === undefined) return [c];
+    const dx = c.x < over.x + over.w / 2 ? over.x - gap - (box.x + w) : over.x + over.w + gap - box.x;
+    return Math.abs(dx) > w / 2 ? [c] : [c, { x: c.x + dx, y: c.y }];
+  });
 }
 
 /**
@@ -849,6 +872,11 @@ export interface Mark {
   readonly alpha: number;
   /** 退单的记号是哪家店的，其余为 -1。退单的记号画在这家店的票杆旁边，不压在屋顶中心的小票下面。 */
   readonly shop: number;
+  readonly order: number;
+  /** 出现了多少步。 */
+  readonly age: number;
+  /** 这一单的收入，退单的是 0。 */
+  readonly income: number;
 }
 
 function fadeAlpha(age: number, duration: number): number {
@@ -865,12 +893,12 @@ export function activeMarks(state: SimState, nowSteps: number, from = 0): Mark[]
       const age = nowSteps - o.tDeliver;
       const b = state.world.buildings[o.building];
       if (age >= 0 && age < DELIVERY_MARK_STEPS && b !== undefined) {
-        out.push({ kind: o.tDeliver - o.tOrder <= orderPromiseSteps(o) ? 'ontime' : 'late', x: b.x, y: b.y, alpha: fadeAlpha(age, DELIVERY_MARK_STEPS), shop: -1 });
+        out.push({ kind: o.tDeliver - o.tOrder <= orderPromiseSteps(o) ? 'ontime' : 'late', x: b.x, y: b.y, alpha: fadeAlpha(age, DELIVERY_MARK_STEPS), shop: -1, order: o.id, age, income: o.rev });
       }
     } else if (o.tCancel >= 0) {
       const age = nowSteps - o.tCancel;
       const m = state.world.merchants[o.merchant];
-      if (age >= 0 && age < CANCEL_MARK_STEPS && m !== undefined) out.push({ kind: 'cancel', x: m.x, y: m.y, alpha: fadeAlpha(age, CANCEL_MARK_STEPS), shop: o.merchant });
+      if (age >= 0 && age < CANCEL_MARK_STEPS && m !== undefined) out.push({ kind: 'cancel', x: m.x, y: m.y, alpha: fadeAlpha(age, CANCEL_MARK_STEPS), shop: o.merchant, order: o.id, age, income: 0 });
     }
   }
   return out;

@@ -9,8 +9,8 @@ import type { WorkerLike } from '../src/app/forecast-client.ts';
 import type { ForecastReply, ForecastRequest, ForecastRunRequest } from '../src/app/forecast-worker.ts';
 import type { ForecastPart, ForecastUnavailable } from '../src/app/forecast.ts';
 import { ECONOMY_V1 } from '../src/content/economy_v1.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
-import { DAY_STEPS, FORECAST_V1, applyCommand, hashState, quoteCommand, recordTwin, settleDay, splitRuleSets } from '../src/core/index.ts';
+import { STR, fmt } from '../src/content/strings.ts';
+import { DAY_STEPS, FORECAST_V1, OrderStatus, addOrder, applyCommand, hashState, peakWindow, quoteCommand, recordTwin, settleDay, splitRuleSets } from '../src/core/index.ts';
 import type { Command, EffectLine, PeakFleet, PeakName, PeakRecord, PeakStationRow, SimState } from '../src/core/index.ts';
 import { computeBoard } from '../src/ui/board.ts';
 import { buyLines } from '../src/ui/card.ts';
@@ -58,7 +58,7 @@ describe('文字：照词表', () => {
   it('推演单和按钮的文字包含当前可推演的购买与策略', () => {
     expect(STR.hud.forecast).toMatchObject({
       button: '推演',
-      charges: '推演次数 {count}/{max}',
+      charges: '推演次数 {count}/{max}，每场高峰小结后加 {gain} 次',
       running: '推演中',
       title: '推演　{option}',
       tally: '推演 {runs} 次，准时单数较多的有 {better} 次，较少的有 {worse} 次',
@@ -71,6 +71,8 @@ describe('文字：照词表', () => {
       verdict: {
         better: '准时单数通常更多',
         worse: '准时单数通常更少',
+        slightlyBetter: '准时单数略多',
+        slightlyWorse: '准时单数略少',
         unclear: '准时单数差别不明显',
       },
       scope: '与推演开始时的方案对照，统计至接下来第二场高峰小结',
@@ -165,7 +167,7 @@ describe('入口的显示条件', () => {
     expect(data(state).forecast).toEqual({ charges: 0, max: FORECAST_V1.maxCharges });
     campaignOf(state).forecast.charges = 3;
     expect(data(state).forecast).toEqual({ charges: 3, max: FORECAST_V1.maxCharges });
-    expect(chargesText({ charges: 3, max: 4 })).toBe('推演次数 3/4');
+    expect(chargesText({ charges: 3, max: 4 })).toBe('推演次数 3/4，每场高峰小结后加 1 次');
   });
 
   it('只开了价签没有开数据员的状态（不会出现，核心把两项一起开放）：以数据员的开放为准', () => {
@@ -481,6 +483,22 @@ describe('推演单上各行的文字和数的写法', () => {
     expect(view.verdict).toBe(STR.hud.forecast.verdict.unclear);
     expect(view.tally).toBe(fmt(STR.hud.forecast.tally, { runs: 32, better: result.better, worse: result.worse }));
     expect(view.marks.filter((m) => m === 'tie')).toHaveLength(result.tied);
+  });
+
+  it('持平很多、有差别的那些次几乎都偏向一边：写「略多」或「略少」，平均值要同一个方向', () => {
+    const mixed = (up: number, down: number, by = 1, back = 1): number[] =>
+      [...Array<number>(up).fill(by), ...Array<number>(FORECAST_V1.sequences - up - down).fill(0), ...Array<number>(down).fill(-back)];
+    const verdict = (diffs: number[]): string => {
+      const result = resultOf(diffs);
+      expect(result.verdict).toBe('unclear'); // 核心的判定没有变
+      return doneView(option, result).verdict;
+    };
+    // 20 次更多、4 次更少、8 次持平：24 次里要 18 次才算
+    expect(verdict(mixed(20, 4))).toBe(STR.hud.forecast.verdict.slightlyBetter);
+    expect(verdict(mixed(4, 20))).toBe(STR.hud.forecast.verdict.slightlyWorse);
+    expect(verdict(mixed(17, 7))).toBe(STR.hud.forecast.verdict.unclear);
+    // 次数多的一边每次只多 1 单，少的一边每次少 6 单，平均反而更少：不写略多
+    expect(verdict(mixed(20, 4, 1, 6))).toBe(STR.hud.forecast.verdict.unclear);
   });
 
   it('有报价时在配送收入外列出购置费用，免费操作省略费用', () => {
@@ -847,7 +865,7 @@ describe('点「推演」之后的流程', () => {
   it('次数为 0：点击时提示推演次数不足，不发请求，不开推演单', () => {
     const r = rig(0);
     r.flow.click(OPTION, 'upgrades');
-    expect(r.toasts).toEqual(['推演次数不足']);
+    expect(r.toasts).toEqual([STR.reasons.noForecastCharge]);
     expect(r.requests).toEqual([]);
     expect(r.worker.received).toEqual([]);
     expect(r.shown).toEqual([]);
@@ -869,7 +887,7 @@ describe('点「推演」之后的流程', () => {
     expect(r.charges()).toBe(0);
     expect(r.last()?.view.phase).toBe('done');
     r.flow.click(OPTION, 'upgrades');
-    expect(r.toasts).toEqual(['推演次数不足']);
+    expect(r.toasts).toEqual([STR.reasons.noForecastCharge]);
     expect(r.last()?.view.phase).toBe('done');
   });
 
@@ -880,7 +898,7 @@ describe('点「推演」之后的流程', () => {
     r.worker.reply(r.worker.runs()[0]!, part(BETTER));
     await settled();
     expect(r.charges()).toBe(0);
-    expect(r.last()?.view).toMatchObject({ phase: 'failed', failed: `无法推演${String.fromCodePoint(0x3000)}推演次数不足` });
+    expect(r.last()?.view).toMatchObject({ phase: 'failed', failed: `无法推演${String.fromCodePoint(0x3000)}${STR.reasons.noForecastCharge}` });
   });
 
   it('推演单按序号换新：每次点击一个新的序号', async () => {
@@ -998,17 +1016,34 @@ describe('日结小票里的效果记录', () => {
         ...patch,
       };
     }
-    /** 主状态生成了一场高峰的小结，副本同一场的小结记录是 twin，会话层把它记进每条跟踪。 */
-    function addPeak(state: SimState, record: PeakRecord, twin: PeakRecord): void {
+    /** 这一场每一趟带几单：把这些已经送达的订单放进状态，每趟用一架无人机。货箱的数从订单里数。 */
+    function deliver(state: SimState, record: PeakRecord, loads: readonly number[]): void {
+      const { start } = peakWindow(record.day, record.peak);
+      loads.forEach((load, drone) => {
+        for (let i = 0; i < load; i++) {
+          const order = addOrder(state, { merchant: 0, building: 0, portion: 1, prepSteps: 0, tOrder: start });
+          Object.assign(order, { status: OrderStatus.Delivered, drone, departed: 0, tAssign: start + 10, tDeliver: start + 100 + i });
+        }
+      });
+      state.pending.length = 0;
+      state.openQueue.length = 0;
+    }
+    /** 主状态生成了一场高峰的小结，副本同一场的小结记录是 twin，会话层把它记进每条跟踪。loads 和 twinLoads 是两边每一趟带几单。 */
+    function addPeak(state: SimState, record: PeakRecord, twin: PeakRecord, loads: readonly number[] = [], twinLoads: readonly number[] = []): void {
+      deliver(state, record, loads);
       campaignOf(state).peaks.push(record);
-      for (const watch of campaignOf(state).effectWatches) recordTwin(watch, twin);
+      const copy = quietState();
+      deliver(copy, twin, twinLoads);
+      for (const watch of campaignOf(state).effectWatches) recordTwin(watch, copy, twin);
     }
 
     it('起降口、双层货箱、就近降落各买一次：下一天的日结小票上三句，在星级几行的后面，数照小票的写法', () => {
       const state = withMoney(quietState());
       const campaign = campaignOf(state);
       must(state, { type: 'buildStation', roof: 1 }); // 第二座站，就近降落才能买
-      campaign.peaks.push(peakStub(0, 'noon', { onTime: 9, late: 0, fleet: fleetOfEmpty(38), fleetBack: 38, stations: [stationRow(0, 1.44, 4), stationRow(1, null, 2)] }));
+      const first = peakStub(0, 'noon', { onTime: 9, late: 0, fleet: fleetOfEmpty(38), fleetBack: 38, stations: [stationRow(0, 1.44, 4), stationRow(1, null, 2)] });
+      deliver(state, first, [1, 1, 1, 1, 1, 1, 1, 1, 1]);
+      campaign.peaks.push(first);
       state.step = 2000;
       must(state, { type: 'upgradeGate', station: 0 });
       must(state, { type: 'buyDoubleBox' });
@@ -1020,13 +1055,15 @@ describe('日结小票里的效果记录', () => {
         state,
         peakStub(1, 'noon', { onTime: 9, late: 0, fleet: fleetOfEmpty(29), fleetBack: 29, stations: [stationRow(0, 0.46, 6), stationRow(1, null, 3)] }),
         peakStub(1, 'noon', { onTime: 9, late: 0, fleet: fleetOfEmpty(38), fleetBack: 38, stations: [stationRow(0, 1.44, 6), stationRow(1, null, 3)] }),
+        [2, 2, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1, 1],
       );
       state.step = 2 * DAY_STEPS;
       settleDay(state, 1);
       const ticket = latestDayEnd(state);
       expect(ticket?.effects).toEqual([
         '一号站起降口 2 级。起降排队 0.5 秒，不升级时 1.4 秒。',
-        '双层货箱。每趟 1.0 单，不购买时 1.0 单。',
+        '双层货箱。每趟 1.3 单，不购买时 1.0 单。',
         '就近降落。回站飞行 29%，不开启时 38%。',
       ]);
       // 数据来自日结记录，文字由小票排

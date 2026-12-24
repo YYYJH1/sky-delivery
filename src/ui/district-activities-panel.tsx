@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { STR, fmt } from '../content/strings.zh.ts';
+import { STR, fmt } from '../content/strings.ts';
 import type { DistrictActivitiesView, DistrictActivityCard, EastTrain } from './district-activities.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
 import { SouthFairContent } from './south-fair-panel.tsx';

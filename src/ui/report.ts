@@ -1,5 +1,5 @@
-import { STR, districtName, fmt } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import type { CampaignState, DayRecord } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
 

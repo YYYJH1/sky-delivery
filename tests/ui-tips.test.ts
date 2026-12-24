@@ -1,10 +1,10 @@
 // 便签的队列和文字，结局的文字，界面怎么发现新出现的小结、日结和结局。
 import { describe, expect, it } from 'vitest';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DAY_STEPS, TIP_IDS, advance, applyCommand, pushTip } from '../src/core/index.ts';
 import type { TipId } from '../src/core/index.ts';
 import { freshSince, seenOf } from '../src/ui/notices.ts';
-import { currentTip, endingLines, endingText, tipText } from '../src/ui/tips.ts';
+import { currentTip, endingLines, endingText, freeBayStation, tipText } from '../src/ui/tips.ts';
 import { campaignOf, campaignState, runningState } from './campaign-helpers.ts';
 
 describe('便签的文字', () => {
@@ -24,6 +24,20 @@ describe('便签的文字', () => {
   it('起降拥堵带站号：核心给的是编号，写成「{n}号站」的汉字', () => {
     expect(tipText({ id: 'gateBusy', step: 0, station: 0, read: false })).toBe(fmt(STR.tips.gateBusy, { station: '一' }));
     expect(tipText({ id: 'gateBusy', step: 0, station: 2, read: false })).toBe(fmt(STR.tips.gateBusy, { station: '三' }));
+  });
+
+  it('有站点空着停机位时，购买无人机的一张直接写哪座站能买。都停满了写通用的一句', () => {
+    const state = campaignState();
+    pushTip(state, 'canAddBay');
+    const home = state.stations[0]!;
+    expect(freeBayStation(state)).toBeNull();
+    expect(currentTip(state)?.text).toBe(STR.tips.canAddBay);
+    home.bays += 1;
+    expect(freeBayStation(state)).toBe(1);
+    expect(currentTip(state)?.text).toBe(fmt(STR.tutorial.freeBay, { station: '一' }));
+    // 退掉的站不算
+    home.removed = true;
+    expect(freeBayStation(state)).toBeNull();
   });
 
   it('核心的便签编号和词表一一对应，每条文字都填入参数', () => {
@@ -47,6 +61,21 @@ describe('便签的队列', () => {
     pushTip(state, 'autoDispatchOn');
     pushTip(state, 'boardReady');
     expect(currentTip(state)).toEqual({ id: 'firstOrder', text: STR.tips.firstOrder, queued: 2 });
+  });
+
+  it('能买无人机和调度设置两张在同一步出现时先贴能买无人机的，先后出现的不改次序', () => {
+    const together = campaignState();
+    pushTip(together, 'boardReady');
+    pushTip(together, 'canAddBay');
+    expect(currentTip(together)).toMatchObject({ id: 'canAddBay', queued: 1 });
+    applyCommand(together, { type: 'readTip', tip: 'canAddBay' });
+    expect(currentTip(together)).toMatchObject({ id: 'boardReady', queued: 0 });
+
+    const apart = campaignState();
+    pushTip(apart, 'boardReady');
+    apart.step += 10;
+    pushTip(apart, 'canAddBay');
+    expect(currentTip(apart)).toMatchObject({ id: 'boardReady', queued: 1 });
   });
 
   it('点一张发 readTip：它标成已读，下一张才出来；全读完就没有了', () => {

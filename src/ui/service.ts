@@ -1,10 +1,17 @@
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, districtName, fmt, starNumeral } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { LANDING_PADS_V1 } from '../content/landing_pads_v1.ts';
+import { STR, districtName, fmt, starNumeral } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { ANNIVERSARIES, DAY_STEPS, SERVICE_TARGETS, milestoneOptions } from '../core/index.ts';
-import type { CampaignState, Milestone } from '../core/index.ts';
+import type { CampaignState, Milestone, MilestoneReward } from '../core/index.ts';
 
 const COPY = STR.service;
+/** 奖励按钮下面的一行说明，没有说明的奖励不写。 */
+const NOTES: Partial<Record<MilestoneReward, string>> = {
+  padSlot: fmt(COPY.rewardNotes.padSlot, { limit: LANDING_PADS_V1.bayLimit }),
+  forecastSlot: COPY.rewardNotes.forecastSlot,
+  halfPrice: COPY.rewardNotes.halfPrice,
+};
 
 /** 只按本局已结算的日子展示。读旧档不用补发奖励或写入标记。 */
 export function cityProgress(count: number) {
@@ -34,7 +41,30 @@ function milestoneDay(item: Milestone): number {
   return 1 + Math.floor(Math.max(0, item.step - Number(recordedAtClose)) / DAY_STEPS);
 }
 
-export function serviceView(campaign: CampaignState, city?: CityId) {
+/** 累计准时到了目标的这么多成以后，累计单数那一行自己就是最近的目标。 */
+const NEAR_TARGET = 0.8;
+
+/**
+ * 近处能拿到的一项奖励，写在累计单数前面：开局的 300 单离得远，先告诉玩家眼前做到什么有奖励。
+ * 依次是已开通片区的三星、四星、全天准时率 95%，片区里挑星级最高的。都到过了，或者累计单数快到了，为 null。
+ */
+export function nearestReward(campaign: CampaignState, city?: CityId): string | null {
+  const { progress } = campaign;
+  const target = SERVICE_TARGETS.find((value) => value > progress.onTime);
+  if (target !== undefined && progress.onTime >= target * NEAR_TARGET) return null;
+  const earned = new Set(progress.milestones.map((item) => item.id));
+  for (const star of [3, 4]) {
+    const left = campaign.districts
+      .map((district, index) => ({ index, open: district.open, now: district.star }))
+      .filter(({ index, open }) => open && !earned.has(`district-${index}-${star}`))
+      .sort((a, b) => b.now - a.now || a.index - b.index)[0];
+    if (left !== undefined) return fmt(COPY.nearest.district, { name: districtName(left.index as DistrictIndex, city), star: starNumeral(star) });
+  }
+  return earned.has('day-95') ? null : COPY.nearest.fullDay;
+}
+
+/** stations 是现在的常规站数（regularStationCount），奖励选项按它列，和领奖命令接受的一致。 */
+export function serviceView(campaign: CampaignState, city: CityId | undefined, stations: number) {
   const { progress } = campaign;
   const target = SERVICE_TARGETS.find((value) => value > progress.onTime);
   const received = (item: Milestone) => item.reward !== null;
@@ -42,6 +72,7 @@ export function serviceView(campaign: CampaignState, city?: CityId) {
     anniversary: cityProgress(campaign.days.length).record,
     score: fmt(COPY.button, { count: progress.onTime }),
     pending: progress.milestones.filter((item) => !received(item)).length,
+    nearest: nearestReward(campaign, city),
     next: target === undefined ? COPY.complete : fmt(COPY.next, { count: progress.onTime, target }),
     discounts: progress.rewards.discounts,
     days: campaign.days.slice(-5).reverse().flatMap((day) => day.resolved === 0 ? [] : [
@@ -52,8 +83,9 @@ export function serviceView(campaign: CampaignState, city?: CityId) {
       title: milestoneLabel(item.id, city),
       date: fmt(COPY.record, { day: milestoneDay(item) }),
       reward: item.reward === null ? null : COPY.rewards[item.reward],
-      options: milestoneOptions(progress, item.id).map((reward) => ({
+      options: milestoneOptions(progress, item.id, stations).map((reward) => ({
         label: COPY.rewards[reward],
+        note: NOTES[reward] ?? null,
         command: { type: 'claimMilestoneReward', milestone: item.id, reward } as const,
       })),
     })),

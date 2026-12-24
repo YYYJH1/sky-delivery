@@ -1,7 +1,7 @@
 // 在配送数据页比较同一高峰。限飞时只用夜班记录，不能用整场订单代替。
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, districtName, fmt, peakName } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { STR, districtName, fmt, peakName } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { DAY_STEPS } from '../core/index.ts';
 import type { PeakName, PeakRecord, SimState } from '../core/index.ts';
 

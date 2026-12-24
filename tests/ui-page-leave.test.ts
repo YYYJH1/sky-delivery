@@ -1,5 +1,5 @@
 // 游戏自己让页面跳转或重新载入之前先写一次性标记，新页面读到标记就不显示标题画面：
-// 标记的写、读、删，存储出错时的处理，跳转函数的次序，六个内部跳转点都经过它，没有别的地方绕开它直接改页面位置。
+// 标记的写、读、删，存储出错时的处理，跳转函数的次序，七个内部跳转点都经过它，没有别的地方绕开它直接改页面位置。
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -125,6 +125,14 @@ describe('跳转函数：先写标记，再让页面位置动', () => {
     expect(visits.map((visit) => visit.how)).toEqual(['assign', 'replace', 'reload']);
   });
 
+  it('重新载入回到标题画面（换语言时用）：不写标记，新页面照常先显示标题画面', () => {
+    const visits: Visit[] = [];
+    const tab = new FakeTab();
+    reloadPage(envOf(tab, visits), true);
+    expect(visits).toEqual([{ how: 'reload', url: null, marked: false }]);
+    expect(takeTitleSkip(tab)).toBe(false);
+  });
+
   it('页面位置自己抛错时，标记不留给下一次载入，错误照样抛出', () => {
     for (const go of [assignPage, replacePage] as const) {
       const tab = new FakeTab();
@@ -137,7 +145,7 @@ describe('跳转函数：先写标记，再让页面位置动', () => {
   });
 });
 
-// ---- 源码：六个内部跳转点 ----
+// ---- 源码：七个内部跳转点 ----
 
 function listFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -162,14 +170,14 @@ function between(code: string, from: string, until: string): string {
 
 const count = (text: string, pattern: RegExp): number => [...text.matchAll(pattern)].length;
 
-describe('六个内部跳转点都经过 page-leave.ts', () => {
+describe('七个内部跳转点都经过 page-leave.ts', () => {
   const game = codeOf(join(SRC, 'ui', 'game.ts'));
   const CALLS = /\b(assignPage|replacePage|reloadPage)\(/g;
   // import 那一行不算调用
   const body = game.replace(/^import .*$/gm, '');
 
-  it('game.ts 里恰好六处调用跳转函数', () => {
-    expect(count(body, CALLS)).toBe(6);
+  it('game.ts 里恰好七处调用跳转函数', () => {
+    expect(count(body, CALLS)).toBe(7);
   });
 
   it('读档和新开一局之后进入经营档（enterCity）：替换当前页，网址带 career 和 fromCheckpoint', () => {
@@ -191,6 +199,14 @@ describe('六个内部跳转点都经过 page-leave.ts', () => {
     expect(part).toMatch(/action === 'retry'\) reloadPage\(leaveEnv\(\)\)/);
     expect(part).toMatch(/replacePage\(leaveEnv\(\), challengeUrl\(window\.location\.href, nextStage\.id\)\)/);
     expect(part).toMatch(/replacePage\(leaveEnv\(\), challengeUrl\(window\.location\.href, null\)\)/);
+  });
+
+  it('换语言（setLanguage）：存档之后记下语言再重新载入，从标题画面换的仍先显示标题画面', () => {
+    const part = between(body, 'actions.setLanguage = (language) => {', 'actions.openHandbook = ');
+    expect(count(part, CALLS)).toBe(1);
+    expect(part.indexOf('prepareSaveChange(true)')).toBeGreaterThanOrEqual(0);
+    expect(part.indexOf('storeLanguage(language)')).toBeGreaterThan(part.indexOf('prepareSaveChange(true)'));
+    expect(part).toMatch(/reloadPage\(leaveEnv\(\), titleOpen\.peek\(\)\)/);
   });
 
   it('换经营档、换城（switchCity）：存档之后跳到那座城那一档的网址', () => {

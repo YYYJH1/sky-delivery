@@ -1,7 +1,7 @@
-import { STR } from '../content/strings.zh.ts';
+import { STR } from '../content/strings.ts';
 import { DAY_STEPS } from '../core/index.ts';
 import type { SimState } from '../core/index.ts';
-import { tipText, visibleTips } from './tips.ts';
+import { freeBayStation, tipText, visibleTips } from './tips.ts';
 import type { TipView } from './tips.ts';
 
 export const TUTORIAL_BASICS = ['firstOrder', 'autoDispatchOn', 'firstRedOrder', 'clock'] as const;
@@ -30,6 +30,8 @@ export interface TutorialView {
   readonly coach: { readonly id: TutorialTopicId; readonly text: string; readonly station?: number } | null;
   readonly notice: TipView | null;
   readonly topics: readonly { readonly id: TutorialTopicId; readonly status: 'ready' | 'done' | 'locked' }[];
+  /** 原城新开的局：资金够买第一架无人机时购买就开放，「为本站购买无人机」的开放条件照这个写。 */
+  readonly buyOnceAffordable: boolean;
 }
 
 export function isTutorialTopic(value: unknown): value is TutorialTopicId {
@@ -88,11 +90,22 @@ function clockReady(state: SimState): boolean {
   return state.orders.some((order) => order.tAssign >= 0 && !opening.includes(order.id));
 }
 
+/** 插队的便签等到有这么多订单在排才出现。只有两张时，往往玩家还没点，前一张已经派走，点下去没有变化。 */
+const REORDER_QUEUE = 3;
+
+/** 插队的便签现在要不要显示：排到三张时出现，出现以后排着两张也留着，只剩一张就收起。shown 是它这时候显示着没有。 */
+export function reorderTipOn(state: SimState, shown: boolean): boolean {
+  const waiting = state.pending.length;
+  return waiting >= REORDER_QUEUE || (shown && waiting >= 2);
+}
+
+/** reorderTip 是插队的便签现在要不要显示（reorderTipOn）。 */
 export function createTutorialView(
   state: SimState,
   progress: TutorialProgress,
   focusedTopic: TutorialTopicId | null = null,
   available: readonly TutorialTopicId[] = [],
+  reorderTip: boolean = reorderTipOn(state, false),
 ): TutorialView {
   const city = state.config.city;
   const completed = new Set(progress.completed);
@@ -125,12 +138,13 @@ export function createTutorialView(
       if (!isTutorialTopic(tip.id) || completed.has(tip.id)) return false;
       if (tip.id === 'firstOrder') return state.campaign?.opening.done === false;
       if (tip.id === 'openOffice') return state.campaign?.districts[1]?.open === false;
+      if (tip.id === 'firstRedOrder' && !reorderTip) return false;
       return state.step - tip.step < DAY_STEPS;
     });
     if (panelLesson !== null) {
       coach = { id: panelLesson, text: STR.tutorial.topics[panelLesson].body };
     } else if (firstTip !== undefined && isTutorialTopic(firstTip.id)) {
-      coach = { id: firstTip.id, text: tipText(firstTip, city), ...(firstTip.station === null ? {} : { station: firstTip.station }) };
+      coach = { id: firstTip.id, text: tipText(firstTip, city, freeBayStation(state)), ...(firstTip.station === null ? {} : { station: firstTip.station }) };
     } else if (tagged.has('waterTown') && !completed.has('waterTown')) {
       coach = { id: 'waterTown', text: STR.tutorial.topics.waterTown.body };
     } else if (tagged.has('harbor') && !completed.has('harbor')) {
@@ -148,5 +162,5 @@ export function createTutorialView(
     return !(CONTEXTUAL_TOPICS as readonly string[]).includes(id) || tagged.has(id) || completed.has(id);
   }).map((id) => ({ id, status: completed.has(id) ? 'done' : tagged.has(id) ? 'ready' : 'locked' } as const));
 
-  return { enabled: progress.enabled, coach, notice, topics };
+  return { enabled: progress.enabled, coach, notice, topics, buyOnceAffordable: state.campaign?.earlyDays !== undefined };
 }

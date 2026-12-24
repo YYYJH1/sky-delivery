@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CityId } from '../src/content/cities_v1.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import { advance, createState, hashState } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { MemoryStore, SLOTS, StoreError, citySlotOptions, loadGame, readCheckpoint, saveGame, slotKey, writeCheckpoint } from '../src/save/index.ts';
 import { createSavePanelFlow } from '../src/ui/save-panel-flow.ts';
+import { nameToStore } from '../src/ui/save-panel-model.ts';
 import type { SavePanelCommand } from '../src/ui/save-panel-model.ts';
 import { savePanel } from '../src/ui/state.ts';
 import { WALL } from './save-helpers.ts';
@@ -59,6 +60,15 @@ async function saveHistory(store: MemoryStore, city: CityId): Promise<SimState> 
 
 afterEach(() => {
   savePanel.value = null;
+});
+
+describe('名称框里先填好的默认名称', () => {
+  it('没有改过时存成空的，显示时按当前语言写。改过的照写', () => {
+    expect(nameToStore('手动档 1', '手动档 1')).toBe('');
+    expect(nameToStore(' Manual save 1 ', 'Manual save 1')).toBe('');
+    expect(nameToStore(' 开店第三天 ', '手动档 1')).toBe('开店第三天');
+    expect(nameToStore('手动档 2', '手动档 1')).toBe('手动档 2');
+  });
 });
 
 describe('从存档页读取手动档', () => {

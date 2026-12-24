@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHALLENGES, FIRST_SHIFT_CHALLENGE, WATER_MARKET_CHALLENGE, createChallenge, createFirstShiftChallenge, createValleyNightChallenge, gradeDoublePeakTarget } from '../src/app/challenge.ts';
 import { CODE_ALPHABET, encodeChallengeCode, encodeChallengeFields } from '../src/app/challenge-code.ts';
 import { CHALLENGE_ORDER_NUMBERS } from '../src/app/challenge-order-numbers.ts';
-import { STR, fmt } from '../src/content/strings.zh.ts';
+import { STR, fmt } from '../src/content/strings.ts';
 import { DEFAULT_NAMESPACE, MemoryStore } from '../src/save/index.ts';
 import {
   FIRST_SHIFT_ID, PLAZA_GROUND_ID, TWIN_FERRIES_ID, challengeIds, challengeUnlocked, challengeUrl, flagUnlocked, isFirstClear, ordersFromSearch,

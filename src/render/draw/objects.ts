@@ -217,8 +217,8 @@ export function drawTicket(ctx: Ctx, theme: Theme, look: TicketLook): void {
 export const TICKET_BOX = { x: -9, y: -5, w: 20, h: 33 } as const;
 
 // ---- 店的门面 ----
-/** 沿街一侧的条纹雨棚：纸白和蓝黑相间。原点是雨棚的左上角，向 +y 伸出 depth。 */
-export function drawAwning(ctx: Ctx, theme: Theme, x: number, y: number, w: number, depth = 7): void {
+/** 沿街一侧的条纹雨棚：纸白和蓝黑相间。原点是雨棚的左上角，向 +y 伸出 depth。stripe 是蓝黑条纹的不透明度，高峰里的店用得更深。 */
+export function drawAwning(ctx: Ctx, theme: Theme, x: number, y: number, w: number, depth = 7, stripe = 0.55): void {
   const { pal } = theme;
   rect(ctx, x, y, w, depth);
   fillWith(ctx, pal.paper);
@@ -226,7 +226,7 @@ export function drawAwning(ctx: Ctx, theme: Theme, x: number, y: number, w: numb
   const sw = w / n;
   for (let i = 0; i < n; i += 2) {
     rect(ctx, x + i * sw, y, sw, depth);
-    fillWith(ctx, pal.ink, 0.55);
+    fillWith(ctx, pal.ink, stripe);
   }
   rect(ctx, x, y, w, depth);
   strokeWith(ctx, pal.ink, 0.9, 0.85);
@@ -417,31 +417,47 @@ export function drawDestination(ctx: Ctx, theme: Theme, active: boolean): void {
   }
 }
 
-/** 退单后留在店铺位置的小叉：蓝黑 42%。原点在中心。 */
-export function drawCancelMark(ctx: Ctx, theme: Theme): void {
-  strokeLine(ctx, -4.5, -4.5, 4.5, 4.5, theme.pal.ink, 1.8, 0.42, 'round');
-  strokeLine(ctx, 4.5, -4.5, -4.5, 4.5, theme.pal.ink, 1.8, 0.42, 'round');
+/** 记号下面垫的一块纸白，压在街区、航线和屋顶上都看得清。 */
+function markBacking(ctx: Ctx, theme: Theme, r: number): void {
+  circle(ctx, 0, 0, r);
+  fillWith(ctx, theme.pal.paper, 0.94);
 }
 
-/** 准时送达留在楼上的记号：蓝黑的对勾，外面一圈细线。原点在中心。 */
+/** 退单后留在店铺位置的小叉：纸白垫底，蓝黑。原点在中心。 */
+export function drawCancelMark(ctx: Ctx, theme: Theme): void {
+  markBacking(ctx, theme, 7.6);
+  strokeLine(ctx, -4.2, -4.2, 4.2, 4.2, theme.pal.ink, 2.2, 0.8, 'round');
+  strokeLine(ctx, 4.2, -4.2, -4.2, 4.2, theme.pal.ink, 2.2, 0.8, 'round');
+}
+
+/** 准时送达留在楼上的记号：纸白垫底，蓝黑的圈和对勾。原点在中心。 */
 export function drawOnTimeMark(ctx: Ctx, theme: Theme): void {
   const { pal } = theme;
-  circle(ctx, 0, 0, 7);
-  strokeWith(ctx, pal.ink, 1.2, 0.5);
+  markBacking(ctx, theme, 9.4);
+  circle(ctx, 0, 0, 8.4);
+  strokeWith(ctx, pal.ink, 1.5, 0.85);
   ctx.beginPath();
-  ctx.moveTo(-3.6, 0.3);
-  ctx.lineTo(-1, 2.9);
-  ctx.lineTo(3.8, -2.9);
+  ctx.moveTo(-4.4, 0.4);
+  ctx.lineTo(-1.2, 3.6);
+  ctx.lineTo(4.7, -3.6);
   ctx.lineJoin = 'round';
-  strokeWith(ctx, pal.ink, 2, 1, 'round');
+  strokeWith(ctx, pal.ink, 2.6, 1, 'round');
 }
 
-/** 超时送达留在楼上的记号：急红的圈，圈里一道横线。红色只用在快超时和已超时的订单上，超时送达的订单已经超时过。原点在中心。 */
+/** 超时送达留在楼上的记号：纸白垫底，急红的圈，圈里一道横线。红色只用在快超时和已超时的订单上，超时送达的订单已经超时过。原点在中心。 */
 export function drawLateMark(ctx: Ctx, theme: Theme): void {
   const { pal } = theme;
-  circle(ctx, 0, 0, 7);
-  strokeWith(ctx, pal.red, 1.5);
-  strokeLine(ctx, -3.4, 0, 3.4, 0, pal.red, 2, 1, 'round');
+  markBacking(ctx, theme, 9.4);
+  circle(ctx, 0, 0, 8.4);
+  strokeWith(ctx, pal.red, 1.8);
+  strokeLine(ctx, -4.1, 0, 4.1, 0, pal.red, 2.6, 1, 'round');
+}
+
+/** 送达和装好升级时向外走的一圈细线：蓝黑，两侧衬一点纸白，压在屋顶和街区上都看得见。r 是画出来的半径，精灵从小放到大。原点在圆心。 */
+export function drawRipple(ctx: Ctx, theme: Theme, r: number): void {
+  circle(ctx, 0, 0, r);
+  strokeWith(ctx, theme.pal.paper, 4.4, 0.9);
+  strokeWith(ctx, theme.pal.ink, 1.9);
 }
 
 // ---- 地图人物 ----

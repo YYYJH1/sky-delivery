@@ -3,16 +3,17 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MOUNTAIN_GROUND_RULES, MOUNTAIN_VALLEY_ROADS } from '../src/content/mountain_v1.ts';
-import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../src/content/strings.ts';
 import { DAY_STEPS, createState } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { makeBoard } from '../src/render/geometry.ts';
 import { groundStationSpots } from '../src/render/ground.ts';
 import { groundModeLabels, groundView } from '../src/ui/ground.ts';
 import { GROUND_REACH, groundReach, hitTest, pickGround } from '../src/ui/map-hit.ts';
-import { actions, buildMode, cardHeight, groundAnchor, groundNodeTags, selectedGround, upgradesOpen, windowViewFor } from '../src/ui/state.ts';
+import { CARD_SPARE, cardPlacement } from '../src/ui/map-layout.ts';
+import { actions, buildMode, cardHeight, cardHold, groundAnchor, groundNodeTags, noteBox, selectedGround, upgradesOpen, windowView, windowViewFor } from '../src/ui/state.ts';
 import { computeUiData } from '../src/ui/view-model.ts';
 import { campaignOf, must, unlockAll, withMoney } from './campaign-helpers.ts';
 
@@ -26,6 +27,12 @@ function valley(money = 5000): SimState {
   campaignOf(state).districts[VALLEY]!.open = true;
   return state;
 }
+
+/** 小卡的部件在这里直接当函数调用，不经过 Preact 渲染：量纸条位置、记小卡高度用的 useLayoutEffect 换成什么也不做。 */
+vi.mock('preact/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('preact/hooks')>()),
+  useLayoutEffect: () => undefined,
+}));
 
 /** 部件返回的 Preact 元素树里，每个 data-part 和每段文字。Sheet 不渲染，只看它的子元素。 */
 function read(node: unknown): { parts: string[]; texts: string[] } {
@@ -404,6 +411,49 @@ describe('部件：选址提示、路口价签、车库小卡', () => {
     expect(find(tree, 'ground-mode-eta')!['aria-pressed']).toBe(true);
     expect(find(tree, 'ground-mode-reserveDuringRestriction')!['aria-pressed']).toBe(false);
     Object.assign(actions, saved);
+    selectedGround.value = null;
+    groundAnchor.value = null;
+  });
+
+  it('小卡开着时少掉几行顶边不动，内容多过可用高度时在卡里滚动，标题和关闭不滚走', () => {
+    const state = valley();
+    must(state, { type: 'buildGroundStation', node: 5 });
+    must(state, { type: 'buildGroundStation', node: 0 });
+    selectedGround.value = 0;
+    const at = { x: 300, y: 600, w: 22, h: 22 };
+    groundAnchor.value = at;
+    const view = windowViewFor(1280, 720);
+    windowView.value = view;
+    upgradesOpen.value = false;
+    noteBox.value = null;
+    cardHold.value = null;
+    cardHeight.value = 540;
+    type Element = { key: unknown; props: { style: Record<string, string>; onSize: (size: { w: number; h: number }) => void; children: { props: Record<string, unknown> }[] } };
+    const draw = () => GroundCardView({ d: uiOf(state) }) as Element;
+    const size = (h: number) => draw().props.onSize({ w: 270, h });
+    const top = (height: number) => `${cardPlacement(at, view.width, view.height, view.scale, height).top}px`;
+    size(400);
+    expect(draw().props.style.top).toBe(top(400 + CARD_SPARE));
+    for (const h of [360, 420, 400 + CARD_SPARE]) {
+      size(h);
+      expect(draw().props.style.top, `${h}`).toBe(top(400 + CARD_SPARE));
+    }
+    size(600);
+    expect(draw().props.style.top).toBe(top(600));
+    // 换一座车库：纸按车库编号换新，高度重新算
+    expect(draw().key).toBe(0);
+    selectedGround.value = 1;
+    expect(draw().key).toBe(1);
+    size(300);
+    expect(draw().props.style.top).toBe(top(300 + CARD_SPARE));
+    // 最大高度按下沿算，超出的部分在滚动区里，标题行在滚动区外面
+    const floor = cardPlacement(at, view.width, view.height, view.scale, 300).floor;
+    expect(draw().props.style.maxHeight).toBe(`${(floor - 16) / view.scale}px`);
+    const [title, scroll] = draw().props.children;
+    expect([title!.props.class, scroll!.props.class]).toEqual(['panel-heading card-title', 'card-scroll']);
+    expect(read(title).parts).toContain('ground-card-close');
+    expect(read(scroll).parts).toEqual(expect.arrayContaining(['ground-card-slots', 'ground-card-mode', 'ground-buy-vehicle']));
+    cardHold.value = null;
     selectedGround.value = null;
     groundAnchor.value = null;
   });

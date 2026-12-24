@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FIRST_SHIFT_CHALLENGE, challengeDeliveryHotspots, createFirstShiftChallenge } from '../src/app/index.ts';
 import type { FirstShiftChallenge } from '../src/app/index.ts';
-import { STR, fmt, ruleCard, ruleName } from '../src/content/strings.zh.ts';
+import { STR, fmt, ruleCard, ruleName } from '../src/content/strings.ts';
 import { DEFAULT_NAMESPACE, MemoryStore, citySlotOptions, saveGame, startCareer } from '../src/save/index.ts';
 import { computeBoard, ruleCommand } from '../src/ui/board.ts';
 import { newCampaign } from '../src/ui/boot.ts';
@@ -391,7 +391,7 @@ describe('老街首班值班纸条和结算纸条上的调度策略', () => {
 describe('老街首班的文字', () => {
   const text = STR.challenge;
 
-  it('题面、目标和重试建议照作者给的写法', () => {
+  it('题面、目标和重试建议逐字核对', () => {
     expect(text.stages['first-shift']).toEqual({
       title: '老街首班',
       area: '原城 · 老街',

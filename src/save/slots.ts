@@ -23,6 +23,7 @@
 // 写进存储的存档文本默认先压缩（见 code.ts，和导出码是同一种写法），读档时压缩的和没有压缩的都能读。
 // 压缩是异步的，所以放在排队执行的任务里做，不然先发出的保存可能后写入，把新的存档顶掉。
 // 环境里没有压缩流（很旧的浏览器）时，退回写 JSON 原文，保存照常进行。
+import { STORAGE_NAME } from '../content/edition.ts';
 import type { CityId, SimState } from '../core/index.ts';
 import { crc32, hex8, utf8Encode, utf8Length } from './bytes.ts';
 import { encodeSaveText, parseStoredSave } from './code.ts';
@@ -37,7 +38,7 @@ export const SLOTS = ['main', 'backup1', 'backup2', 'backup3'] as const;
 export type SlotName = (typeof SLOTS)[number];
 
 /** 键的前缀。同一个存储里放别的东西时不会混在一起。 */
-export const DEFAULT_NAMESPACE = 'sky-delivery.';
+export const DEFAULT_NAMESPACE = `${STORAGE_NAME}.`;
 
 export interface SlotOptions extends CodeOptions {
   namespace?: string;

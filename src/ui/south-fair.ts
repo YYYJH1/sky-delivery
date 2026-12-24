@@ -1,6 +1,6 @@
 import { CLOSING, closingMap, runClosing } from '../app/index.ts';
 import type { ClosingGroup, ClosingRoof, ClosingSlot } from '../app/index.ts';
-import { SHOPS, STR, fmt } from '../content/strings.zh.ts';
+import { SHOPS, STR, fmt } from '../content/strings.ts';
 import {
   AFTERNOON_TEA_LINE, DAY_STEPS, FESTIVAL_MARKET, festivalMarketOffer, DISTRICT_SOUTH_MARKET, SOUTH_MARKET_FAIR, WEEKEND_MARKET, dayOf, isOriginalCity, mapForCity,
   southFairRules, southMarketFairNextDay, southMarketFairOffer, weekendMarketOffer, weekendWaves,

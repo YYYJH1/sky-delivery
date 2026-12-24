@@ -1,7 +1,7 @@
 // 山城谷地四角的充电站：左下角的「新建充电站」价签、选址时每个候选位置上的价签、每座充电站的小卡（充电位的占用，排队，今天充电的次数，当日建的退回）。
 // 价格和能不能买都由核心的 quoteCommand 给出，这里只排版：每一行写什么，不能买或不能退时写什么原因。
 // 纯函数，不改状态，不碰 DOM。界面每秒最多算十次，所以保持便宜。
-import { STR, fmt, stationNumeral } from '../content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../content/strings.ts';
 import { chargingAt, quoteCommand, transferStationAt, transferStationCount, transferVisitsToday } from '../core/index.ts';
 import type { Command, SimState } from '../core/index.ts';
 import { failureContext, failureText } from './reasons.ts';

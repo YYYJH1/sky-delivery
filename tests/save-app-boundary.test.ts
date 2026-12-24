@@ -10,6 +10,8 @@ const SAVE = join(ROOT, 'src', 'save');
 const APP = join(ROOT, 'src', 'app');
 const CORE = join(ROOT, 'src', 'core');
 const CORE_INDEX = join(CORE, 'index.ts');
+/** 完整版还是试玩版，以及存储名字的开头。只有常量，不引用任何文件，存档模块要靠它给键和数据库取名。 */
+const EDITION = join(ROOT, 'src', 'content', 'edition.ts');
 const SAVE_INDEX = join(SAVE, 'index.ts');
 
 function listFiles(dir: string): string[] {
@@ -67,15 +69,16 @@ describe('引用关系', () => {
   const resolved = (file: string): { raw: string; target: string | null }[] =>
     specifiersOf(file).map((raw) => ({ raw, target: raw.startsWith('.') ? resolve(dirname(file), raw) : null }));
 
-  it('src/save 只引用自己目录里的文件，和核心的 src/core/index.ts，不引用核心的其他文件、src/app、tools、tests 和任何第三方库', () => {
+  it('src/save 只引用自己目录里的文件、核心的 src/core/index.ts 和 src/content/edition.ts，不引用核心的其他文件、别的内容表、src/app、tools、tests 和任何第三方库', () => {
     const bad: string[] = [];
     for (const file of SAVE_FILES) {
       for (const { raw, target } of resolved(file)) {
         const inSave = target !== null && target.startsWith(`${SAVE}/`) && target.endsWith('.ts');
-        if (!inSave && target !== CORE_INDEX) bad.push(`${name(file)}: ${raw}`);
+        if (!inSave && target !== CORE_INDEX && target !== EDITION) bad.push(`${name(file)}: ${raw}`);
       }
     }
     expect(bad).toEqual([]);
+    expect(specifiersOf(EDITION)).toEqual([]);
   });
 
   it('src/app 只引用自己目录里的文件、src/save/index.ts 和 src/core/index.ts', () => {

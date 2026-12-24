@@ -9,7 +9,7 @@ import {
   encodeChallengeCode,
 } from '../src/app/index.ts';
 import type { ValleyNightChallenge, ValleyNightPlan } from '../src/app/index.ts';
-import { STR, districtName, fmt } from '../src/content/strings.zh.ts';
+import { STR, districtName, fmt } from '../src/content/strings.ts';
 import { MOUNTAIN_VALLEY_ROADS } from '../src/content/mountain_v1.ts';
 import { fleetOf, tripNeedsTransfer } from '../src/core/index.ts';
 import { DEFAULT_NAMESPACE, MemoryStore } from '../src/save/index.ts';

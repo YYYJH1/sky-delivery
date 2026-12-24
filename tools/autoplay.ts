@@ -4,16 +4,22 @@
 // 一局怎么玩见 autoplay-lib.ts 开头的说明，汇总的口径见 autoplay-summary.ts。
 // 用法：npm run autoplay -- [--policies 列表] [--seeds 42-91] [--days 16] [--workers 16] [--out 目录] [--label 名称]
 //       npm run autoplay -- --resummarize 目录     不重跑，用目录里的 runs.jsonl 重写汇总表
+// 环境变量 SKY_DEMO=1 时按试玩版运行，每局多记一项 demoEnd，是试玩结束的那次日结。
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+// 试玩版的开关排在最前面，内容表载入时就读它
+import './edition.ts';
 // 补丁必须在核心之前加载（核心在加载时就用内容表算出一些东西），所以它排在核心之前
 import { PATCH_ENV, PATCH_TABLES, applyPatch } from './autoplay-patch.ts';
 import type { CityId } from '../src/content/cities_v1.ts';
+import { DEMO } from '../src/content/edition.ts';
 import { CONTENT_VERSION, STEPS_PER_SECOND, isCityId } from '../src/core/index.ts';
+import type { SimState } from '../src/core/index.ts';
+import { demoFinished } from '../src/ui/demo-end.ts';
 import { CLICK_DELAY, DECIDE_EVERY, DEFAULT_DAYS, MOUNTAIN_METHODS, NODE_INFO, POLICIES, POLICY_IDS, playGame, stepsToMinutes } from './autoplay-lib.ts';
 import type { MaintenancePolicy, MountainMethod, PolicyId, RunRecord, SelectCards } from './autoplay-lib.ts';
 import { renderMarkdown, summarize } from './autoplay-summary.ts';
@@ -36,6 +42,7 @@ export interface Task {
   campusSetup?: boolean;
   business?: boolean;
   dailyRewards?: boolean;
+  earlyDays?: boolean;
   decideEvery?: number;
   selectCards?: SelectCards;
   newCareer?: boolean;
@@ -56,6 +63,10 @@ function workerMain(): void {
   const port = parentPort;
   if (!port) return;
   port.on('message', (request: Request) => {
+    let demoEnd: number | null = null;
+    const watchDemoEnd = (state: SimState): void => {
+      if (demoEnd === null && demoFinished(state)) demoEnd = state.campaign?.days.at(-1)?.step ?? null;
+    };
     try {
       const { record } = playGame(request.task.policy, request.task.seed, {
         city: request.task.city,
@@ -67,12 +78,14 @@ function workerMain(): void {
         campusSetup: request.task.campusSetup,
         business: request.task.business,
         dailyRewards: request.task.dailyRewards === true,
+        ...(request.task.earlyDays === true ? { earlyDays: true } : {}),
         decideEvery: request.task.decideEvery,
         ...(request.task.newCareer === true ? { newCareer: true } : {}),
         ...(request.task.skipMethods === undefined ? {} : { skipMethods: request.task.skipMethods }),
         ...(request.task.selectCards === undefined ? {} : { selectCards: request.task.selectCards }),
+        ...(DEMO ? { onStep: watchDemoEnd } : {}),
       });
-      const reply: Reply = { runId: request.runId, id: request.id, ok: true, record };
+      const reply: Reply = { runId: request.runId, id: request.id, ok: true, record: DEMO ? { ...record, demoEnd } : record };
       port.postMessage(reply);
     } catch (error) {
       const reply: Reply = { runId: request.runId, id: request.id, ok: false, error: error instanceof Error ? (error.stack ?? error.message) : String(error) };
@@ -219,6 +232,7 @@ const OPTIONS = {
   'campus-setup': { type: 'boolean' },
   'no-business': { type: 'boolean' },
   'daily-rewards': { type: 'boolean' },
+  'early-days': { type: 'boolean' },
   'new-career': { type: 'boolean' },
   'skip-methods': { type: 'string' },
   'decision-minutes': { type: 'string' },
@@ -247,6 +261,7 @@ const HELP = `用法：npm run autoplay -- [选项]
   --campus-setup      原城的扩展玩法中先攒够开通和配机费用，优先配齐大学城本地起降点和首站
   --no-business       历史对照用，关闭全部业务和试单
   --daily-rewards     开通日结二选一：每天日结出两张奖励卡，自动玩家不挑，午高峰开始时按第一张算
+  --early-days        按原城新开档的开局前几天玩：开局站点多一个停机位，价签在第一场高峰小结后开放，前几天老街来单有下限。只对原城起作用
   --new-career        新开业经营档的基础飞行速度（乘 0.95），玩家真实开的档就是这样。缺省保留历史对照速度
   --skip-methods <列表>  山城里不用的办法，逗号分隔：${MOUNTAIN_METHODS.join('、')}。核对各样办法的作用用，缺省全用
   --decision-minutes <n>  开局教学结束后，每隔 n 分钟操作一次。缺省每秒钟操作一次
@@ -351,6 +366,7 @@ async function main(): Promise<void> {
   const business = values['no-business'] !== true;
   const dailyRewards = values['daily-rewards'] === true;
   const newCareer = values['new-career'] === true;
+  const earlyDays = values['early-days'] === true;
   const skipMethods = parseMethods(values['skip-methods']);
   const maintenance = values.maintenance;
   if (maintenance !== undefined && maintenance !== 'early' && maintenance !== 'staged') throw new RangeError('unknown maintenance policy');
@@ -358,6 +374,7 @@ async function main(): Promise<void> {
     city, policy, seed, days, clickDelay, shadow, maintenance, expanded, campusSetup, business, decideEvery,
     ...(dailyRewards ? { dailyRewards } : {}),
     ...(newCareer ? { newCareer } : {}),
+    ...(earlyDays ? { earlyDays } : {}),
     ...(skipMethods.length === 0 ? {} : { skipMethods }),
     ...(selectCards === undefined ? {} : { selectCards }),
   });
@@ -396,7 +413,7 @@ async function main(): Promise<void> {
     contentVersion: CONTENT_VERSION,
     patch, // 试数值的补丁，没有时为 null：有补丁时这批数据对应的内容表不是仓库里的那一份
     workers,
-    settings: { city, policies, seeds, days, clickDelay, decideEvery, shadow, maintenance: maintenance ?? null, expanded, campusSetup, business, dailyRewards, newCareer, skipMethods, selectCards: selectCards ?? null },
+    settings: { city, policies, seeds, days, clickDelay, decideEvery, shadow, maintenance: maintenance ?? null, expanded, campusSetup, business, dailyRewards, newCareer, earlyDays, skipMethods, selectCards: selectCards ?? null },
     runs: records.length,
     wallSeconds: Math.round(wallMs) / 1000,
     files: {

@@ -8,8 +8,8 @@
 // 网址里的 look= 是调试参数，给了就固定用那一种，不随时刻变。
 import { DAY_STEPS, activeBusinessEvent, isOriginalCity, mapForCity } from '../core/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import { districtName, shopsOf } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { districtName, shopsOf } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import type { Camera } from '../render/camera.ts';
 import type { City, StationRoof } from '../render/city-types.ts';
 import type { DistrictMode } from '../render/districts.ts';
@@ -20,11 +20,11 @@ import type { RenderFrame, RenderStats } from '../render/map-renderer.ts';
 import { HELIPAD_NEAR, generateMapCity } from '../render/map-spec.ts';
 import { roofsByIndex } from '../render/scene.ts';
 import type { StaffPoint, TicketPoint } from '../render/scene.ts';
-import type { Board } from '../render/geometry.ts';
+import type { Board, Rect } from '../render/geometry.ts';
 import type { Surface } from './map-hit.ts';
 import { parseGameParams } from './debug-params.ts';
 import { CameraDirector } from './map-camera.ts';
-import { bayLimitOf, mapLayoutFor, roofIndexOfStation, shopIsOpen } from './map-state.ts';
+import { bayLimitOf, mapLayoutFor, reachFor, roofIndexOfStation, shopIsOpen } from './map-state.ts';
 import type { WindowGeometry } from './map-state.ts';
 
 /** 窗口大小定下来之后过多久重新烘焙静态层，毫秒。窗口大小变化的过程中不烘焙。 */
@@ -72,6 +72,10 @@ export interface MapView {
   stats(): RenderStats & { readonly tiles: number };
   /** 窗口大小变了：镜头立刻换，静态层等大小定下来之后重新烘焙一次。 */
   resize(view: WindowGeometry): void;
+  /** 窄条里地图被拖动或滚动：窗口大小没变，只换镜头对着的地方，静态层早已铺够，不重新烘焙。 */
+  pan(view: WindowGeometry): void;
+  /** 镜头现在放进窗口的范围，画板坐标。 */
+  content(): Rect;
   /**
    * 每帧先调用：按各片区现在的显示状态定镜头要框住的片区，变了就开始挪，并把镜头挪到这一帧的位置。
    * 镜头这一帧动过时返回真，贴着地图上东西的界面物件要跟着重新定位。
@@ -140,7 +144,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
   const t0 = performance.now();
   const map = mapForCity(opts.city);
   const layout = mapLayoutFor(map);
-  const city = generateMapCity(map, layout.region, isOriginalCity(opts.city) ? HELIPAD_NEAR : undefined);
+  const city = generateMapCity(map, layout.region, isOriginalCity(opts.city) ? HELIPAD_NEAR : undefined, (d) => districtName(d as DistrictIndex, opts.city));
   const t1 = performance.now();
   const director = new CameraDirector(opts.view, opts.modes, layout);
   let renderer: MapRenderer | null = null;
@@ -174,6 +178,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
   const t2 = performance.now();
 
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let geometry = opts.view;
 
   function cancelRebake(): void {
     if (timer !== null) clearTimeout(timer);
@@ -198,9 +203,17 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
     nameBoxes: () => renderer?.nameBoxes ?? [],
     clerkBoxes: () => renderer?.clerkBoxes ?? [],
     stats: () => ({ ...(renderer?.stats ?? NO_STATS), tiles: renderer?.staticTiles ?? 0 }),
+    content: () => director.content,
+    pan(next) {
+      geometry = next;
+      director.resize(next);
+      renderer?.setCamera(director.camera, director.content);
+    },
     resize(next) {
       // 窗口大小变了：镜头立刻换成新窗口里的，大小定下来之后再烘焙
+      geometry = next;
       director.resize(next);
+      renderer?.setReach(reachFor(next, director.content));
       renderer?.setView({ width: next.width, height: next.height, resolution: next.dpr, camera: director.camera, content: director.content });
       cancelRebake();
       timer = setTimeout(() => {
@@ -213,6 +226,7 @@ export async function createMapView(opts: MapViewOptions): Promise<MapView> {
       if (step.started !== null) {
         // 有片区第一次显示：先把底层铺到够大，挪动期间窗口会看到更多地方。挪完才烘焙，这段时间里不烘焙
         cancelRebake();
+        renderer?.setReach(reachFor(geometry, director.content));
         renderer?.prepareMove(step.started);
         director.restartClock(performance.now());
       }

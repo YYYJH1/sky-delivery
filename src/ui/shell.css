@@ -60,6 +60,25 @@
   stroke-linejoin: round;
 }
 
+/* 英文游戏名按 Rooftop Takeout 的长度排，字距收小。整列按 --s 缩放，相当于总有 1920 宽，一行放得下 */
+:lang(en) .title-name {
+  letter-spacing: 0.06em;
+  text-indent: 0.06em;
+  /* 浏览器给网页文字描边时不管 stroke-linejoin，衬线字母的尖角会伸出长刺。英文的白边改用不模糊的投影围两圈，外圈 8，内圈 4，宽度和描边相同。外圈 32 个方向，再少笔画末梢会露出缺口 */
+  -webkit-text-stroke: 0;
+  text-shadow:
+    8px 0 var(--paper), 7.8px 1.6px var(--paper), 7.4px 3.1px var(--paper), 6.7px 4.4px var(--paper),
+    5.7px 5.7px var(--paper), 4.4px 6.7px var(--paper), 3.1px 7.4px var(--paper), 1.6px 7.8px var(--paper),
+    0 8px var(--paper), -1.6px 7.8px var(--paper), -3.1px 7.4px var(--paper), -4.4px 6.7px var(--paper),
+    -5.7px 5.7px var(--paper), -6.7px 4.4px var(--paper), -7.4px 3.1px var(--paper), -7.8px 1.6px var(--paper),
+    -8px 0 var(--paper), -7.8px -1.6px var(--paper), -7.4px -3.1px var(--paper), -6.7px -4.4px var(--paper),
+    -5.7px -5.7px var(--paper), -4.4px -6.7px var(--paper), -3.1px -7.4px var(--paper), -1.6px -7.8px var(--paper),
+    0 -8px var(--paper), 1.6px -7.8px var(--paper), 3.1px -7.4px var(--paper), 4.4px -6.7px var(--paper),
+    5.7px -5.7px var(--paper), 6.7px -4.4px var(--paper), 7.4px -3.1px var(--paper), 7.8px -1.6px var(--paper),
+    4px 0 var(--paper), 2.8px 2.8px var(--paper), 0 4px var(--paper), -2.8px 2.8px var(--paper),
+    -4px 0 var(--paper), -2.8px -2.8px var(--paper), 0 -4px var(--paper), 2.8px -2.8px var(--paper);
+}
+
 .title-receipt {
   min-width: 300px;
 }
@@ -100,6 +119,57 @@
   cursor: default;
 }
 
+/* 试玩版在游戏名下面的版本标记。整列的间距是 40px，这一行往上收，靠着游戏名 */
+.title-edition {
+  margin-top: -28px;
+  color: var(--paper);
+  font: 400 30px/1.4 var(--font);
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+}
+
+/* 英文字母的字距收小，再往下让开 Rooftop 里 p 的下沿 */
+:lang(en) .title-edition {
+  margin-top: -12px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+}
+
+/* ---- 试玩版的结束页 ----
+   版式同标题画面，一列居中。游戏名的位置是页面标题，字号小一些，写法和游戏名相同。 */
+.demo-end-name {
+  font-size: 84px;
+}
+
+/* 小票上的片区一行：左边片区名，右边星级 */
+.receipt .px-row.demo-end-district {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+}
+
+/* 小票下面的两句话，各占一行 */
+.demo-end-notes {
+  color: var(--paper);
+  font: 400 26px/1.6 var(--font);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.demo-end-notes p {
+  margin: 0;
+}
+
+/* 按钮列下面说明选中按钮的一行 */
+.demo-end-hint {
+  margin: -16px 0 0;
+  color: var(--paper);
+  font: 400 24px/1.5 var(--font);
+  text-align: center;
+  white-space: nowrap;
+}
+
 /* ---- 设置页 ---- */
 .settings-corner {
   padding-top: 100px;
@@ -128,6 +198,19 @@
 
 .settings-name {
   white-space: nowrap;
+}
+
+/* 英文的名称长：面板和名称一列加宽，滑杆仍和中文版差不多长。名称再长就折行，不压到滑杆上 */
+:lang(en) .settings-panel {
+  width: 530px;
+}
+
+:lang(en) .settings-row {
+  grid-template-columns: 160px minmax(0, 1fr) 44px;
+}
+
+:lang(en) .settings-name {
+  white-space: normal;
 }
 
 .settings-control {
@@ -220,6 +303,16 @@
   margin-top: 0;
   padding: 3px 14px;
   font-size: 20px;
+}
+
+/* 语言一行，每种语言一个按钮，当前的语言反白 */
+[data-part="settings-language"] .settings-control {
+  gap: 10px;
+}
+
+[data-part="settings-language"] [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 /* ---- 制作人员页 ----
@@ -553,4 +646,9 @@
   fill: currentColor;
   font: 700 17px var(--hand);
   text-anchor: middle;
+}
+
+/* 印章内圈宽约 37，英文的字缩小，放得下 5 个字母以内的词 */
+:lang(en) .handbook-stamp text {
+  font-size: 13px;
 }

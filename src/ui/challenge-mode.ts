@@ -4,7 +4,7 @@ import {
 } from '../app/index.ts';
 import type { ChallengeId, ChallengeView, FirstShiftDefinition, PlazaGroundDefinition, TwinFerriesDefinition, ValleyNightDefinition } from '../app/index.ts';
 import type { CityId } from '../content/cities_v1.ts';
-import { STR, fmt, ruleName } from '../content/strings.zh.ts';
+import { STR, fmt, ruleName } from '../content/strings.ts';
 import type { SimState } from '../core/index.ts';
 import { CAREER_SLOTS, DEFAULT_NAMESPACE, readCareerEvidence } from '../save/index.ts';
 import type { CareerSlot, KeyValueStore } from '../save/index.ts';

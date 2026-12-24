@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { CityId } from '../src/content/cities_v1.ts';
-import { STR } from '../src/content/strings.zh.ts';
+import { STR } from '../src/content/strings.ts';
 import {
   AMOUNT_BASE, AMOUNT_PER_DISTANCE, BIG_ORDER_MULTIPLIER, BUSINESS_EVENTS_V1, BUSINESS_EXPANSION_V1, BUSINESS_LINES, BUSINESS_V1, DAY_STEPS, EVENING_WINDOW,
   GROUP_MEAL_LINE, NOON_WINDOW,

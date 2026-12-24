@@ -5,8 +5,8 @@
 // 经营模式每天日结后会把旧订单移出状态，这场高峰的订单取不全时（单数和小结记录的来单数对不上）没有回看。
 // 纯函数，不改状态，不碰 DOM 和 Pixi，不读系统时钟，时间由调用者传进来。
 import { BASE_COLORS, MAP_STATION_COLOR_NAMES } from '../content/palette.ts';
-import { STR, fmt, peakName, stationNumeral } from '../content/strings.zh.ts';
-import { DAY_STEPS, GROUP_MEAL_LINE, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK, StopKind, isLandingPad, orderPromiseSteps, peakWindow } from '../core/index.ts';
+import { STR, fmt, peakName, stationNumeral } from '../content/strings.ts';
+import { DAY_STEPS, GROUP_MEAL_LINE, OPERATING_WEEK_MEAL_FIRST_TICK, OPERATING_WEEK_MEAL_SECOND_TICK, StopKind, isLandingPad, orderPromiseSteps, peakWindow, tripsOf } from '../core/index.ts';
 import type { Order, PeakName, PeakRecord, SimState } from '../core/index.ts';
 import { stationPaletteIndex } from '../render/scene.ts';
 import { clockText } from './schedule.ts';
@@ -122,33 +122,6 @@ interface Stop {
 }
 
 /**
- * 同一架无人机的订单按派单步排好，连成一趟。下一张订单的派单步不晚于这一趟里已有订单的送达步，
- * 或者早于已有订单的取消步，就是插进了同一条路线：派单在一步里先退单、再派单、最后才是无人机送达，
- * 所以派单步等于送达步仍在同一趟，等于取消步已经是新的一趟。还在路上的订单一直算这一趟没结束。
- */
-function sorties(orders: readonly Order[]): Order[][] {
-  const sorted = [...orders].sort((a, b) => a.tAssign - b.tAssign || a.id - b.id);
-  const out: Order[][] = [];
-  let group: Order[] = [];
-  let delivered = -1;
-  let cancelled = -1;
-  for (const order of sorted) {
-    if (group.length > 0 && !(order.tAssign <= delivered || order.tAssign < cancelled)) {
-      out.push(group);
-      group = [];
-      delivered = -1;
-      cancelled = -1;
-    }
-    group.push(order);
-    if (order.tDeliver >= 0) delivered = Math.max(delivered, order.tDeliver);
-    else if (order.tCancel >= 0) cancelled = Math.max(cancelled, order.tCancel);
-    else delivered = Number.POSITIVE_INFINITY;
-  }
-  if (group.length > 0) out.push(group);
-  return out;
-}
-
-/**
  * 一趟的停靠顺序：已经发生的按时刻排，同一步里先送达后取餐（送达之后在同一点接着取餐就是这样），
  * 还没发生的按无人机现在的路线排在后面，路线里找不到的（不会出现）按订单编号补在最后，取餐在送达之前。
  */
@@ -237,7 +210,7 @@ export function routeReplay(state: SimState, target: ReplayTarget): RouteReplay 
   const trips: ReplayTrip[] = [];
   for (const [drone, orders] of byDrone) {
     if (!orders.some((order) => mine.has(order.id))) continue;
-    for (const group of sorties(orders)) {
+    for (const group of tripsOf(orders)) {
       const trip = buildTrip(state, drone, group, mine);
       if (trip !== null) trips.push(trip);
     }
@@ -367,6 +340,6 @@ export function routeReplayView(data: RouteReplay): RouteReplayView {
       text: fmt(STR.routes.station, { name: stationName(row), trips: row.trips, orders: row.orders }),
       color: BASE_COLORS[MAP_STATION_COLOR_NAMES[row.color] ?? 'pad'],
     })),
-    legend: data.groundDelivery ? `${STR.routes.legend}${STR.routes.legendGround}` : STR.routes.legend,
+    legend: data.groundDelivery ? [STR.routes.legend, STR.routes.legendGround].join(STR.common.sentenceGap) : STR.routes.legend,
   };
 }

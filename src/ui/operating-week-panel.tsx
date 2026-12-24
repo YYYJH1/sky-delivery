@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { districtName, fmt, peakName, stationNumeral, STR } from '../content/strings.zh.ts';
-import type { DistrictIndex } from '../content/strings.zh.ts';
+import { districtName, fmt, peakName, stationNumeral, STR } from '../content/strings.ts';
+import type { DistrictIndex } from '../content/strings.ts';
 import { weekMealTime } from './operating-week.ts';
 import type { OperatingWeekView } from './operating-week.ts';
 import { PanelClose, Sheet } from './sheets.tsx';
@@ -199,7 +199,7 @@ function WeekStart({ view }: { view: OperatingWeekView }) {
         <input type="checkbox" data-part="week-auto-split" checked={autoSplit} onChange={event => setAutoSplit(event.currentTarget.checked)} />
         {text.rememberSplit}
       </label>
-      <p data-part="week-meal-advice">{view.lastMeals}{!autoSplit && text.manualSplit}</p>
+      <p data-part="week-meal-advice">{view.lastMeals}{STR.common.sentenceGap}{!autoSplit && text.manualSplit}</p>
     </>}
   </>;
 }
@@ -222,7 +222,7 @@ export function OperatingWeekPanel({ view }: { view: OperatingWeekView }) {
         {week?.complete ? <p class="week-result" data-part="week-result">{week.left === 0
           ? fmt(TEXT.passed, { met: week.met })
           : fmt(TEXT.missed, { met: week.met, left: week.left })}</p> : null}
-        {week?.commission && <p data-part="week-commission"><strong>{week.commission.status}</strong>{week.commission.rule}</p>}
+        {week?.commission && <p data-part="week-commission"><strong>{week.commission.status}</strong>{STR.common.sentenceGap}{week.commission.rule}</p>}
         {week?.review.record && <p data-part="week-stamps">{week.review.record}</p>}
         {week === null || week.complete ? <WeekStart key={week?.number ?? 0} view={view} /> : null}
         {week === null ? null : <>

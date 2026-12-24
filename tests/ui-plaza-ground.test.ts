@@ -11,7 +11,7 @@ import {
 } from '../src/app/index.ts';
 import { PLAZA_GROUND_TRAFFIC } from '../src/app/challenge-traffic.ts';
 import type { PlazaGroundChallenge, PlazaGroundPlan } from '../src/app/index.ts';
-import { STR, districtName, fmt } from '../src/content/strings.zh.ts';
+import { STR, districtName, fmt } from '../src/content/strings.ts';
 import { OrderStatus, fleetOf, hashState, mapForCity, orderById, orderReason } from '../src/core/index.ts';
 import type { OrderReason, SimState } from '../src/core/index.ts';
 import { DEFAULT_NAMESPACE, MemoryStore } from '../src/save/index.ts';
@@ -656,7 +656,7 @@ describe('订单详情里的原因', () => {
 });
 
 describe('广场地面配送的文字', () => {
-  it('题面、目标和重试提示照作者给的写法', () => {
+  it('题面、目标和重试提示逐字核对', () => {
     expect(STR.challenge.stages['plaza-ground']).toEqual({
       title: '广场地面配送',
       area: '原城 · 写字楼广场',

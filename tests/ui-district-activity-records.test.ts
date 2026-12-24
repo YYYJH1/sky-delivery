@@ -1,6 +1,6 @@
 // 片区活动的记录在界面上的两处：活动纸条里这一片区最近 3 场，经营周页的「本周的片区活动」和约活动的按钮。
 import { describe, expect, it } from 'vitest';
-import { STR, fmt, stationNumeral } from '../src/content/strings.zh.ts';
+import { STR, fmt, stationNumeral } from '../src/content/strings.ts';
 import { districtActivityOffer, districtActivityRecords, isDistrictActivityDistrict, operatingWeekFocus } from '../src/core/index.ts';
 import type { SimState } from '../src/core/index.ts';
 import { districtActivitiesView } from '../src/ui/district-activities.ts';
